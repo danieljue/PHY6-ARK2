@@ -310,7 +310,7 @@ class BiggestChannel(AggBase):
     name = "channel_stats"
     path = "ta_video/_search"
     data = {
-        "size": 0,
+        "size": 30,
         "aggs": {
             name: {
                 "multi_terms": {

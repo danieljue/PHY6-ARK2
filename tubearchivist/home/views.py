@@ -389,7 +389,7 @@ class DownloadView(ArchivistResultsView):
             "aggs": {
                 "channel_downloads": {
                     "multi_terms": {
-                        "size": 30,
+                        "size": 400,
                         "terms": [
                             {"field": "channel_name.keyword"},
                             {"field": "channel_id"},
