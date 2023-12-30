@@ -374,7 +374,7 @@ class DownloadView(ArchivistResultsView):
                 "query": {"bool": {"must": must_list}},
                 "sort": [
                     {"auto_start": {"order": "desc"}},
-                    {"timestamp": {"order": "asc"}},
+                    {"timestamp": {"order": "desc"}},
                 ],
             }
         )

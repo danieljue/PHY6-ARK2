@@ -33,10 +33,10 @@ class PendingIndex:
         self.to_skip = False
 
     def get_download(self):
-        """get a list of all pending videos in ta_download"""
+        """get a list of all pending videos in ta_download by timestamp desc LIFO"""
         data = {
             "query": {"match_all": {}},
-            "sort": [{"timestamp": {"order": "asc"}}],
+            "sort": [{"timestamp": {"order": "desc"}}],
         }
         all_results = IndexPaginate("ta_download", data).get_results()
 
@@ -52,7 +52,7 @@ class PendingIndex:
                 self.all_ignored.append(result)
 
     def get_indexed(self):
-        """get a list of all videos indexed"""
+        """get a list of all videos indexed by published desc"""
         data = {
             "query": {"match_all": {}},
             "sort": [{"published": {"order": "desc"}}],
