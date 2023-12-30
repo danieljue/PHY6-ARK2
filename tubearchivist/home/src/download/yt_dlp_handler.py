@@ -218,7 +218,7 @@ class VideoDownloader:
             "query": {"bool": {"must": must_list, "must_not": must_not_list}},
             "sort": [
                 {"auto_start": {"order": "desc"}},
-                {"timestamp": {"order": "asc"}},
+                {"timestamp": {"order": "desc"}},
             ],
         }
         path = "ta_download/_search"
