@@ -2,6 +2,7 @@
 {% load auth_extras %}
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -19,17 +20,19 @@
     <meta name="msapplication-config" content="{% static 'favicon/browserconfig.xml' %}">
     <meta name="theme-color" content="#01202e">
     {% if title %}
-        <title>TA | {{ title }}</title>
+    <title>PHY6 | {{ title }}</title>
     {% else %}
-        <title>TubeArchivist</title>
+    <title>PHY6 ARK2</title>
     {% endif %}
     <link rel="stylesheet" href="{% static 'css/' %}{{ stylesheet }}">
     <script type="text/javascript" src="{% static 'script.js' %}"></script>
     {% if cast %}
-        <script type="text/javascript" src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
-        <script id="cast-script" type="text/javascript" src="{% static 'cast-videos.js' %}"></script>
+    <script type="text/javascript"
+        src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+    <script id="cast-script" type="text/javascript" src="{% static 'cast-videos.js' %}"></script>
     {% endif %}
 </head>
+
 <body>
     <div class="main-content">
         <div class="boxed-content">
@@ -72,69 +75,78 @@
         <div class="boxed-content">
             <div class="pagination">
                 {% if pagination %}
-                    {% if pagination.current_page > 1 %}
-                        {% if pagination.params %}
-                        <a class="pagination-item" href="{{ request.path }}?{{ pagination.params }}">First</a>
-                        {% else %}
-                        <a class="pagination-item" href="{{ request.path }}">First</a>
+                {% if pagination.current_page > 1 %}
+                {% if pagination.params %}
+                <a class="pagination-item" href="{{ request.path }}?{{ pagination.params }}">First</a>
+                {% else %}
+                <a class="pagination-item" href="{{ request.path }}">First</a>
+                {% endif %}
+                {% endif %}
+                {% if pagination.prev_pages %}
+                {% for page in pagination.prev_pages %}
+                {% if pagination.params %}
+                <a class="pagination-item" href="?page={{ page }}&{{ pagination.params }}">{{ page }}</a>
+                {% else %}
+                <a class="pagination-item" href="?page={{ page }}">{{ page }}</a>
+                {% endif %}
+                {% endfor %}
+                {% endif %}
+                {% if pagination.current_page %}
+                <span>
+                    < Page {{ pagination.current_page }}</span>
                         {% endif %}
-                    {% endif %}
-                    {% if pagination.prev_pages %}
-                        {% for page in pagination.prev_pages %}
-                            {% if pagination.params %}
-                            <a class="pagination-item" href="?page={{ page }}&{{ pagination.params }}">{{ page }}</a>
-                            {% else %}
-                            <a class="pagination-item" href="?page={{ page }}">{{ page }}</a>
-                            {% endif %}
-                        {% endfor %}
-                    {% endif %}
-                    {% if pagination.current_page %}
-                    <span>< Page {{ pagination.current_page }}</span>
-                    {% endif %}
-                    {% if pagination.next_pages %}
+                        {% if pagination.next_pages %}
                         <span> ></span>
                         {% for page in pagination.next_pages %}
-                            {% if pagination.params %}
-                            <a class="pagination-item" href="?page={{ page }}&{{ pagination.params }}">{{ page }}</a>
-                            {% else %}
-                            <a class="pagination-item" href="?page={{ page }}">{{ page }}</a>
-                            {% endif %}
+                        {% if pagination.params %}
+                        <a class="pagination-item" href="?page={{ page }}&{{ pagination.params }}">{{ page }}</a>
+                        {% else %}
+                        <a class="pagination-item" href="?page={{ page }}">{{ page }}</a>
+                        {% endif %}
                         {% endfor %}
-                    {% endif %}
-                    {% if pagination.last_page > 0 %}
+                        {% endif %}
+                        {% if pagination.last_page > 0 %}
                         {% if pagination.params %}
                         <a class="pagination-item" href="?page={{ pagination.last_page }}&{{ pagination.params }}">
                             {% if pagination.max_hits %}
-                                Max ({{ pagination.last_page }})
+                            Max ({{ pagination.last_page }})
                             {% else %}
-                                Last ({{ pagination.last_page }})
+                            Last ({{ pagination.last_page }})
                             {% endif %}
                         </a>
                         {% else %}
                         <a class="pagination-item" href="?page={{ pagination.last_page }}">
                             {% if pagination.max_hits %}
-                                Max ({{ pagination.last_page }})
+                            Max ({{ pagination.last_page }})
                             {% else %}
-                                Last ({{ pagination.last_page }})
+                            Last ({{ pagination.last_page }})
                             {% endif %}
                         </a>
                         {% endif %}
-                    {% endif %}
-                {% endif %}
+                        {% endif %}
+                        {% endif %}
             </div>
         </div>
     </div>
     <div class="footer">
         <div class="boxed-content">
-            <span>© 2021 - <script type="text/javascript">document.write(new Date().getFullYear());</script></span>
+            <span>© 2021 -
+                <script type="text/javascript">document.write(new Date().getFullYear());</script>
+            </span>
             <span>TubeArchivist</span>
             <span>{{ version }}</span>
             {% if ta_update %}
-                <span class="danger-zone">{{ ta_update.version }} available{% if ta_update.is_breaking %}<span class="danger-zone">Breaking Changes!</span>{% endif %}</span>
-                <span><a href="https://github.com/tubearchivist/tubearchivist/releases/tag/{{ ta_update.version }}" target="_blank">Release Page</a> | </span>
+            <span class="danger-zone">{{ ta_update.version }} available{% if ta_update.is_breaking %}<span
+                    class="danger-zone">Breaking Changes!</span>{% endif %}</span>
+            <span><a href="https://github.com/tubearchivist/tubearchivist/releases/tag/{{ ta_update.version }}"
+                    target="_blank">Release Page</a> | </span>
             {% endif %}
-            <span><a href="{% url 'about' %}">About</a> | <a href="https://github.com/tubearchivist/tubearchivist" target="_blank">GitHub</a> | <a href="https://hub.docker.com/r/bbilly1/tubearchivist" target="_blank">Docker Hub</a> | <a href="https://www.tubearchivist.com/discord" target="_blank">Discord</a> | <a href="https://www.reddit.com/r/TubeArchivist/">Reddit</a></span>
+            <span><a href="{% url 'about' %}">About</a> | <a href="https://github.com/tubearchivist/tubearchivist"
+                    target="_blank">GitHub</a> | <a href="https://hub.docker.com/r/bbilly1/tubearchivist"
+                    target="_blank">Docker Hub</a> | <a href="https://www.tubearchivist.com/discord"
+                    target="_blank">Discord</a> | <a href="https://www.reddit.com/r/TubeArchivist/">Reddit</a></span>
         </div>
     </div>
 </body>
+
 </html>
