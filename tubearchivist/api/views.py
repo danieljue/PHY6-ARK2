@@ -609,7 +609,7 @@ class DownloadApiListView(ApiBaseView):
     def get(self, request):
         """get request"""
         query_filter = request.GET.get("filter", False)
-        self.data.update({"sort": [{"timestamp": {"order": "asc"}}]})
+        self.data.update({"sort": [{"timestamp": {"order": "desc"}}]})
 
         must_list = []
         if query_filter:

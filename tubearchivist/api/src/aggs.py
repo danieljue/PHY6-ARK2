@@ -30,7 +30,7 @@ class Video(AggBase):
     name = "video_stats"
     path = "ta_video/_search"
     data = {
-        "size": 0,
+        "size": 30,
         "aggs": {
             "video_type": {
                 "terms": {"field": "vid_type"},
@@ -258,7 +258,7 @@ class DownloadHist(AggBase):
     name = "videos_last_week"
     path = "ta_video/_search"
     data = {
-        "size": 0,
+        "size": 20,
         "aggs": {
             name: {
                 "date_histogram": {
