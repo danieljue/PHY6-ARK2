@@ -87,7 +87,7 @@ class Scanner:
                     ],
                     progress=(idx + 1) / total,
                 )
-            index_new_video(youtube_id)
+            index_new_video(youtube_id,ignore_errors=True)
 
         CommentList(self.to_index, task=self.task).index()
 

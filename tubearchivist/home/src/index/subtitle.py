@@ -8,7 +8,7 @@ functionality:
 import json
 import os
 from datetime import datetime
-
+from time import sleep
 import requests
 from home.src.es.connect import ElasticWrap
 from home.src.ta.helper import requests_headers
@@ -120,9 +120,17 @@ class YoutubeSubtitle:
             dest_path = os.path.join(videos_base, subtitle["media_url"])
             source = subtitle["source"]
             lang = subtitle.get("lang")
-            response = requests.get(
-                subtitle["url"], headers=requests_headers(), timeout=30
-            )
+            try:
+                response = requests.get(
+                    subtitle["url"], headers=requests_headers(), timeout=30
+                )
+            except Exception as error:
+                print(f"Exception getting subtitles for {self.video.youtube_id}:",type(error).__name__, "–", error)
+                # sleep a little in case the lost connection gets out of control.
+                sleep_amount = 10
+                print(f"We're going to sleep for {sleep_amount} seconds to hope for a better connection or bypass throttling")
+                sleep(sleep_amount)
+                continue
             if not response.ok:
                 print(f"{self.video.youtube_id}: failed to download subtitle")
                 print(response.text)
