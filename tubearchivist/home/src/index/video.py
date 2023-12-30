@@ -141,6 +141,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         """build json dict of video"""
         self.get_from_youtube()
         if not self.youtube_meta and not youtube_meta_overwrite:
+            print(f"No online/offline metadata for video id {self.youtube_id}")
             return
 
         if not self.youtube_meta:
@@ -384,7 +385,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
 
 
 def index_new_video(
-    youtube_id, video_overwrites=False, video_type=VideoTypeEnum.VIDEOS
+    youtube_id, video_overwrites=False, video_type=VideoTypeEnum.VIDEOS, ignore_errors=False
 ):
     """combined classes to create new video in index"""
     video = YoutubeVideo(
@@ -392,8 +393,11 @@ def index_new_video(
     )
     video.build_json()
     if not video.json_data:
-        raise ValueError("failed to get metadata for " + youtube_id)
-
-    video.check_subtitles()
-    video.upload_to_es()
+        print("Problem getting metadata for "+ youtube_id)
+        if not ignore_errors:
+            raise ValueError("failed to get metadata for " + youtube_id)
+    else:
+        video.check_subtitles()
+        video.upload_to_es()
     return video.json_data
+    

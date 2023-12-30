@@ -73,7 +73,7 @@ class Scanner:
             YoutubeVideo(youtube_id).delete_media_file()
 
     def index(self) -> None:
-        """index new"""
+        """index new (only called from apply)"""
         if not self.to_index:
             print("nothing to index")
             return

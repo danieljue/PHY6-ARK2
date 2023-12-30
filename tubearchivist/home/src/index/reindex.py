@@ -258,7 +258,8 @@ class Reindex(ReindexBase):
         youtube_id = RedisQueue(index_config["queue_name"]).get_next()
         if youtube_id:
             if self.task:
-                self._notify(name, index_config)
+                better_desc = name + ": " + youtube_id
+                self._notify(better_desc, index_config)
             reindex(youtube_id)
             sleep_interval = self.config["downloads"].get("sleep_interval", 0)
             sleep(sleep_interval)
@@ -282,7 +283,7 @@ class Reindex(ReindexBase):
 
         remaining = RedisQueue(index_config["queue_name"]).length()
         idx = self.total - remaining
-        message = [f"Reindexing {name.title()}s {idx}/{self.total}"]
+        message = [f"Reindexing {name.title()} {idx}/{self.total}"]
         progress = idx / self.total
         self.task.send_progress(message, progress=progress)
 
