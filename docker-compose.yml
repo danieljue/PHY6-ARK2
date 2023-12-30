@@ -57,6 +57,8 @@ services:
         hard: -1
     volumes:
       - es:/usr/share/elasticsearch/data    # check for permission error when using bind mount, see readme
+    ports:
+      - 9200:9200
     expose:
       - "9200"
 
