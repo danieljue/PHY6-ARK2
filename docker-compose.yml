@@ -2,9 +2,9 @@ version: '3.5'
 
 services:
   tubearchivist:
+    build: .
     container_name: tubearchivist
     restart: unless-stopped
-    build: .
     ports:
       - 8000:8000
     volumes:
