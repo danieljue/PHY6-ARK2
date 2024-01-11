@@ -205,7 +205,6 @@ function toIgnore(button) {
 }
 
 function downloadNow(button) {
-  //Changes status to priority for a single video
   let youtube_id = button.getAttribute('data-id');
   let apiEndpoint = '/api/download/' + youtube_id + '/';
   apiRequest(apiEndpoint, 'POST', { status: 'priority' });
@@ -634,10 +633,11 @@ function onVideoProgress() {
           'notification-' + sponsorBlock.segments[i].UUID
         );
         if (!notificationElement) {
-          notificationsElement.innerHTML += `<h3 id="notification-${sponsorBlock.segments[i].UUID
-            }">Skipped sponsor segment from ${formatTime(
-              sponsorBlock.segments[i].segment[0]
-            )} to ${formatTime(sponsorBlock.segments[i].segment[1])}.</h3>`;
+          notificationsElement.innerHTML += `<h3 id="notification-${
+            sponsorBlock.segments[i].UUID
+          }">Skipped sponsor segment from ${formatTime(
+            sponsorBlock.segments[i].segment[0]
+          )} to ${formatTime(sponsorBlock.segments[i].segment[1])}.</h3>`;
         }
       }
       if (currentTime > sponsorBlock.segments[i].segment[1] + 10) {

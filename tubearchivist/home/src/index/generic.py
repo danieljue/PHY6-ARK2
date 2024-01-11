@@ -9,7 +9,7 @@ from home.src.download.yt_dlp_base import YtWrap
 from home.src.es.connect import ElasticWrap
 from home.src.ta.config import AppConfig
 from home.src.ta.users import UserConfig
-
+import time
 
 class YouTubeItem:
     """base class for youtube"""
@@ -28,6 +28,7 @@ class YouTubeItem:
         self.config = AppConfig().config
         self.youtube_meta = False
         self.json_data = False
+        self.msg = ""
 
     def build_yt_url(self):
         """build youtube url"""
@@ -41,9 +42,9 @@ class YouTubeItem:
             langs = self.config["downloads"]["extractor_lang"]
             langs_list = [i.strip() for i in langs.split(",")]
             obs_request["extractor_args"] = {"youtube": {"lang": langs_list}}
-
+        time.sleep(3) #Added to slow down channel scraping.
         url = self.build_yt_url()
-        self.youtube_meta = YtWrap(obs_request, self.config).extract(url)
+        self.youtube_meta,self.msg = YtWrap(obs_request, self.config).extract(url)
 
     def get_from_es(self):
         """get indexed data from elastic search"""

@@ -175,6 +175,7 @@ class VideoDownloader:
 
             success = self._dl_single_vid(youtube_id)
             if not success:
+                self._notify(video_data, "No Success! :(")
                 continue
 
             self._notify(video_data, "Add video metadata to index")

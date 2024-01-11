@@ -46,20 +46,20 @@ class Scanner:
     def _get_indexed(self) -> set:
         """get all indexed ids"""
         if self.task:
-            self.task.send_progress(["Get all videos indexed."])
+            self.task.send_progress(["Get all videos indexed in ES."])
 
         data = {"query": {"match_all": {}}, "_source": ["youtube_id"]}
         response = IndexPaginate("ta_video", data).get_results()
         return {i["youtube_id"] for i in response}
 
     def apply(self) -> None:
-        """apply all changes"""
+        """apply all changes, filesystem scanner"""
         self.delete()
         self.index()
         self.url_fix()
 
     def delete(self) -> None:
-        """delete videos from index"""
+        """delete videos from index if needed"""
         if not self.to_delete:
             print("nothing to delete")
             return
@@ -73,7 +73,7 @@ class Scanner:
             YoutubeVideo(youtube_id).delete_media_file()
 
     def index(self) -> None:
-        """index new (only called from apply)"""
+        """index new files found on filesystem"""
         if not self.to_index:
             print("nothing to index")
             return
@@ -87,9 +87,9 @@ class Scanner:
                     ],
                     progress=(idx + 1) / total,
                 )
-            index_new_video(youtube_id,ignore_errors=True)
-
-        CommentList(self.to_index, task=self.task).index()
+            index_new_video(youtube_id,ignore_errors=False, remove_from_pending=True)
+            CommentList({youtube_id}, task=self.task).index()
+        #CommentList(self.to_index, task=self.task).index()
 
     def url_fix(self) -> None:
         """

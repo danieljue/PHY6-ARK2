@@ -108,7 +108,7 @@ class Parser:
             "extract_flat": True,
             "playlistend": 0,
         }
-        url_info = YtWrap(obs_request).extract(url)
+        url_info,_ = YtWrap(obs_request).extract(url)
         channel_id = url_info.get("channel_id", False)
         if channel_id:
             return channel_id

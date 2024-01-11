@@ -54,7 +54,7 @@ class ChannelSubscription:
                 obs["playlistend"] = limit_amount
 
             vid_type = vid_type_enum.value
-            channel = YtWrap(obs, self.config).extract(
+            channel,_ = YtWrap(obs, self.config).extract(
                 f"https://www.youtube.com/channel/{channel_id}/{vid_type}"
             )
             if not channel:

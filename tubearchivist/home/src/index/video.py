@@ -20,8 +20,14 @@ from home.src.index.video_streams import MediaStreamExtractor
 from home.src.ta.helper import get_duration_sec, get_duration_str, randomizor
 from home.src.ta.settings import EnvironmentSettings
 from home.src.ta.users import UserConfig
-from ryd_client import ryd_client
 
+
+from ryd_client import ryd_client
+from time import sleep
+import math
+import random
+
+#from home.src.download import yt_dlp_handler
 
 class SponsorBlock:
     """handle sponsor block integration"""
@@ -384,20 +390,100 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         _, _ = ElasticWrap(path).post(data=data)
 
 
+base_sleep_time = 3  # seconds, adjust as needed
+current_penalty=0
+failure_penalty = .72
+success_reward = 0.25
+max_penalty = 7
+trend_threshold = 3  # Set your threshold for a significant increasing trend
+recent_penalty_changes = []
+consecutive_positive_trends = 0
+penalty_power_base = 1.7
+def recent_success():
+    global current_penalty
+    current_penalty = max(0, current_penalty - success_reward)
+    
+def recent_failure():
+    global current_penalty
+    current_penalty =min(max_penalty, current_penalty + failure_penalty)
+
+def penalty_time():
+    #base_sleep_time = AppConfig().config["downloads"].get("sleep_interval")
+    sleep_variance = math.sqrt(abs(base_sleep_time))
+
+    max_sleep =  (base_sleep_time * (penalty_power_base ** current_penalty))+sleep_variance
+    pt = random.uniform(base_sleep_time, max_sleep)
+    return pt
+
+def calculate_derivative(changes):
+    # Ensure there are enough data points to calculate the derivative
+    if len(changes) <= 1:
+        return 0
+    # Calculate the average derivative of the changes
+    return sum(changes[i] - changes[i-1] for i in range(1, len(changes))) / (len(changes) - 1)
+
+def check_trend():
+    global recent_penalty_changes, consecutive_positive_trends
+
+    # Add the current penalty change to the list
+    recent_penalty_changes.append(current_penalty)
+
+    # Keep only the last 'trend_threshold' penalty changes
+    recent_penalty_changes = recent_penalty_changes[-trend_threshold:]
+
+    # Calculate the average derivative
+    average_derivative = calculate_derivative(recent_penalty_changes)
+
+    # Check if the average derivative is positive (indicating an increasing trend)
+    trend_indicator = average_derivative > 0
+
+    # Update the counter for consecutive positive trends
+    if trend_indicator:
+        consecutive_positive_trends += 1
+    else:
+        consecutive_positive_trends = 0
+
+    return trend_indicator, average_derivative
+
 def index_new_video(
-    youtube_id, video_overwrites=False, video_type=VideoTypeEnum.VIDEOS, ignore_errors=False
+    youtube_id, video_overwrites=False, video_type=VideoTypeEnum.VIDEOS, ignore_errors=False, remove_from_pending=False
 ):
-    """combined classes to create new video in index"""
+    """combined classes to create new video in index.  If ignore errors is true, don't expect a good return value."""
     video = YoutubeVideo(
         youtube_id, video_overwrites=video_overwrites, video_type=video_type
     )
     video.build_json()
     if not video.json_data:
-        print("Problem getting metadata for "+ youtube_id)
-        if not ignore_errors:
-            raise ValueError("failed to get metadata for " + youtube_id)
+        if "Private" in str(video.msg):
+            print(f"Encountered a private video, this is not an error but we can't index it without metadata.")
+        else:
+            recent_failure()
+            print(f"Current Penalty:{current_penalty}: Problem getting metadata for "+ youtube_id)
+            if not ignore_errors and "Private" not in str(video.msg):
+                raise ValueError("failed to get metadata for " + youtube_id)
     else:
+        print("-"*80)
+        print(f"Found metadata: {video.youtube_meta.get('uploader')} - {video.youtube_meta.get('title')}")
+        print("-"*80)
         video.check_subtitles()
         video.upload_to_es()
+        if remove_from_pending:
+            delete_from_pending(youtube_id)
+        recent_success()
+
+    trend_indicator, average_derivative = check_trend()
+
+    if trend_indicator and consecutive_positive_trends >= trend_threshold:
+        print(f"Warning: There is a significant trend of increasing penalties. Current penalty: {current_penalty}. Average derivative: {average_derivative:.2f}")
+        raise ValueError("Too many penalties, stopping at rescan of " + youtube_id)
+
+    sleep_time = penalty_time()
+    print(f"Current P:{current_penalty}, Avg Penalty Derivative: {average_derivative}.  Sleeping for {sleep_time} in video.py index_new_video")
+    sleep(sleep_time)
     return video.json_data
     
+def delete_from_pending(youtube_id):
+    """delete downloaded video from pending index if its there"""
+    print("Calling delete downloaded video from pending index if its there")
+    path = f"ta_download/_doc/{youtube_id}?refresh=true"
+    _, _ = ElasticWrap(path).delete()

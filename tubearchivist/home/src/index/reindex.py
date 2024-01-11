@@ -261,7 +261,7 @@ class Reindex(ReindexBase):
                 better_desc = name + ": " + youtube_id
                 self._notify(better_desc, index_config)
             reindex(youtube_id)
-            sleep_interval = self.config["downloads"].get("sleep_interval", 0)
+            sleep_interval = self.config["downloads"].get("sleep_interval", 4)
             sleep(sleep_interval)
 
         return bool(youtube_id)
@@ -304,6 +304,7 @@ class Reindex(ReindexBase):
         )
         video.build_json(media_path=media_url)
         if not video.youtube_meta:
+            print(f"Marking video as deactivated: {es_meta.get('channel').get('channel_name')}: {es_meta.get('title')}")
             video.deactivate()
             return
 

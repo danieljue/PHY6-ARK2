@@ -8,7 +8,7 @@ import base64
 import os
 from io import BytesIO
 from time import sleep
-
+import random
 import requests
 from home.src.es.connect import ElasticWrap, IndexPaginate
 from home.src.ta.settings import EnvironmentSettings
@@ -36,7 +36,7 @@ class ThumbManagerBase:
         if not url:
             return self.get_fallback()
 
-        for i in range(3):
+        for i in range(2):
             try:
                 response = requests.get(url, stream=True, timeout=5)
                 if response.ok:
@@ -58,7 +58,7 @@ class ThumbManagerBase:
                 requests.exceptions.ReadTimeout,
             ):
                 print(f"{self.item_id}: retry thumbnail download {url}")
-                sleep((i + 1) ** i)
+                sleep((i + 3) ** i)
 
         return self.get_fallback()
 
@@ -126,7 +126,8 @@ class ThumbManager(ThumbManagerBase):
 
         if skip_existing and os.path.exists(thumb_path):
             return
-
+        print(f"Downloading video thumb after random sleep: {thumb_path}")
+        sleep(random.uniform(1,3))
         os.makedirs(folder_path, exist_ok=True)
         img_raw = self.download_raw(url)
         width, height = img_raw.size
@@ -135,7 +136,7 @@ class ThumbManager(ThumbManagerBase):
             new_height = width / 16 * 9
             offset = (height - new_height) / 2
             img_raw = img_raw.crop((0, offset, width, height - offset))
-
+        
         img_raw.convert("RGB").save(thumb_path)
 
     def vid_thumb_path(self, absolute=False, create_folder=False):
@@ -169,7 +170,8 @@ class ThumbManager(ThumbManagerBase):
 
         if skip_existing and os.path.exists(thumb_path):
             return
-
+        print("Downloading channel thumb after random sleep")
+        sleep(random.uniform(1,3))
         img_raw = self.download_raw(channel_thumb)
         img_raw.convert("RGB").save(thumb_path)
 
@@ -182,7 +184,8 @@ class ThumbManager(ThumbManagerBase):
         self.item_type = "banner"
         if skip_existing and os.path.exists(banner_path):
             return
-
+        print("Downloading channel banner after random sleep")
+        sleep(random.uniform(1,3))
         img_raw = self.download_raw(channel_banner)
         img_raw.convert("RGB").save(banner_path)
 
@@ -192,7 +195,8 @@ class ThumbManager(ThumbManagerBase):
         self.item_type = "tvart"
         if skip_existing and os.path.exists(art_path):
             return
-
+        print("Downloading channel tv after random sleep")
+        sleep(random.uniform(1,3))
         img_raw = self.download_raw(channel_tv)
         img_raw.convert("RGB").save(art_path)
 
@@ -201,7 +205,8 @@ class ThumbManager(ThumbManagerBase):
         thumb_path = os.path.join(self.PLAYLIST_DIR, f"{self.item_id}.jpg")
         if skip_existing and os.path.exists(thumb_path):
             return
-
+        print("Downloading playlist thumb after random sleep")
+        sleep(random.uniform(1,3))
         img_raw = self.download_raw(url)
         img_raw.convert("RGB").save(thumb_path)
 

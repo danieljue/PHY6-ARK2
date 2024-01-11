@@ -10,7 +10,8 @@ from datetime import datetime
 from home.src.download.yt_dlp_base import YtWrap
 from home.src.es.connect import ElasticWrap
 from home.src.ta.config import AppConfig
-
+from time import sleep
+import random
 
 class Comments:
     """interact with comments per video"""
@@ -22,6 +23,7 @@ class Comments:
         self.config = config
         self.is_activated = False
         self.comments_format = False
+        self.msg = ""
 
     def build_json(self):
         """build json document for es"""
@@ -77,7 +79,7 @@ class Comments:
     def get_yt_comments(self):
         """get comments from youtube"""
         yt_obs = self.build_yt_obs()
-        info_json = YtWrap(yt_obs, config=self.config).extract(self.youtube_id)
+        info_json,self.msg = YtWrap(yt_obs, config=self.config).extract(self.youtube_id)
         if not info_json:
             return False, False
 
@@ -90,6 +92,7 @@ class Comments:
         comments = []
 
         if comments_raw:
+            
             for comment in comments_raw:
                 cleaned_comment = self.clean_comment(comment)
                 if not cleaned_comment:
@@ -98,6 +101,7 @@ class Comments:
                 comments.append(cleaned_comment)
 
         self.comments_format = comments
+        print(f"Found {len(self.comments_format)} comments!")
 
     def clean_comment(self, comment):
         """parse metadata from comment for indexing"""
@@ -199,7 +203,7 @@ class CommentList:
         for idx, youtube_id in enumerate(self.video_ids):
             if self.task:
                 self.notify(idx, total_videos)
-
+            sleep(random.uniform(3,6) )
             comment = Comments(youtube_id, config=self.config)
             comment.build_json()
             if comment.json_data:

@@ -3,10 +3,10 @@ Functionality:
 - handle download queue
 - linked with ta_dowload index
 """
-
+import random
 import json
 from datetime import datetime
-
+from time import sleep
 from home.src.download.subscriptions import (
     ChannelSubscription,
     PlaylistSubscription,
@@ -213,8 +213,10 @@ class PendingList(PendingIndex):
         """add video to list"""
         if url not in self.missing_videos and url not in self.to_skip:
             self.missing_videos.append((url, vid_type))
+            return True
         else:
             print(f"{url}: skipped adding already indexed video to download.")
+            return False
 
     def _parse_channel(self, url, vid_type):
         """add all videos of channel to list"""
@@ -244,34 +246,41 @@ class PendingList(PendingIndex):
         self.get_channels()
         bulk_list = []
 
+        # Randomize the list
+        random.shuffle(self.missing_videos)
+        major_delay = 60
         total = len(self.missing_videos)
         for idx, (youtube_id, vid_type) in enumerate(self.missing_videos):
             if self.task and self.task.is_stopped():
                 break
+            try:
+                print(f"{youtube_id}: [{idx + 1}/{total}]: add to queue")
+                self._notify_add(idx, total)
+                video_details = self.get_youtube_details(youtube_id, vid_type)
+                if not video_details:
+                    continue
 
-            print(f"{youtube_id}: [{idx + 1}/{total}]: add to queue")
-            self._notify_add(idx, total)
-            video_details = self.get_youtube_details(youtube_id, vid_type)
-            if not video_details:
-                continue
+                video_details.update(
+                    {
+                        "status": status,
+                        "auto_start": auto_start,
+                    }
+                )
 
-            video_details.update(
-                {
-                    "status": status,
-                    "auto_start": auto_start,
-                }
-            )
+                action = {"create": {"_id": youtube_id, "_index": "ta_download"}}
+                bulk_list.append(json.dumps(action))
+                bulk_list.append(json.dumps(video_details))
 
-            action = {"create": {"_id": youtube_id, "_index": "ta_download"}}
-            bulk_list.append(json.dumps(action))
-            bulk_list.append(json.dumps(video_details))
+                url = video_details["vid_thumb_url"]
+                ThumbManager(youtube_id).download_video_thumb(url)
 
-            url = video_details["vid_thumb_url"]
-            ThumbManager(youtube_id).download_video_thumb(url)
-
-            if len(bulk_list) >= 20:
-                self._ingest_bulk(bulk_list)
-                bulk_list = []
+                if len(bulk_list) >= 6:
+                    self._ingest_bulk(bulk_list)
+                    bulk_list = []
+            except Exception as err:
+                print(f"Houston we have a problem: {err}")
+                print(f"Sleeping for {major_delay}")
+                sleep(major_delay)
 
         self._ingest_bulk(bulk_list)
 
@@ -300,7 +309,7 @@ class PendingList(PendingIndex):
 
     def get_youtube_details(self, youtube_id, vid_type=VideoTypeEnum.VIDEOS):
         """get details from youtubedl for single pending video"""
-        vid = YtWrap(self.yt_obs, self.config).extract(youtube_id)
+        vid,_ = YtWrap(self.yt_obs, self.config).extract(youtube_id)
         if not vid:
             return False
 

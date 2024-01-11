@@ -22,8 +22,12 @@ class YtWrap:
         "quiet": True,
         "check_formats": "selected",
         "socket_timeout": 10,
-        "extractor_retries": 3,
+        "extractor_retries": 2,
         "retries": 10,
+        "sleep_interval":3,
+        "max_sleep_interval":5,
+        "sleep_interval_subtitles":2,
+        "skip_playlist_after_errors":3
     }
 
     def __init__(self, obs_request, config=False):
@@ -53,32 +57,38 @@ class YtWrap:
                 print(f"{url}: failed to download with message {err}")
                 if "Temporary failure in name resolution" in str(err):
                     raise ConnectionError("lost the internet, abort!") from err
-
+                if "EOF occurred in violation of protocol" in str(err):
+                    raise ConnectionAbortedError("Getting throttled?") from err
                 return False, str(err)
 
         return True, True
 
     def extract(self, url):
         """make extract request"""
+        """Returns a tuple of response and potential (error) message"""
         try:
             response = yt_dlp.YoutubeDL(self.obs).extract_info(url)
-        except cookiejar.LoadError:
+        except cookiejar.LoadError as err:
             print("cookie file is invalid")
-            return False
+            return False,err
         except yt_dlp.utils.ExtractorError as err:
             print(f"{url}: failed to extract with message: {err}, continue...")
-            return False
+            return False,err
         except yt_dlp.utils.DownloadError as err:
             if "This channel does not have a" in str(err):
-                return False
+                return False,err
 
             print(f"{url}: failed to get info from youtube with message {err}")
             if "Temporary failure in name resolution" in str(err):
                 raise ConnectionError("lost the internet, abort!") from err
-
-            return False
-
-        return response
+            elif "Private video" in str(err):
+                return False,err
+            elif "EOF occurred in violation of protocol (_ssl.c:1002)" in str(err):
+                raise ConnectionError("lost connection, ssl.c 1002 error")
+            return False,err
+        
+        #Empty strings are falsy
+        return response,""
 
 
 class CookieHandler:
@@ -139,7 +149,8 @@ class CookieHandler:
             "extract_flat": True,
         }
         validator = YtWrap(obs_request, self.config)
-        response = bool(validator.extract("LL"))
+        value,_ = validator.extract("LL")
+        response = bool(value)
         self.store_validation(response)
 
         # update in redis to avoid expiring

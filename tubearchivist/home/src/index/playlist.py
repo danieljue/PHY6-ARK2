@@ -37,7 +37,7 @@ class YoutubePlaylist(YouTubeItem):
             subscribed = self.json_data.get("playlist_subscribed")
         else:
             subscribed = False
-
+        
         if scrape or not self.json_data:
             self.get_from_youtube()
             if not self.youtube_meta:

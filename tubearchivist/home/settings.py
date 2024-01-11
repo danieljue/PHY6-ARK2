@@ -1,0 +1,1 @@
+ALLOWED_HOSTS = ['192.0.2.5', 'localhost', '127.0.0.1', 'tubearchivist']
