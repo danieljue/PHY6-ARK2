@@ -65,6 +65,48 @@
         </div>
     </div>
     <h3>Total videos in queue: {{ max_hits }}{% if max_hits == 10000 %}+{% endif %} {% if channel_filter_id %} - from channel <i>{{ channel_filter_name }}</i>{% endif %}</h3>
+    <!-- Button to prioritize all downloads -->
+    <button id="prioritizeButton">Prioritize all these</button>
+    <!-- Include your JavaScript -->
+    <script>
+        document.getElementById('prioritizeButton').addEventListener('click', function() {
+            // Define the contains function
+            function contains(selector, text) {
+                const elements = document.querySelectorAll(selector);
+                return Array.from(elements).filter(element => RegExp(text).test(element.textContent));
+            }
+
+            // Get all buttons with the text "Download now"
+            const downloadButtons = contains('button', 'Download now');
+
+            // Click each button with a delay of 1 second
+            downloadButtons.forEach((button, index) => {
+                setTimeout(() => {
+                    button.click();
+                    console.log(`Clicked button with text: "${button.textContent}" and id: "${button.id}"`);
+                }, index * 100); // 100 milliseconds delay between clicks
+            });
+        });
+    </script>
+
+
+    <select name="channel_filter" id="channel_filter" onchange="channelFilterDownload(this.value)">
+        <option value="all" {% if not channel_filter_id %}selected{% endif %}>all</option>
+        {% for channel in channel_agg_list %}
+            <option {% if channel_filter_id == channel.id %}selected{% endif %} value="{{ channel.id }}">{{ channel.name }} ({{channel.count}})</option>
+        {% endfor %}
+    </select>
+
+    <select name="dl_order" id="strategy-selector" onchange="strategyDownload(this.value)">
+            <option value="MetaRandom" {% if not strategy_id %}selected{% endif %}>MetaRandom</option>
+            {% for s in strategy_list %}
+            <option {% if strategy_id == s.id %}selected{% endif %} value="{{ s.id }}">{{ s.name }}</option>
+            {% endfor %}
+    </select>
+
+
+
+
 </div>
 <div class="boxed-content {% if view_style == "grid" %}boxed-{{ grid_items }}{% endif %}">
     <div class="video-list {{ view_style }} {% if view_style == "grid" %}grid-{{ grid_items }}{% endif %}">
@@ -91,6 +133,8 @@
                         <div>
                             {% if video.channel_indexed %}
                             <a href="{% url 'channel_id' video.channel_id %}">{{ video.channel_name }}</a>
+                            <span>[ <a href="https://www.youtube.com/channel/{{ video.channel_id }}">YT</a> ]</span>
+                            
                             {% else %}
                                 <span>{{ video.channel_name }}</span>
                             {% endif %}
@@ -119,4 +163,5 @@
     </div>
 </div>
 <script type="text/javascript" src="{% static 'progress.js' %}"></script>
+<button id="prioritizeButton">Prioritize all these</button>
 {% endblock content %}

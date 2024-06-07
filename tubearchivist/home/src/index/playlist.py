@@ -92,10 +92,10 @@ class YoutubePlaylist(YouTubeItem):
 
         self.all_members = all_members
 
-    def get_playlist_art(self):
+    def get_playlist_art(self, skip_existing=False):
         """download artwork of playlist"""
         url = self.json_data["playlist_thumbnail"]
-        ThumbManager(self.youtube_id, item_type="playlist").download(url)
+        ThumbManager(self.youtube_id, item_type="playlist").download(url,skip_existing)
 
     def add_vids_to_playlist(self):
         """sync the playlist id to videos"""

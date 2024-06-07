@@ -12,6 +12,7 @@ from home.src.download.subscriptions import (
     PlaylistSubscription,
 )
 from home.src.download.thumbnails import ThumbManager
+from home.src.download.strategy import StrategyManager
 from home.src.download.yt_dlp_base import YtWrap
 from home.src.es.connect import ElasticWrap, IndexPaginate
 from home.src.index.playlist import YoutubePlaylist
@@ -31,26 +32,12 @@ class PendingIndex:
         self.channel_overwrites = False
         self.video_overwrites = False
         self.to_skip = False
-
+        self.sm=StrategyManager()
+    
     def get_download(self):
-        """get a list of all pending videos in ta_download by timestamp desc LIFO"""
-        data = {
-            "query": {"match_all": {}},
-            "sort": [{"timestamp": {"order": "desc"}}],
-        }
-        all_results = IndexPaginate("ta_download", data).get_results()
+       self.to_skip,self.all_pending,self.all_ignored = self.sm.get_strategy().get_download_queue()
 
-        self.all_pending = []
-        self.all_ignored = []
-        self.to_skip = []
-
-        for result in all_results:
-            self.to_skip.append(result["youtube_id"])
-            if result["status"] == "pending":
-                self.all_pending.append(result)
-            elif result["status"] == "ignore":
-                self.all_ignored.append(result)
-
+        
     def get_indexed(self):
         """get a list of all videos indexed by published desc"""
         data = {
@@ -258,6 +245,8 @@ class PendingList(PendingIndex):
                 self._notify_add(idx, total)
                 video_details = self.get_youtube_details(youtube_id, vid_type)
                 if not video_details:
+                    sleep(5)
+                    print(f"Could not get youtube details for video {youtube_id}, sleeping a little")
                     continue
 
                 video_details.update(
@@ -266,8 +255,9 @@ class PendingList(PendingIndex):
                         "auto_start": auto_start,
                     }
                 )
-
+                # Create a record in the download index
                 action = {"create": {"_id": youtube_id, "_index": "ta_download"}}
+                
                 bulk_list.append(json.dumps(action))
                 bulk_list.append(json.dumps(video_details))
 
@@ -275,11 +265,15 @@ class PendingList(PendingIndex):
                 ThumbManager(youtube_id).download_video_thumb(url)
 
                 if len(bulk_list) >= 6:
+                    print(f"Submitting ingest bulk list of {len(bulk_list)} items")
                     self._ingest_bulk(bulk_list)
                     bulk_list = []
             except Exception as err:
                 print(f"Houston we have a problem: {err}")
-                print(f"Sleeping for {major_delay}")
+                if "abort" in str(err):
+                    raise ConnectionError("Earlier problem requested we abort!")
+                #Give us time to switch VPNs
+                print(f"Error did not request abort, Sleeping for {major_delay}")
                 sleep(major_delay)
 
         self._ingest_bulk(bulk_list)

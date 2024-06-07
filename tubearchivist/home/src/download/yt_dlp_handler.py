@@ -9,10 +9,11 @@ functionality:
 import os
 import shutil
 from datetime import datetime
-
+from time import sleep
 from home.src.download.queue import PendingList
 from home.src.download.subscriptions import PlaylistSubscription
 from home.src.download.yt_dlp_base import YtWrap
+from home.src.download.strategy import StrategyManager
 from home.src.es.connect import ElasticWrap, IndexPaginate
 from home.src.index.channel import YoutubeChannel
 from home.src.index.comments import CommentList
@@ -22,7 +23,7 @@ from home.src.index.video_constants import VideoTypeEnum
 from home.src.ta.config import AppConfig
 from home.src.ta.helper import ignore_filelist
 from home.src.ta.settings import EnvironmentSettings
-
+import random
 
 class DownloadPostProcess:
     """handle task to run after download queue finishes"""
@@ -40,7 +41,7 @@ class DownloadPostProcess:
         self.pending.get_indexed()
         self.auto_delete_all()
         self.auto_delete_overwrites()
-        self.validate_playlists()
+        self.validate_playlists(2)
         self.get_comments()
 
     def auto_delete_all(self):
@@ -92,9 +93,26 @@ class DownloadPostProcess:
         pending.parse_url_list()
         pending.add_to_pending(status="ignore")
 
-    def validate_playlists(self):
-        """look for playlist needing to update"""
-        for id_c, channel_id in enumerate(self.download.channels):
+    def validate_playlists(self,num_channels):
+        # Check if the channels list is empty
+        if not self.download.channels:
+            print("No channels available to process.")
+            return
+        # If channels is a dictionary, get the keys
+        if isinstance(self.download.channels, dict):
+            channels_list = list(self.download.channels.keys())
+        else:
+            # Otherwise, assume it's a set and convert it to a list
+            channels_list = list(self.download.channels)
+
+        # Ensure num_channels is not larger than the available channels
+        num_channels = min(num_channels, len(channels_list))
+        
+        # Randomly select a subset of channels
+        random_channels = random.sample(channels_list, num_channels)
+    
+        # Loop over the randomly selected subset
+        for id_c, channel_id in enumerate(random_channels):
             channel = YoutubeChannel(channel_id, task=self.download.task)
             overwrites = self.pending.channel_overwrites.get(channel_id, False)
             if overwrites and overwrites.get("index_playlists"):
@@ -159,39 +177,54 @@ class VideoDownloader:
         self._build_obs()
         self.channels = set()
         self.videos = set()
+        self.sm = StrategyManager()
+        self.tries = 0
+        self.max_tries = 10
 
     def run_queue(self, auto_only=False):
         """setup download queue in redis loop until no more items"""
         self._get_overwrites()
-        while True:
-            video_data = self._get_next(auto_only)
-            if self.task.is_stopped() or not video_data:
-                self._reset_auto()
-                break
+        while self.tries < self.max_tries:
+            try:
+                video_data,strategy_info = self._get_next(auto_only)
+                print(f"Run Queue got {video_data} ")
+                strategy_info= "Picked Using Strategy: "+strategy_info
+                print(f"Strategy said: {strategy_info}")
+                if self.task.is_stopped():
+                    self._reset_auto()
+                    print("run_queue is resetting auto and breaking out.")
+                    break
+                elif not video_data:
+                    self.tries +=1
+                    print(f"WARNING: the strategy didn't get anything.  Wait a short time and look again. Current Tries = {self.tries}")
+                    sleep(5)
+                else:
+                    #reset the tries since we have something successful.
+                    self.tries = 0  
 
-            youtube_id = video_data.get("youtube_id")
-            print(f"{youtube_id}: Downloading video")
-            self._notify(video_data, "Validate download format")
+                youtube_id = video_data.get("youtube_id")
+                print(f"{youtube_id}: Downloading video")
+                self._notify(video_data, strategy_info)
+                success = self._dl_single_vid(youtube_id)
+                if not success:
+                    self._notify(video_data, strategy_info + " - No Success! :(")
+                    continue
 
-            success = self._dl_single_vid(youtube_id)
-            if not success:
-                self._notify(video_data, "No Success! :(")
-                continue
+                self._notify(video_data, strategy_info+" - Add video metadata to index")
 
-            self._notify(video_data, "Add video metadata to index")
+                vid_dict = index_new_video(
+                    youtube_id,
+                    video_overwrites=self.video_overwrites,
+                    video_type=VideoTypeEnum(video_data["vid_type"]),
+                )
+                self.channels.add(vid_dict["channel"]["channel_id"])
+                self.videos.add(vid_dict["youtube_id"])
 
-            vid_dict = index_new_video(
-                youtube_id,
-                video_overwrites=self.video_overwrites,
-                video_type=VideoTypeEnum(video_data["vid_type"]),
-            )
-            self.channels.add(vid_dict["channel"]["channel_id"])
-            self.videos.add(vid_dict["youtube_id"])
-
-            self._notify(video_data, "Move downloaded file to archive")
-            self.move_to_archive(vid_dict)
-            self._delete_from_pending(youtube_id)
-
+                self._notify(video_data, strategy_info+" - Move downloaded file to archive")
+                self.move_to_archive(vid_dict)
+                self._delete_from_pending(youtube_id)
+            except Exception as error:
+                print(f"Exception getting next :",type(error).__name__, "–", error)
         # post processing
         self._add_subscribed_channels()
         DownloadPostProcess(self).run()
@@ -207,27 +240,9 @@ class VideoDownloader:
         title = video_data.get("title")
         self.task.send_progress([f"Processing {typ}: {title}", message])
 
-    def _get_next(self, auto_only):
-        """get next item in queue"""
-        must_list = [{"term": {"status": {"value": "pending"}}}]
-        must_not_list = [{"exists": {"field": "message"}}]
-        if auto_only:
-            must_list.append({"term": {"auto_start": {"value": True}}})
+    def _get_next(self,auto_only):
+        return self.sm.get_strategy().get_next(auto_only)
 
-        data = {
-            "size": 1,
-            "query": {"bool": {"must": must_list, "must_not": must_not_list}},
-            "sort": [
-                {"auto_start": {"order": "desc"}},
-                {"timestamp": {"order": "desc"}},
-            ],
-        }
-        path = "ta_download/_search"
-        response, _ = ElasticWrap(path).get(data=data)
-        if not response["hits"]["hits"]:
-            return False
-
-        return response["hits"]["hits"][0]["_source"]
 
     def _get_overwrites(self):
         """get channel overwrites"""

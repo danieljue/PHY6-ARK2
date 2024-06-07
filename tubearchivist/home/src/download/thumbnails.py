@@ -12,6 +12,7 @@ import random
 import requests
 from home.src.es.connect import ElasticWrap, IndexPaginate
 from home.src.ta.settings import EnvironmentSettings
+from home.src.download import evasion
 from mutagen.mp4 import MP4, MP4Cover
 from PIL import Image, ImageFile, ImageFilter, UnidentifiedImageError
 
@@ -57,8 +58,9 @@ class ThumbManagerBase:
                 requests.exceptions.RequestException,
                 requests.exceptions.ReadTimeout,
             ):
-                print(f"{self.item_id}: retry thumbnail download {url}")
-                sleep((i + 3) ** i)
+                
+                evasion.throttle_evade(f"{self.item_id}: retry thumbnail download {url}",(i + 2) ** i,(i + 3) ** i)
+                
 
         return self.get_fallback()
 
@@ -99,15 +101,15 @@ class ThumbManager(ThumbManagerBase):
     def __init__(self, item_id, item_type="video", fallback=False):
         super().__init__(item_id, item_type, fallback=fallback)
 
-    def download(self, url):
+    def download(self, url,skip_existing=False):
         """download thumbnail"""
         print(f"{self.item_id}: download {self.item_type} thumbnail")
         if self.item_type == "video":
-            self.download_video_thumb(url)
+            self.download_video_thumb(url,skip_existing)
         elif self.item_type == "channel":
-            self.download_channel_art(url)
+            self.download_channel_art(url,skip_existing)
         elif self.item_type == "playlist":
-            self.download_playlist_thumb(url)
+            self.download_playlist_thumb(url,skip_existing)
 
     def delete(self):
         """delete thumbnail file"""
@@ -126,8 +128,7 @@ class ThumbManager(ThumbManagerBase):
 
         if skip_existing and os.path.exists(thumb_path):
             return
-        print(f"Downloading video thumb after random sleep: {thumb_path}")
-        sleep(random.uniform(1,3))
+        evasion.throttle_evade(f"Downloading video thumb {thumb_path}",1,5)
         os.makedirs(folder_path, exist_ok=True)
         img_raw = self.download_raw(url)
         width, height = img_raw.size
@@ -169,9 +170,9 @@ class ThumbManager(ThumbManagerBase):
         self.item_type = "icon"
 
         if skip_existing and os.path.exists(thumb_path):
+            print(f"Skipping existing channel thumb {thumb_path}")
             return
-        print("Downloading channel thumb after random sleep")
-        sleep(random.uniform(1,3))
+        evasion.throttle_evade(f"Downloading channel thumb {thumb_path}",1,3)
         img_raw = self.download_raw(channel_thumb)
         img_raw.convert("RGB").save(thumb_path)
 
@@ -183,9 +184,9 @@ class ThumbManager(ThumbManagerBase):
         )
         self.item_type = "banner"
         if skip_existing and os.path.exists(banner_path):
+            print(f"Skipping existing banner {banner_path}")
             return
-        print("Downloading channel banner after random sleep")
-        sleep(random.uniform(1,3))
+        evasion.throttle_evade(f"Downloading channel banner",1,3)
         img_raw = self.download_raw(channel_banner)
         img_raw.convert("RGB").save(banner_path)
 
@@ -194,19 +195,21 @@ class ThumbManager(ThumbManagerBase):
         art_path = os.path.join(self.CHANNEL_DIR, self.item_id + "_tvart.jpg")
         self.item_type = "tvart"
         if skip_existing and os.path.exists(art_path):
+            print(f"Skipping existing channel art {art_path}")
             return
-        print("Downloading channel tv after random sleep")
-        sleep(random.uniform(1,3))
+        evasion.throttle_evade(f"Downloading channel tv",1,3)
         img_raw = self.download_raw(channel_tv)
         img_raw.convert("RGB").save(art_path)
+
+
 
     def download_playlist_thumb(self, url, skip_existing=False):
         """pass thumbnail url"""
         thumb_path = os.path.join(self.PLAYLIST_DIR, f"{self.item_id}.jpg")
         if skip_existing and os.path.exists(thumb_path):
+            print(f"Skipping existing playlist thumb {thumb_path}")
             return
-        print("Downloading playlist thumb after random sleep")
-        sleep(random.uniform(1,3))
+        evasion.throttle_evade(f"Downloading playlist thumbnail",1,3)
         img_raw = self.download_raw(url)
         img_raw.convert("RGB").save(thumb_path)
 

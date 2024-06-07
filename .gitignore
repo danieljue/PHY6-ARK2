@@ -1,7 +1,7 @@
 # python testing cache
 __pycache__
 .venv
-
+.env
 # django testing db
 db.sqlite3
 

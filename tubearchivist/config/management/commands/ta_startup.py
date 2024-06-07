@@ -11,7 +11,7 @@ from django.core.management.base import BaseCommand, CommandError
 from home.src.es.index_setup import ElasitIndexWrap
 from home.src.es.snapshot import ElasticSnapshot
 from home.src.ta.config import AppConfig, ReleaseVersion
-from home.src.ta.helper import clear_dl_cache
+from home.src.ta.helper import clear_dl_cache, check_space_left,check_nfs_rw_capabilities,test_read_random_jpg
 from home.src.ta.settings import EnvironmentSettings
 from home.src.ta.ta_redis import RedisArchivist
 from home.src.ta.task_manager import TaskManager
@@ -35,7 +35,11 @@ class Command(BaseCommand):
         """run all commands"""
         self.stdout.write(TOPIC)
         self._sync_redis_state()
-        self._make_folders()
+
+        #self._make_folders()
+        self._make_sure_folders_exist()
+        self._check_rw_of_paths()
+        self._space_check()
         self._clear_redis_keys()
         self._clear_tasks()
         self._clear_dl_cache()
@@ -55,6 +59,31 @@ class Command(BaseCommand):
             )
         else:
             self.stdout.write(self.style.SUCCESS("    no new config values"))
+    def _make_sure_folders_exist(self):
+        """Make sure expected cache folders already exist."""
+        self.stdout.write("[2] Check expected cache folders")
+        folders = [
+            "backup",
+            "channels",
+            "download",
+            "import",
+            "playlists",
+            "videos",
+        ]
+        cache_dir = EnvironmentSettings.CACHE_DIR
+        missing_folders = []
+
+        for folder in folders:
+            folder_path = os.path.join(cache_dir, folder)
+            if not os.path.exists(folder_path):
+                missing_folders.append(folder_path)
+
+        # If any folders are missing, raise an error
+        if missing_folders:
+            raise RuntimeError(f"The following folders are missing: {', '.join(missing_folders)}")
+
+        self.stdout.write(self.style.SUCCESS("    ✓ Expected folders exist"))
+
 
     def _make_folders(self):
         """make expected cache folders"""
@@ -127,6 +156,63 @@ class Command(BaseCommand):
             )
         else:
             self.stdout.write(self.style.SUCCESS("    no files found"))
+
+    def _check_rw_of_paths(self):
+        folders = [
+            "backup",
+            "channels",
+            "download",
+            "import",
+            "playlists",
+            "videos",
+        ]
+        self.stdout.write("[5.1] Check to see if folders have RW")
+        cache_dir = EnvironmentSettings.CACHE_DIR
+        self.stdout.write(f"Environment CACHE_DIR is ${cache_dir}")
+        for folder in folders:
+            folder_path = os.path.join(cache_dir, folder)
+            readable, writable = check_nfs_rw_capabilities(folder_path)
+            if not readable:
+                raise CommandError(f"could not read from ${folder_path}")
+            if not writable:
+                raise CommandError(f"could not write to ${folder_path}")
+        self.stdout.write(self.style.SUCCESS("    ✓ cache folders allow RW"))
+
+        other_folders = ["youtube","redis","es"]
+        for folder in other_folders:
+            folder_path = os.path.join("/", folder)
+            readable, writable = check_nfs_rw_capabilities(folder_path)
+            if not readable:
+                raise CommandError(f"could not read from ${folder_path}")
+            if not writable:
+                raise CommandError(f"could not write to ${folder_path}")
+        self.stdout.write(self.style.SUCCESS("    ✓ other folders allow RW"))
+
+        jpg_folder_path = os.path.join(cache_dir, "channels")
+        if not test_read_random_jpg(jpg_folder_path):
+            raise CommandError(f"could not read random jpg in ${jpg_folder_path}")
+
+    def _space_check(self):
+        folders = [
+            "backup",
+            "channels",
+            "download",
+            "import",
+            "playlists",
+            "videos",
+        ]
+        self.stdout.write("[5.2] check to see if folders have enough space remaining")
+        cache_dir = EnvironmentSettings.CACHE_DIR
+        self.stdout.write(f"Environment CACHE_DIR is ${cache_dir}")
+        for folder in folders:
+            folder_path = os.path.join(cache_dir, folder)
+            space_left = check_space_left(folder_path)
+            space_left_gb = space_left / (1024 ** 3)
+            print(f"Space left on '{folder_path}': {space_left_gb:.2f} GB")
+            if space_left<10000000:
+                raise CommandError(f"Not enough space left on ${folder_path}")
+        self.stdout.write(self.style.SUCCESS("    ✓ folders have space"))
+        
 
     def _version_check(self):
         """remove new release key if updated now"""

@@ -10,6 +10,7 @@ from datetime import datetime
 from home.src.download.yt_dlp_base import YtWrap
 from home.src.es.connect import ElasticWrap
 from home.src.ta.config import AppConfig
+from home.src.download import evasion
 from time import sleep
 import random
 
@@ -168,18 +169,16 @@ class Comments:
         self.check_config()
         if not self.is_activated:
             return
-
-        self.build_json()
-        if not self.json_data:
-            return
-
+        # check for existing comments first (could return False).
         es_comments = self.get_es_comments()
-
-        if not self.comments_format:
+        if es_comments and es_comments["comment_comments"]:
+            # don't overwrite comments in es
             return
 
-        if not self.comments_format and es_comments["comment_comments"]:
-            # don't overwrite comments in es
+        # only try to grab new comments now
+        self.build_json()
+        if not self.json_data or not self.comments_format:
+            # we didn't get data or comments
             return
 
         self.delete_comments()
@@ -203,7 +202,7 @@ class CommentList:
         for idx, youtube_id in enumerate(self.video_ids):
             if self.task:
                 self.notify(idx, total_videos)
-            sleep(random.uniform(3,6) )
+            evasion.throttle_evade(f"Getting comments for {youtube_id}",3,6)
             comment = Comments(youtube_id, config=self.config)
             comment.build_json()
             if comment.json_data:

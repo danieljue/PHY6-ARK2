@@ -27,6 +27,8 @@ function primaryStats() {
   videoTypeBox.appendChild(shortsTypeTile);
   let streamsTypeTile = buildStreamsTypeTile(responseData);
   videoTypeBox.appendChild(streamsTypeTile);
+
+
 }
 
 function secondaryStats() {

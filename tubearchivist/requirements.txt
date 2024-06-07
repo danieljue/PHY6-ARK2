@@ -4,11 +4,22 @@ Django==4.2.7
 django-auth-ldap==4.6.0
 django-cors-headers==4.3.1
 djangorestframework==3.14.0
+django-leaflet==0.29.0
 Pillow==10.1.0
 redis==5.0.0
 requests==2.31.0
 ryd-client==0.0.6
 uWSGI==2.0.23
 whitenoise==6.6.0
+# need this scipy because https://stackoverflow.com/questions/78279136/importerror-cannot-import-name-triu-from-scipy-linalg-gensim
+scipy==1.10.1
+gensim==4.3.2
+
 #yt-dlp==2023.11.16
-https://github.com/yt-dlp/yt-dlp/archive/refs/heads/master.tar.gz
+# Go here and get the link to the latest tar.gz file:  https://github.com/yt-dlp/yt-dlp-nightly-builds/releases
+
+#https://github.com/yt-dlp/yt-dlp/archive/refs/heads/master.tar.gz
+#https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2024.03.30.232704/yt-dlp.tar.gz
+#https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2024.04.13.232802/yt-dlp.tar.gz
+#yt-dlp @ git+https://github.com/bbilly1/yt-dlp@eb9e5adcab2fc47fc1e1e7d237fc27f30277a11c
+https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2024.06.01.232725/yt-dlp.tar.gz

@@ -50,7 +50,6 @@ from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-
 def check_admin(user):
     """check for admin permission for restricted views"""
     return user.is_staff or user.groups.filter(name="admin").exists()

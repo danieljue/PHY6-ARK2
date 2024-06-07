@@ -84,7 +84,7 @@ class YtWrap:
             elif "Private video" in str(err):
                 return False,err
             elif "EOF occurred in violation of protocol (_ssl.c:1002)" in str(err):
-                raise ConnectionError("lost connection, ssl.c 1002 error")
+                raise ConnectionError("lost connection, ssl.c 1002 error, abort!")
             return False,err
         
         #Empty strings are falsy

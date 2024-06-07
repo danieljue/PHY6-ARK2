@@ -7,7 +7,9 @@ FROM python:3.11.3-slim-bullseye AS builder
 ARG TARGETPLATFORM
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential gcc libldap2-dev libsasl2-dev libssl-dev git
+    build-essential gcc libldap2-dev libsasl2-dev libssl-dev git \
+    libpq-dev gdal-bin libgdal-dev
+
 
 # install requirements
 COPY ./tubearchivist/requirements.txt /requirements.txt
@@ -29,8 +31,18 @@ ENV PATH=/root/.local/bin:$PATH
 RUN apt-get clean && apt-get -y update && apt-get -y install --no-install-recommends \
     nginx \
     atomicparsley \
-    curl \
+    curl libpq-dev gdal-bin libgdal-dev \
     xz-utils && rm -rf /var/lib/apt/lists/*
+    
+# gdal-bin needed for django leaflet 
+# https://stackoverflow.com/questions/52396635/how-to-add-gdal-in-docker
+# Might also need binutils libgdal-dev 
+# need GDAL_LIBRARY_PATH?
+
+# Cache word embeddings for related terms
+# Import and cache the pre-trained Word2Vec model
+RUN python -c "import gensim.downloader as api; api.load('word2vec-google-news-300')"
+
 
 # install patched ffmpeg build, default to linux64
 RUN if [ "$TARGETPLATFORM" = "linux/arm64" ] ; then \

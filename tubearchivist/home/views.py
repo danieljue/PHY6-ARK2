@@ -6,7 +6,7 @@ Functionality:
 import enum
 import urllib.parse
 from time import sleep
-
+import json
 from api.src.search_processor import SearchProcess, process_aggs
 from api.views import check_admin
 from django.conf import settings
@@ -45,7 +45,7 @@ from home.src.ta.ta_redis import RedisArchivist
 from home.src.ta.users import UserConfig
 from home.tasks import index_channel_playlists, subscribe_to
 from rest_framework.authtoken.models import Token
-
+import requests
 
 class ArchivistViewConfig(View):
     """base view class to generate initial config context"""
@@ -322,6 +322,8 @@ class AboutView(MinView):
         context.update({"title": "About"})
         return render(request, "home/about.html", context)
 
+from django.http import JsonResponse
+from home.src.download.strategy import StrategyManager
 
 @method_decorator(user_passes_test(check_admin), name="dispatch")
 class DownloadView(ArchivistResultsView):
@@ -336,15 +338,30 @@ class DownloadView(ArchivistResultsView):
         """handle get request"""
         self.initiate_vars(request)
         filter_view = self._update_view_data(request)
+        self.sort_by ="timestamp"
         self.find_results()
         self.context.update(
             {
                 "title": "Downloads",
                 "add_form": AddToQueueForm(),
                 "channel_agg_list": self._get_channel_agg(filter_view),
+                "strategy_list": self._get_strategies(),
             }
         )
         return render(request, "home/downloads.html", self.context)
+    
+    def _get_strategies(self):
+        buckets = StrategyManager.get_strategy_choices()
+        buckets_sorted = []
+        for i in buckets:
+            bucket = {
+                "name": i[0],
+                "id": i[1],
+            }
+            buckets_sorted.append(bucket)
+
+        return buckets_sorted
+    
 
     def _update_view_data(self, request):
         """update downloads view specific data dict"""
@@ -368,7 +385,16 @@ class DownloadView(ArchivistResultsView):
                     "channel_filter_name": channel.get("channel_name"),
                 }
             )
-
+        #strategy
+        strategy_filter = request.GET.get("strategy", False)
+        if False and strategy_filter:
+            #strategy = PendingInteract(strategy_filter).get_strategy()
+            self.context.update(
+                {
+                    "strategy_id": channel.get("channel_id"),
+                    "strategy_name": channel.get("channel_name"),
+                }
+            )
         self.data.update(
             {
                 "query": {"bool": {"must": must_list}},
@@ -381,6 +407,20 @@ class DownloadView(ArchivistResultsView):
 
         return filter_view
 
+
+    def _update_strategy_data(self, request):
+        if request.method == 'POST':
+            new_strategy = request.POST.get('dl_order',False)
+            if new_strategy:
+                # Update the strategy setting here (e.g., save to database)
+                # Example:
+                # request.user.profile.strategy = new_strategy
+                # request.user.profile.save()
+                AppConfig().config["downloads"]["dl_order"] = new_strategy
+            return JsonResponse({'message': 'Strategy updated successfully'}, status=200)
+        else:
+            return JsonResponse({'error': 'Invalid request method'}, status=400)
+        
     def _get_channel_agg(self, filter_view):
         """get pending channel with count"""
         data = {
@@ -389,12 +429,12 @@ class DownloadView(ArchivistResultsView):
             "aggs": {
                 "channel_downloads": {
                     "multi_terms": {
-                        "size": 400,
+                        "size": 600,
                         "terms": [
                             {"field": "channel_name.keyword"},
                             {"field": "channel_id"},
                         ],
-                        "order": {"_count": "desc"},
+                        "order": {"_count": "asc"},
                     }
                 }
             },
@@ -941,19 +981,69 @@ class SearchView(ArchivistResultsView):
 
         return render(request, "home/search.html", self.context)
 
+def search_view2(request):
+    search_term = request.GET.get('q', '')
+    # Perform search operation using 'search_term'
+    # You can customize this part based on your search implementation
+    # For example, you might use Django's queryset filters or an external search engine
+    # ...
+    results = ["None"]
+    # Pass the search results to the template
+    return render(request, 'home/search_view2.html', {'search_term': search_term, 'search_results': results})
 
 class SettingsView(MinView):
     """resolves to /settings/
     handle the settings dashboard
     """
-
     def get(self, request):
         """read and display the dashboard"""
         context = self.get_min_context(request)
         context.update({"title": "Settings Dashboard"})
-
+        
+        # Add external IP information to the context
+        ip_info = self.get_external_ip()
+        context.update({"ip_info": ip_info})
         return render(request, "home/settings.html", context)
+    
+    def enrich_latlon(self, ip_info):
+        """Process loc field if available"""
+        try:
+            if 'loc' in ip_info:
+                loc_values = ip_info['loc'].split(',')
+                ip_info['latitude'] = float(loc_values[0])
+                ip_info['longitude'] = float(loc_values[1])
+        except:
+            pass
+        return ip_info
+    
+    def get_external_ip(self):
+        """Get the IP address that Youtube sees us as"""
+        ip_services = [
+            {"url": "https://ipinfo.io/json", "name": "ipinfo.io"},
+            {"url": "http://checkip.amazonaws.com/", "name": "checkip.amazonaws.com"}
+            # Add more services as needed
+        ]
 
+        failed_services = []
+        for service in ip_services:
+            print(f"trying {service['name']} to get our ip location")
+            try:
+                response = requests.get(service["url"])
+                response.raise_for_status()  # Raise an exception for HTTP errors
+                ip_info = response.json() if service["url"].endswith(".io/json") else {"ip": response.text.strip()}
+                
+                ip_info = self.enrich_latlon(ip_info)
+                return ip_info
+            except requests.RequestException as e:
+                print(f"Error while fetching IP from {service['name']}: {e}")
+                failed_services.append(service["name"])
+
+        response = {"error": "Unable to retrieve external IP from any service."}
+
+        if failed_services:
+            response["failed_services"] = failed_services
+
+        return response
 
 class SettingsUserView(MinView):
     """resolves to /settings/user/

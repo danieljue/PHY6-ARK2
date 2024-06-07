@@ -1,8 +1,68 @@
 {% extends "home/base_settings.html" %}
 {% load static %}
+{% load leaflet_tags %}
+
+
 {% block settings_content %}
+
 <div class="title-bar">
     <h1>PHY6 Archive</h1>
+    <!-- Existing content in settings.html -->
+</div>
+{% if ip_info.latitude and ip_info.longitude %}
+            <script>
+                window.addEventListener("map:init", function (event) {
+                    var map = event.detail.map;
+                    var latitude = {{ ip_info.latitude|default:10 }};
+                    var longitude = {{ ip_info.longitude|default:20 }};
+
+                    // Set the map view to the specified coordinates and zoom level
+                    map.setView([latitude, longitude], 12);
+
+                    // Create a marker at the specified coordinates
+                    var marker = L.marker(coordinates).addTo(map);
+                    // Bind a popup with the coordinates to the marker
+                    marker.bindPopup("Latitude: " + latitude + "<br>Longitude: " + longitude).openPopup();
+                });
+            </script>
+{% endif %}
+
+
+<div class="settings-item">
+    <h2>External IP Status</h2>
+    <div class="info-box info-box-2">
+        <div class="info-box-item">
+            <table class="external-ip-table" style = "width: 100%">
+                <thead>
+                    <tr>
+                        <th class="agg-channel-name">Field</th>
+                        <th class="agg-channel-right-align">Value</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for key, value in ip_info.items %}
+                    <tr>
+                        <td class="agg-channel-name">{{ key }}:</td> 
+                        <td class="agg-channel-right-align">{{ value }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% if ip_info.error %}
+            <p>Error: {{ ip_info.error }}</p>
+            {% endif %}
+        </div>
+       
+    </div>
+    <div class="info-box info-box-2">
+        {% if ip_info.latitude and ip_info.longitude %}        
+        <div>
+            <div>{% leaflet_map "main"%}</div>
+        </div>
+        {% else %}
+            <p>No latitude and longitude information available. Map cannot be displayed.</p>    
+        {% endif %}
+    </div>
 </div>
 <div class="settings-item">
     <h2>Overview</h2>

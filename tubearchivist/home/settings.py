@@ -1,1 +1,1 @@
-ALLOWED_HOSTS = ['192.0.2.5', 'localhost', '127.0.0.1', 'tubearchivist']
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'tubearchivist','192.0.2.5','192.0.2.6','192.0.2.7']

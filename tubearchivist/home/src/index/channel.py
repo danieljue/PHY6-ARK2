@@ -241,14 +241,17 @@ class YoutubeChannel(YouTubeItem):
         if not self.all_playlists:
             print(f"{self.youtube_id}: no playlists found.")
             return
+        
+        skip_existing_thumbs=True
 
         all_youtube_ids = self.get_all_video_ids()
         total = len(self.all_playlists)
         for idx, playlist in enumerate(self.all_playlists):
             if self.task:
                 self._notify_single_playlist(idx, total)
-
-            self._index_single_playlist(playlist, all_youtube_ids)
+            if skip_existing_thumbs:
+                print("We will skip existing thumbnails for playlists!")
+            self._index_single_playlist(playlist, all_youtube_ids,skip_existing_thumbs)
             print("add playlist: " + playlist[1])
 
     def _notify_single_playlist(self, idx, total):
@@ -261,7 +264,7 @@ class YoutubeChannel(YouTubeItem):
         self.task.send_progress(message, progress=(idx + 1) / total)
 
     @staticmethod
-    def _index_single_playlist(playlist, all_youtube_ids):
+    def _index_single_playlist(playlist, all_youtube_ids,skip_existing_thumbs=False):
         """add single playlist if needed"""
         playlist = YoutubePlaylist(playlist[0])
         playlist.all_youtube_ids = all_youtube_ids
@@ -276,7 +279,7 @@ class YoutubeChannel(YouTubeItem):
 
         playlist.upload_to_es()
         playlist.add_vids_to_playlist()
-        playlist.get_playlist_art()
+        playlist.get_playlist_art(skip_existing=skip_existing_thumbs)
 
     @staticmethod
     def get_all_video_ids():
@@ -307,7 +310,9 @@ class YoutubeChannel(YouTubeItem):
         )
         obs = {"skip_download": True, "extract_flat": True}
         playlists,self.msg = YtWrap(obs, self.config).extract(url)
-        all_entries = [(i["id"], i["title"]) for i in playlists["entries"]]
+        all_entries = None
+        if playlists["entries"]:
+            all_entries = [(i["id"], i["title"]) for i in playlists["entries"]]
         self.all_playlists = all_entries
 
     def get_indexed_playlists(self, active_only=False):

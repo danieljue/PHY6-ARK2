@@ -104,4 +104,5 @@ urlpatterns = [
         name="playlist_id",
     ),
     path("search/", login_required(views.SearchView.as_view()), name="search"),
+    path("search2/", views.search_view2, name='search2')
 ]

@@ -116,6 +116,15 @@
                 {% endfor %}
             </div>
         </div>
+
+        <div class="description-box">
+            <div class="video-tag-box">
+                {% for tag in video.tags %}
+                <span class="video-tag"><a href="{% url 'search' %}?q={{ tag|urlencode }}">{{ tag }}</a></span>
+                {% endfor %}
+            </div>
+        </div>
+        
     {% endif %}
     {% if video.description %}
         <div class="description-box">

@@ -46,7 +46,8 @@ class ElasticWrap:
 
         if data:
             kwargs["json"] = data
-
+        # print json
+        #print(json.dumps(kwargs, indent=2))
         response = requests.get(self.url, **kwargs)
 
         if print_error and not response.ok:
@@ -78,6 +79,8 @@ class ElasticWrap:
 
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
+
+ 
 
         response = requests.post(self.url, **kwargs)
 

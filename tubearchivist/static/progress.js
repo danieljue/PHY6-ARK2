@@ -31,9 +31,16 @@ function getMessages(dataOrigin) {
 function buildMessage(responseData, dataOrigin) {
   // filter relevant messages
   let messages;
-  if (dataOrigin) {
+  if (dataOrigin && typeof (dataOrigin) === 'string') {
     messages = responseData.filter(function (value) {
-      return dataOrigin.split(' ').includes(value.group.split(':')[0]);
+      // Check if value.group is defined before calling split
+      if (value.group && typeof value.group === 'string') {
+        return dataOrigin.split(' ').includes(value.group.split(':')[0]);
+      } else {
+        // Handle case where value.group is undefined or not a string
+        console.error('value.group is undefined or not a string:', value.group);
+        return false; // Exclude this value from messages
+      }
     }, dataOrigin);
   } else {
     messages = responseData;
@@ -76,7 +83,16 @@ function updateMessageBox(messageData) {
   let messageBox = document.getElementById(messageData.id);
   let children = messageBox.children;
   children[0].textContent = messageData.title;
-  children[1].innerHTML = messageData.messages.join('<br>');
+
+  // Check if messageData.messages is an array before calling join
+  if (Array.isArray(messageData.messages)) {
+    children[1].innerHTML = messageData.messages.join('<br>');
+  } else {
+    // Handle case where messageData.messages is not an array
+    console.error('messageData.messages is not an array:', messageData.messages);
+    children[1].textContent = ''; // Clear message box content
+  }
+
   if (
     !messageBox.querySelector('#stop-icon') &&
     messageData['api-stop'] &&

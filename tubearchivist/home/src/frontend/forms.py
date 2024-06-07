@@ -8,7 +8,7 @@ from django import forms
 from django.contrib.auth.forms import AuthenticationForm
 from django.forms.widgets import PasswordInput, TextInput
 from home.src.ta.helper import get_stylesheets
-
+from home.src.download.strategy import StrategyManager
 
 class CustomAuthForm(AuthenticationForm):
     """better styled login form"""
@@ -66,6 +66,18 @@ class ApplicationSettingsForm(forms.Form):
         ("0", "don't embed thumbnail"),
         ("1", "embed thumbnail"),
     ]
+
+    DL_ORDER_CHOICES = StrategyManager.get_strategy_choices()
+#    [
+#        ("","-- Which Videos to get first --"),
+#        ("default", "default TA"),
+#        ("rare", "Channels with least videos in queue (rare)"),
+#        ("fifo","FIFO"),
+#        ("lifo","LIFO"),
+#        ("common","Common"),
+#        ("random","random"),#
+#
+#    ]
 
     RYD_CHOICES = [
         ("", "-- change ryd integrations"),
@@ -133,6 +145,10 @@ class ApplicationSettingsForm(forms.Form):
     )
     downloads_add_thumbnail = forms.ChoiceField(
         widget=forms.Select, choices=THUMBNAIL_CHOICES, required=False
+    )
+
+    downloads_dl_order = forms.ChoiceField( 
+        widget= forms.Select, choices=DL_ORDER_CHOICES, required=False
     )
     downloads_subtitle = forms.CharField(required=False)
     downloads_subtitle_source = forms.ChoiceField(
@@ -235,7 +251,7 @@ class AddToQueueForm(forms.Form):
             }
         ),
     )
-
+ 
 
 class SubscribeToChannelForm(forms.Form):
     """text area form to subscribe to multiple channels"""

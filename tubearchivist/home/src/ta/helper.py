@@ -11,6 +11,7 @@ import subprocess
 from datetime import datetime
 from urllib.parse import urlparse
 
+import shutil
 import requests
 from home.src.ta.settings import EnvironmentSettings
 
@@ -123,6 +124,170 @@ def clear_dl_cache(cache_dir: str) -> int:
         os.remove(to_delete)
 
     return len(leftover_files)
+
+def check_nfs_rw_capabilities_simple(directory):
+    """
+    Check the read and write capabilities of a directory mounted via NFS.
+    
+    Args:
+    - directory (str): The path to the directory to be checked.
+    
+    Returns:
+    - read_capable (bool): True if the directory is readable, False otherwise.
+    - write_capable (bool): True if the directory is writable, False otherwise.
+    """
+    # Check if the directory exists
+    if not os.path.exists(directory):
+        raise FileNotFoundError(f"Directory '{directory}' not found.")
+    
+    # Check if the directory is readable
+    read_capable = os.access(directory, os.R_OK)
+    
+    # Create a test file to check if the directory is writable
+    test_file = os.path.join(directory, "nfs_test_file.txt")
+    try:
+        with open(test_file, "w") as file:
+            file.write("NFS test file.")
+        
+        # Check if the test file can be deleted
+        os.remove(test_file)
+        write_capable = True
+        deletion_successful = True
+    except Exception as e:
+        write_capable = False
+        deletion_successful = False
+        error_message = str(e)
+    
+    # Verbose printing of results
+    print(f"Directory '{directory}' read capability: {read_capable}")
+    print(f"Directory '{directory}' write capability: {write_capable}")
+    if not deletion_successful:
+        print(f"Failed to delete test file: {error_message}")
+    
+    return read_capable, write_capable
+
+def check_nfs_rw_capabilities(directory):
+    """
+    Check the read and write capabilities of a directory mounted via NFS.
+    
+    Args:
+    - directory (str): The path to the directory to be checked.
+    
+    Returns:
+    - read_capable (bool): True if the directory is readable, False otherwise.
+    - write_capable (bool): True if the directory is writable, False otherwise.
+
+    # Example usage:
+    directory_path = "/path/to/nfs/mounted/directory"
+    readable, writable = check_nfs_rw_capabilities(directory_path)
+
+    """
+    # Check if the directory exists
+    if not os.path.exists(directory):
+        raise FileNotFoundError(f"Directory '{directory}' not found.")
+    
+    # Check if the directory is readable
+    read_capable = os.access(directory, os.R_OK)
+    
+    # Get directory statistics
+    num_files = sum(1 for _ in os.scandir(directory) if _.is_file())
+    total_size = sum(_.stat().st_size for _ in os.scandir(directory) if _.is_file())
+    
+    # Get owner and permissions
+    owner = os.stat(directory).st_uid
+    permissions = oct(os.stat(directory).st_mode & 0o777)
+    
+    # Create a test file to check if the directory is writable
+    test_file = os.path.join(directory, "nfs_test_file.txt")
+    try:
+        with open(test_file, "w") as file:
+            file.write("NFS test file.")
+        
+        # Check if the test file can be deleted
+        os.remove(test_file)
+        write_capable = True
+        deletion_successful = True
+    except Exception as e:
+        write_capable = False
+        deletion_successful = False
+        error_message = str(e)
+    
+    # Verbose printing of results
+    print(f"Directory '{directory}':")
+    print(f"  Read capability: {read_capable}")
+    print(f"  Write capability: {write_capable}")
+    print(f"  Number of files: {num_files}")
+    print(f"  Total size: {total_size} bytes")
+    print(f"  Owner: {owner}")
+    print(f"  Permissions: {permissions}")
+    if not deletion_successful:
+        print(f"  Failed to delete test file: {error_message}")
+    
+    return read_capable, write_capable
+
+
+
+def test_read_random_jpg(directory):
+    """
+    Test the ability to read a random JPG file from a directory.
+    
+    Args:
+    - directory (str): The path to the directory to be checked.
+    
+    Returns:
+    - read_jpg_success (bool): True if a random JPG file could be read, False otherwise.
+    """
+    # Test reading a random JPG file from the directory
+    jpg_files = [file for file in os.listdir(directory) if file.endswith(".jpg")]
+    if jpg_files:
+        random_jpg_file = random.choice(jpg_files)
+        try:
+            with open(os.path.join(directory, random_jpg_file), "rb") as jpg_file:
+                jpg_file.read()
+            read_jpg_success = True
+        except Exception as e:
+            read_jpg_success = False
+            error_message_jpg = str(e)
+    else:
+        read_jpg_success = False
+        error_message_jpg = "No JPG files found in the directory."
+    
+    # Verbose printing of results
+    print(f"Reading random JPG file from '{directory}' successful: {read_jpg_success}")
+    if not read_jpg_success:
+        print(f"Error reading random JPG file: {error_message_jpg}")
+    
+    return read_jpg_success
+
+def check_space_left(mount_point):
+    """
+    Check the amount of space left on a given mount point.
+    
+    Args:
+    - mount_point (str): The path to the mount point to be checked.
+    
+    Returns:
+    - space_left (int): The amount of space left in bytes.
+
+    # Example usage:
+    mount_point_path = "/path/to/nfs/mounted/directory"
+    space_left = check_space_left(mount_point_path)
+
+    # Convert bytes to gigabytes for readability
+    space_left_gb = space_left / (1024 ** 3)
+
+    print(f"Space left on '{mount_point_path}': {space_left_gb:.2f} GB")
+    """
+    # Get the disk usage statistics for the mount point
+    usage = shutil.disk_usage(mount_point)
+    
+    # Retrieve the amount of space left in bytes
+    space_left = usage.free
+    
+    return space_left
+
+
+
 
 
 def get_mapping() -> dict:

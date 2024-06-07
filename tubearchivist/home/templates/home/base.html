@@ -1,7 +1,9 @@
 {% load static %}
 {% load auth_extras %}
+
 <!DOCTYPE html>
 <html lang="en">
+{% load leaflet_tags %}
 
 <head>
     <meta charset="UTF-8">
@@ -14,6 +16,14 @@
     <link rel="manifest" href="{% static 'favicon/site.webmanifest' %}">
     <link rel="mask-icon" href="{% static 'favicon/safari-pinned-tab.svg' %}" color="#01202e">
     <link rel="shortcut icon" href="{% static 'favicon/favicon.ico' %}">
+    <!-- Leaflet.js -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.3/dist/leaflet.css"
+        integrity="sha256-kLaT2GOSpHechhsozzB+flnD+zUyjE2LlfWPgU04xyI="
+        crossorigin=""/>
+
+    <script src="https://unpkg.com/leaflet@1.9.3/dist/leaflet.js"
+        integrity="sha256-WBkoXOwTeyKclOHuWtc+i2uENFpDZ9YPdf5Hf+D7ewM="
+        crossorigin=""></script>
     <meta name="apple-mobile-web-app-title" content="TubeArchivist">
     <meta name="application-name" content="TubeArchivist">
     <meta name="msapplication-TileColor" content="#01202e">
@@ -31,6 +41,11 @@
         src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
     <script id="cast-script" type="text/javascript" src="{% static 'cast-videos.js' %}"></script>
     {% endif %}
+    {% leaflet_css %}
+    <style>
+        .leaflet-container { height: 100%; }
+    </style>
+    {% leaflet_js %}
 </head>
 
 <body>

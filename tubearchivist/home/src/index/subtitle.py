@@ -13,7 +13,7 @@ import requests
 from home.src.es.connect import ElasticWrap
 from home.src.ta.helper import requests_headers
 from home.src.ta.settings import EnvironmentSettings
-
+from home.src.download import evasion
 
 class YoutubeSubtitle:
     """handle video subtitle functionality"""
@@ -126,10 +126,7 @@ class YoutubeSubtitle:
                 )
             except Exception as error:
                 print(f"Exception getting subtitles for {self.video.youtube_id}:",type(error).__name__, "–", error)
-                # sleep a little in case the lost connection gets out of control.
-                sleep_amount = 10
-                print(f"We're going to sleep for {sleep_amount} seconds to hope for a better connection or bypass throttling")
-                sleep(sleep_amount)
+                evasion.throttle_evade(f"Getting subtitles for {self.video.youtube_id}",3,10)
                 continue
             if not response.ok:
                 print(f"{self.video.youtube_id}: failed to download subtitle")
