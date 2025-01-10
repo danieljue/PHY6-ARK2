@@ -1,16 +1,10 @@
 import APIClient from '../../functions/APIClient';
+import { CookieStateType } from '../loader/loadCookie';
 
-export type ValidatedCookieType = {
-  cookie_enabled: boolean;
-  status: boolean;
-  validated: number;
-  validated_str: string;
-  cookie_validated?: boolean;
-};
-
-const updateCookie = async (): Promise<ValidatedCookieType> => {
+const updateCookie = async (cookie: string): Promise<CookieStateType> => {
   return APIClient('/api/appsettings/cookie/', {
-    method: 'POST',
+    method: 'PUT',
+    body: { cookie },
   });
 };
 
