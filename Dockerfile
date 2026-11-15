@@ -22,6 +22,12 @@ ARG TARGETPLATFORM
 COPY docker_assets/ffmpeg_download.py ffmpeg_download.py
 RUN python ffmpeg_download.py $TARGETPLATFORM
 
+# cache the word2vec model in its own stage: nothing here depends on the
+# requirements, so a pip change no longer forces a 1.6 GB re-download
+FROM python:3.11.8-slim-bookworm as embeddings
+RUN pip install --no-cache-dir gensim==4.3.2 scipy==1.10.1 && \
+    python -c "import gensim.downloader as api; api.load('word2vec-google-news-300')"
+
 # build final image
 FROM python:3.11.8-slim-bookworm as tubearchivist
 
@@ -49,9 +55,8 @@ RUN apt-get clean && apt-get -y update && apt-get -y install --no-install-recomm
 # Might also need binutils libgdal-dev 
 # need GDAL_LIBRARY_PATH?
 
-# Cache word embeddings for related terms
-# Import and cache the pre-trained Word2Vec model
-RUN python -c "import gensim.downloader as api; api.load('word2vec-google-news-300')"
+# word embeddings for the related-terms strategy, copied from the cache stage
+COPY --from=embeddings /root/gensim-data /root/gensim-data
 
 
 # install patched ffmpeg build, default to linux64
