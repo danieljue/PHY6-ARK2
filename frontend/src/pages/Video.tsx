@@ -477,9 +477,14 @@ const Video = () => {
             <div className="video-tag-box">
               {video.tags.map(tag => {
                 return (
-                  <span key={tag} className="video-tag">
+                  <Link
+                    key={tag}
+                    to={`${Routes.Search}?query=${encodeURIComponent(tag)}`}
+                    className="video-tag"
+                    title={`Search for ${tag}`}
+                  >
                     {tag}
-                  </span>
+                  </Link>
                 );
               })}
             </div>

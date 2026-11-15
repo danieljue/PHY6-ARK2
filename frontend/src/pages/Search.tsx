@@ -29,14 +29,16 @@ const Search = () => {
   const { userConfig } = useUserConfigStore();
   const [searchParams] = useSearchParams();
   const videoId = searchParams.get('videoId');
+  // PHY6: allow deep-linking a search, e.g. clicking a tag on the video page
+  const queryParam = searchParams.get('query');
 
   const viewVideos = userConfig.view_style_home;
   const viewChannels = userConfig.view_style_channel;
   const viewPlaylists = userConfig.view_style_playlist;
   const gridItems = userConfig.grid_items || 3;
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState<string>('');
+  const [searchTerm, setSearchTerm] = useState(queryParam ?? '');
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState<string>(queryParam ?? '');
   const [searchResults, setSearchResults] = useState<ApiResponseType<SearchResultsType>>();
 
   const [refresh, setRefresh] = useState(false);

@@ -30,6 +30,19 @@ from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo, index_new_video
 
 
+_STRATEGY_MANAGER = None
+
+
+def _strategy():
+    """lazily built, cached StrategyManager (building it per video is wasteful)"""
+    global _STRATEGY_MANAGER
+    if _STRATEGY_MANAGER is None:
+        from download.src.strategy import StrategyManager
+
+        _STRATEGY_MANAGER = StrategyManager()
+    return _STRATEGY_MANAGER
+
+
 class DownloaderBase:
     """base class for shared config"""
 
@@ -106,26 +119,18 @@ class VideoDownloader(DownloaderBase):
         )
 
     def _get_next(self, auto_only):
-        """get next item in queue"""
-        must_list = [{"term": {"status": {"value": "pending"}}}]
-        must_not_list = [{"exists": {"field": "message"}}]
-        if auto_only:
-            must_list.append({"term": {"auto_start": {"value": True}}})
+        """get next item in queue, ordered by the configured download strategy
 
-        data = {
-            "size": 1,
-            "query": {"bool": {"must": must_list, "must_not": must_not_list}},
-            "sort": [
-                {"auto_start": {"order": "desc"}},
-                {"timestamp": {"order": "asc"}},
-            ],
-        }
-        path = "ta_download/_search"
-        response, _ = ElasticWrap(path).get(data=data)
-        if not response["hits"]["hits"]:
+        Upstream hard-codes (auto_start desc, timestamp asc) here. The PHY6 fork
+        delegates the choice to a strategy so the operator can prefer rare
+        channels, newest-first, shorts, longest, keyword matches, etc.
+        """
+        video, message = _strategy().get_next(auto_only)
+        if not video:
+            if message:
+                print(f"[download] strategy {message}")
             return False
-
-        return response["hits"]["hits"][0]["_source"]
+        return video
 
     def _progress_hook(self, response):
         """process the progress_hooks from yt_dlp"""

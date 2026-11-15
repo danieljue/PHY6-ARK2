@@ -46,6 +46,7 @@ class DownloadsConfigType(TypedDict):
     extractor_lang: str | None
     integrate_ryd: bool
     integrate_sponsorblock: bool
+    dl_order: str | None
 
 
 class ApplicationConfigType(TypedDict):
@@ -78,6 +79,7 @@ class AppConfig:
             "extract_flat": False,
         },
         "downloads": {
+            "dl_order": None,
             "limit_speed": None,
             "sleep_interval": 10,
             "autodelete_days": None,

@@ -41,23 +41,16 @@ class PendingIndex:
         self.to_skip = False
 
     def get_download(self):
-        """get a list of all pending videos in ta_download"""
-        data = {
-            "query": {"match_all": {}},
-            "sort": [{"timestamp": {"order": "asc"}}],
-        }
-        all_results = IndexPaginate("ta_download", data).get_results()
+        """get the download queue, ordered by the configured strategy
 
-        self.all_pending = []
-        self.all_ignored = []
-        self.to_skip = []
+        Upstream sorts strictly by timestamp; the PHY6 fork adds a strategy layer
+        (channel-aware, time-based, type-based, length-based, keyword/word2vec).
+        The strategy returns the same three lists this class used to build itself.
+        """
+        from download.src.strategy import StrategyManager
 
-        for result in all_results:
-            self.to_skip.append(result["youtube_id"])
-            if result["status"] == "pending":
-                self.all_pending.append(result)
-            elif result["status"] == "ignore":
-                self.all_ignored.append(result)
+        strategy = StrategyManager().get_strategy()
+        self.to_skip, self.all_pending, self.all_ignored = strategy.get_download_queue()
 
     def get_indexed(self):
         """get a list of all videos indexed"""
