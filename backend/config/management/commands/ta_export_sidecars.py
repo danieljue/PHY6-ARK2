@@ -28,6 +28,7 @@ import time
 from django.core.management.base import BaseCommand
 
 from common.src.es_connect import ElasticWrap
+from common.src.sidecar import serialize
 
 SCHEMA = 1
 PAGE = 1000
@@ -42,16 +43,8 @@ SORT_KEYS = {
 }
 
 
-def serialize(doc: dict, index: str) -> bytes:
-    """document + provenance, deterministic ordering so re-runs are byte-stable"""
-    payload = dict(doc)
-    payload["_phy6_sidecar"] = {
-        "schema": SCHEMA,
-        "source_index": index,
-        "source_app": "phy6-ark2",
-        "note": "exported from the TubeArchivist Elasticsearch index; restore source of truth",
-    }
-    return json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
+# serialize() lives in common.src.sidecar so the per-download hook and this
+# bulk exporter cannot drift apart.
 
 
 class Command(BaseCommand):

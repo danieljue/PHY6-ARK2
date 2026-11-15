@@ -21,6 +21,7 @@ from common.src.helper import (
     rand_sleep,
 )
 from common.src.ta_redis import RedisQueue
+from common.src.sidecar import write_video_sidecar
 from common.src.urlparser import ParsedURLType
 from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
@@ -100,6 +101,13 @@ class VideoDownloader(DownloaderBase):
             self._notify(video_data, "Move downloaded file to archive")
             self.move_to_archive(vid_dict)
             self._delete_from_pending(youtube_id)
+            # Write the .info.json sidecar immediately, so a new video has its
+            # metadata next to the media from the moment it lands. A sidecar
+            # failure must never fail the download itself.
+            try:
+                write_video_sidecar(vid_dict)
+            except OSError as exc:
+                print(f"[download] sidecar write failed for {youtube_id}: {exc}")
             downloaded += 1
 
         # post processing
