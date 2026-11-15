@@ -8,7 +8,7 @@ djangorestframework==3.15.1
 django-leaflet==0.29.0
 Pillow==10.3.0
 redis==5.0.4
-requests==2.32.1
+requests==2.32.3
 ryd-client==0.0.6
 uWSGI==2.0.25.1
 whitenoise==6.6.0
@@ -23,4 +23,4 @@ gensim==4.3.2
 #https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2024.03.30.232704/yt-dlp.tar.gz
 #https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2024.04.13.232802/yt-dlp.tar.gz
 #yt-dlp @ git+https://github.com/bbilly1/yt-dlp@eb9e5adcab2fc47fc1e1e7d237fc27f30277a11c
-https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/download/2024.06.01.232725/yt-dlp.tar.gz
+yt-dlp[default]==2026.10.26
