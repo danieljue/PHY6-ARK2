@@ -186,7 +186,9 @@ class Command(BaseCommand):
                 raise CommandError(f"could not write to ${folder_path}")
         self.stdout.write(self.style.SUCCESS("    ✓ cache folders allow RW"))
 
-        other_folders = ["youtube","redis","es"]
+        # "es" removed: the app has no business writing test files into the
+        # Elasticsearch data dir, and it is not mounted into this container.
+        other_folders = ["youtube","redis"]
         for folder in other_folders:
             folder_path = os.path.join("/", folder)
             readable, writable = check_nfs_rw_capabilities(folder_path)
