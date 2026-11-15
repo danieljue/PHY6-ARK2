@@ -11,14 +11,11 @@ def print(*args, **kwargs):  # noqa: A001
     return None
 
 import os
-
-import gensim.downloader as api
-from gensim.models import KeyedVectors
+import random
 from download.src.strategy import Strategy
 from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from collections import Counter
-import numpy as np
 from collections import defaultdict
 
 
@@ -65,7 +62,20 @@ class TitleKeywordBased(Strategy):
         gensim's api.load()/api.info() re-fetch the remote index every call and
         raise JSONDecodeError when the container has no route to the internet.
         The model is already in the image (~/gensim-data), so read it directly.
+
+        gensim is imported here rather than at module scope: the 0.6.0 image does not
+        ship it, and a module-level import made the whole strategy module unimportable,
+        which broke every download. Keyword-only strategies must work without it.
         """
+        try:
+            import gensim.downloader as api
+            from gensim.models import KeyedVectors
+        except ModuleNotFoundError as exc:
+            raise ModuleNotFoundError(
+                "word2vec strategies need gensim, which is not installed in this image; "
+                "install gensim (and the model data) or pick a non-word2vec dl_order"
+            ) from exc
+
         cache_dir = os.path.join(api.BASE_DIR, self.model_name)
         candidates = [
             os.path.join(cache_dir, self.model_name + ".gz"),
@@ -117,7 +127,9 @@ class TitleKeywordBased(Strategy):
     def add_noise_to_boost_weights(self):
         noisy_boost_weights = {}
         for term, weight in self.boost_weights.items():
-            noise = np.random.normal(0, self.noise_scale * weight)
+            # random.gauss is a normal distribution, same as np.random.normal, and keeps
+            # numpy out of the dependency set (the 0.6.0 image does not ship it).
+            noise = random.gauss(0, self.noise_scale * weight)
             noisy_weight = max(0, weight + noise)+0.1  # Ensure weight is non-negative
             noisy_boost_weights[term] = noisy_weight
         print(f"Noisy boost weights: {noisy_boost_weights}")
