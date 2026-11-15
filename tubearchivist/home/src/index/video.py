@@ -148,17 +148,17 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
                 self.youtube_meta = youtube_meta_overwrite
                 self.offline_import = True
 
-        self.process_youtube_meta()
-        self._add_channel()
-        self._add_stats()
-        self.add_file_path()
-        self.add_player(media_path)
-        self.add_streams(media_path)
-        if self.config["downloads"]["integrate_ryd"]:
-            self._get_ryd_stats()
+            self.process_youtube_meta()
+            self._add_channel()
+            self._add_stats()
+            self.add_file_path()
+            self.add_player(media_path)
+            self.add_streams(media_path)
+            if self.config["downloads"]["integrate_ryd"]:
+                self._get_ryd_stats()
 
-            if self._check_get_sb():
-                self._get_sponsorblock()
+                if self._check_get_sb():
+                    self._get_sponsorblock()
         except Exception as e:
             print(f"Error when trying to build json: {e}")
         return
