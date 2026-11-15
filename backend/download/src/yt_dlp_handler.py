@@ -125,7 +125,10 @@ class VideoDownloader(DownloaderBase):
         delegates the choice to a strategy so the operator can prefer rare
         channels, newest-first, shorts, longest, keyword matches, etc.
         """
-        video, message = _strategy().get_next(auto_only)
+        # NOTE: _strategy() caches the StrategyManager, not a strategy. Resolving
+        # per call keeps a dl_order change in settings effective on the next video
+        # instead of needing a container restart.
+        video, message = _strategy().get_strategy().get_next(auto_only)
         if not video:
             if message:
                 print(f"[download] strategy {message}")
