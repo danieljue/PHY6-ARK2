@@ -373,7 +373,10 @@ def ta_host_parser(ta_host: str) -> tuple[list[str], list[str]]:
 
         parsed = urlparse(host_clean)
         allowed_hosts.append(f"{parsed.hostname}")
-        csrf_trusted_origins.append(f"{parsed.scheme}://{parsed.hostname}")
+        # netloc keeps the port: Django compares the full Origin header,
+        # including ":8000", so a hostname-only origin never matches and
+        # every login POST fails CSRF with "Origin checking failed".
+        csrf_trusted_origins.append(f"{parsed.scheme}://{parsed.netloc}")
 
     return allowed_hosts, csrf_trusted_origins
 
