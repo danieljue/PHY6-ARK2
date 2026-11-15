@@ -1,4 +1,7 @@
+import os
+
 import gensim.downloader as api
+from gensim.models import KeyedVectors
 from home.src.download.strategy import Strategy
 from home.src.ta.config import AppConfig
 from home.src.es.connect import ElasticWrap, IndexPaginate
@@ -20,11 +23,13 @@ class TitleKeywordBased(Strategy):
         self.topn = topn  # Top N related words
         self.noise_scale = noise_scale  # Noise scale factor
         self.desc = "Keywords about "+self.name
-        self.literal = literal 
+        self.literal = literal
 
-        # Load the Word2Vec model if it's not already loaded
-        if TitleKeywordBased.word2vec_model is None:
-            TitleKeywordBased.word2vec_model = self.load_word2vec_model()
+        # NOTE: the word2vec model is loaded lazily in the `model` property below.
+        # Loading it here meant every Django process (each uwsgi worker, celery
+        # worker and beat) pulled a 1.6 GB model at import time, and the loader
+        # called gensim's api.info() over the network, which raised
+        # JSONDecodeError and killed startup when the box was offline.
     def __str__(self):
         info_str = f"TitleKeywordBased Instance:\n"
         info_str += f"  Name: {self.name}\n"
@@ -35,12 +40,34 @@ class TitleKeywordBased(Strategy):
         info_str += f"  Noise Scale: {self.noise_scale}\n"
         return info_str
     
+    @property
+    def model(self):
+        """shared, lazily loaded word2vec model"""
+        if TitleKeywordBased.word2vec_model is None:
+            TitleKeywordBased.word2vec_model = self.load_word2vec_model()
+        return TitleKeywordBased.word2vec_model
+
     def load_word2vec_model(self):
-        # Load the pre-trained Word2Vec model
-        if not api.info(name=self.model_name):
-            # Download the model (this will also cache it)
-            api.load(self.model_name)
-        return api.load(self.model_name)
+        """load the vectors from the baked-in cache; never hit the network
+
+        gensim's api.load()/api.info() re-fetch the remote index every call and
+        raise JSONDecodeError when the container has no route to the internet.
+        The model is already in the image (~/gensim-data), so read it directly.
+        """
+        cache_dir = os.path.join(api.BASE_DIR, self.model_name)
+        candidates = [
+            os.path.join(cache_dir, self.model_name + ".gz"),
+            os.path.join(cache_dir, self.model_name),
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                print(f"loading word2vec vectors from local cache: {path}")
+                return KeyedVectors.load_word2vec_format(path, binary=True)
+
+        # last resort: download once (needs network), then load from cache
+        print(f"word2vec not cached at {cache_dir}, downloading")
+        api.load(self.model_name)
+        return KeyedVectors.load_word2vec_format(candidates[0], binary=True)
     
     def normalize_spelling(self, word):
         return word.lower().replace('_', ' ')
@@ -55,7 +82,7 @@ class TitleKeywordBased(Strategy):
                 related_words[self.normalize_spelling(keyword)] += 1.0
 
                 #get the similar words
-                similar_words = TitleKeywordBased.word2vec_model.most_similar(keyword, topn=self.topn)
+                similar_words = self.model.most_similar(keyword, topn=self.topn)
                 print(f"Found similar words: {similar_words}")
                 
                 # Collect similar words and their relevance scores
