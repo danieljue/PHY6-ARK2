@@ -87,9 +87,11 @@ class Scanner:
                     ],
                     progress=(idx + 1) / total,
                 )
-            index_new_video(youtube_id,ignore_errors=False, remove_from_pending=True)
-            CommentList({youtube_id}, task=self.task).index()
-        #CommentList(self.to_index, task=self.task).index()
+            index_new_video(youtube_id)
+
+        comment_list = CommentList(task=self.task)
+        comment_list.add(video_ids=list(self.to_index))
+        comment_list.index()
 
     def url_fix(self) -> None:
         """

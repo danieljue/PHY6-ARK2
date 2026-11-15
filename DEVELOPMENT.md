@@ -65,6 +65,11 @@ sudo umount -f /mnt/ta
 To see what is using a mount:
 sudo lsof +D /mnt/ta
 
+To shutdown the WSL Ubuntu image:
+wsl.exe -t Ubuntu
+
+Then open a new terminal to restart it.  Mount should be gone.
+
 
 # Can't Log in?
 
@@ -74,12 +79,24 @@ set -o allexport; source .env; set +o allexport
 
 # when restarting from a cold wsl
 Need to be on the ethernet connection, doesn't work well from WIFI
+Also make sure portmaster is disabled as it doesn't play nice with WSL
+
+(Test that mount is not working)
+ ls /mnt/ta
+(should see nothing)
+
 
 sudo systemctl start rpc-statd 
 (mnt/ta dir was already created, now mount to it)
 sudo mount -t nfs 192.0.2.11:/srv/archive/data /mnt/ta
 
-(Start docker for desktop)
+(Test mount)
+ ls /mnt/ta
+(should see cache, es, media, redis)
+
+(Start docker for desktop using the windows launcher)
+
+(start docker image)
 docker compose build && docker compose up
 
 
@@ -151,3 +168,59 @@ pip install -U --pre yt-dlp
 mount.nfs: Protocol not supported
 Make sure you're on the ethernet not wifi, restart rpc-statd (idk if that helped.)
 Then sudo mount like before.  Takes a few minutes for it to work.
+
+
+# problem 6/27/24:
+Forced restart of machine because of various crashes running arma/comms/etc.  Lots of updates happened, to docker as well.
+Had issues with cache nfs mount not being recognized by TA, and failing the TA startup check that I had added.
+Deleted some fake stub dirs under /mnt/data/cache
+did apt update
+restarted the mount service
+recreated the mount using "restart from cold" instructions
+tested that ll worked and saw the nfs share files
+
+
+Then I had this issue 
+https://stackoverflow.com/questions/72695311/failure-starting-docker-container-failed-to-create-shim-task-oci-runtime-crea
+
+interestingly, this seemed to hang my wsl terminal in vscode, except for ctrl-c.  So started a new window.
+Tried this command set, notice it has dashes:
+
+docker-compose down
+docker-compose up
+
+The command above seemed to delete/stop some shim process.
+While this was going on, docker windows is of course running, and has been in wsl2 mode.
+
+This seems to work now, cache dirs are working.
+
+This ^ happened again on 9/11/24, cache/backups cache/channels etc weren't being "seen".  The issue may have been that after the WSL mounting of NFS drives, I started the old TA container from the Docker GUI, instead of using the command line for docker up.  Later I stopped the Docker GUI container instance, and did docker up in the WSL.  Perhaps this was a shim instance again that was still running from the Docker GUI, causing it not to work.  I did docker compose down and saw it did stop some stuff.  Still did not work.
+Going to try restarting the docker engine.
+
+# Problem 7/7/2024:
+Occasionally TA dies, stops responding and then restarts the UI thread.
+
+Occasionally if the GLUTUN dies (can't find a good connection) Then Docker engine will need to be forcefully restarted. (Asking it to stop the container doesn't work.)
+
+
+To fix: this startup warning has been around for a while, could manually re-download these to make sure the videos are there.
+
+
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCeXsoyX2sa2MllmfSsSVAmA/PleOwfCxZMI.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCwkXzRIGT9jHTYNcm2TGCIw/dqg2CBsI4KA.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCJOgD1D5B7rT8LzE_OAn_pw/3sisBCC4TzA.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/5nfI6fPa2iM.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/ubSFWuH630g.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/T6DWYbo9SSw.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/FIWKssNrCJQ.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/ROkRnyOM45E.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/10WFc8TjNUM.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/QoeMu3_Bk2w.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/5G3j9aN1FGk.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/49I0fKrheiQ.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/r5H8aJ82Pdg.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCUxesMwPc38gIKN39L6nfig/mj8YccYzsto.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCnB-4tzkoq6aNaiTBSo-fFg/No8mscALcGU.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCnB-4tzkoq6aNaiTBSo-fFg/6RYKxKfNkMQ.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCnB-4tzkoq6aNaiTBSo-fFg/vds3xhXOAew.mp4
+2024-07-07 15:49:49 tubearchivist    | did not find expected video at /youtube/UCnB-4tzkoq6aNaiTBSo-fFg/g-ckVzHDArM.mp4

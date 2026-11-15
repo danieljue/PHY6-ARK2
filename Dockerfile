@@ -1,10 +1,9 @@
 # multi stage to build tube archivist
-# first stage to build python wheel, copy into final image
+# build python wheel, download and extract ffmpeg, copy into final image
 
 
 # First stage to build python wheel
-FROM python:3.11.3-slim-bullseye AS builder
-ARG TARGETPLATFORM
+FROM python:3.11.8-slim-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential gcc libldap2-dev libsasl2-dev libssl-dev git \
@@ -15,10 +14,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY ./tubearchivist/requirements.txt /requirements.txt
 RUN pip install --user -r requirements.txt
 
-# build final image
-FROM python:3.11.3-slim-bullseye as tubearchivist
+# build ffmpeg
+FROM python:3.11.8-slim-bookworm as ffmpeg-builder
 
 ARG TARGETPLATFORM
+
+COPY docker_assets/ffmpeg_download.py ffmpeg_download.py
+RUN python ffmpeg_download.py $TARGETPLATFORM
+
+# build final image
+FROM python:3.11.8-slim-bookworm as tubearchivist
+
 ARG INSTALL_DEBUG
 
 ENV PYTHONUNBUFFERED 1
@@ -26,6 +32,10 @@ ENV PYTHONUNBUFFERED 1
 # copy build requirements
 COPY --from=builder /root/.local /root/.local
 ENV PATH=/root/.local/bin:$PATH
+
+# copy ffmpeg
+COPY --from=ffmpeg-builder ./ffmpeg/ffmpeg /usr/bin/ffmpeg
+COPY --from=ffmpeg-builder ./ffprobe/ffprobe /usr/bin/ffprobe
 
 # install distro packages needed
 RUN apt-get clean && apt-get -y update && apt-get -y install --no-install-recommends \
@@ -66,7 +76,7 @@ RUN if [ "$TARGETPLATFORM" = "linux/arm64" ] ; then \
 RUN if [ "$INSTALL_DEBUG" ] ; then \
         apt-get -y update && apt-get -y install --no-install-recommends \
         vim htop bmon net-tools iputils-ping procps \
-        && pip install --user ipython \
+        && pip install --user ipython pytest pytest-django \
     ; fi
 
 # make folders
