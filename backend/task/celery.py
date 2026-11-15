@@ -26,3 +26,33 @@ app.config_from_object(
 )
 app.autodiscover_tasks()
 app.conf.timezone = EnvironmentSettings.TZ
+
+# ---------------------------------------------------------------------------
+# PHY6: broker/worker tuning.
+#
+# Set here rather than in Django settings because config_from_object() above
+# uses REDIS_NAME_SPACE ("ta:") as its namespace - a plain CELERY_* setting
+# would never be read, so it would look configured while doing nothing.
+# ---------------------------------------------------------------------------
+app.conf.update(
+    # A download can legitimately run for hours. The broker's default
+    # visibility timeout is 3600s, so a task still running after an hour is
+    # treated as lost and redelivered - the same video, downloaded twice.
+    broker_transport_options={"visibility_timeout": 50400},  # 14h
+    result_backend_transport_options={"visibility_timeout": 50400},
+    # Ack only after the task returns, so a killed worker (deploy, OOM, the
+    # max-tasks-per-child recycle) re-runs the task instead of dropping it.
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    # Four prefetched multi-hour downloads park on one child while the other
+    # three sit idle; one at a time keeps the pool even.
+    worker_prefetch_multiplier=1,
+    # Backstop against a wedged yt-dlp. Must stay below visibility_timeout so a
+    # task cannot be redelivered while it is still being killed.
+    task_soft_time_limit=39600,  # 11h
+    task_time_limit=43200,  # 12h
+    # The UI reads task state from RedisArchivist messages, not AsyncResult, so
+    # results would otherwise accumulate one per task forever.
+    result_expires=3600,
+    broker_connection_retry_on_startup=True,
+)
