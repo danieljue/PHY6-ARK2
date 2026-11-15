@@ -65,6 +65,7 @@ const SettingsApplication = () => {
   // Comments
   const [commentsMax, setCommentsMax] = useState<string | null>(null);
   const [commentsSort, setCommentsSort] = useState<string>('');
+  const [dlOrder, setDlOrder] = useState<string>('');
 
   // Cookie
   const [cookieFormData, setCookieFormData] = useState<string>('');
@@ -121,6 +122,7 @@ const SettingsApplication = () => {
     // Comments
     setCommentsMax(appSettingsConfigData?.downloads.comment_max || null);
     setCommentsSort(appSettingsConfigData?.downloads.comment_sort || '');
+    setDlOrder(appSettingsConfigData?.downloads.dl_order || '');
 
     // Cookie
     setPotProviderUrl(appSettingsConfigData?.downloads.pot_provider_url || null);
@@ -661,6 +663,43 @@ const SettingsApplication = () => {
                   </div>
                 </div>
               )}
+              <div className="settings-box-wrapper">
+                <div>
+                  <p>Download strategy</p>
+                  <p>
+                    Order the pending queue. Upstream default is oldest-first; the fork adds
+                    channel-aware, length, type and keyword strategies.
+                  </p>
+                </div>
+                <div>
+                  <select
+                    name="downloads.dl_order"
+                    value={dlOrder}
+                    onChange={event => {
+                      setDlOrder(event.target.value);
+                      handleUpdateConfig('downloads.dl_order', event.target.value || null);
+                    }}
+                  >
+                    <option value="">upstream fifo (default)</option>
+                        <option value="RareStrategy">rare</option>
+                        <option value="CommonStrategy">common</option>
+                        <option value="TimestampDescASDesc">timestamp desc asdesc</option>
+                        <option value="TimestampAscASDesc">timestamp asc asdesc</option>
+                        <option value="TimestampDescASAsc">timestamp desc asasc</option>
+                        <option value="TimestampAscASAsc">timestamp asc asasc</option>
+                        <option value="RandomStrategy">random</option>
+                        <option value="SemiLongestStrategy">semi longest</option>
+                        <option value="SemiShortestStrategy">semi shortest</option>
+                        <option value="StreamsStrategy">streams</option>
+                        <option value="ShortsStrategy">shorts</option>
+                        <option value="VideosStrategy">videos</option>
+                        <option value="PublishedAscending">published ascending</option>
+                        <option value="PublishedDescending">published descending</option>
+                        <option value="MetaRandom">meta random</option>
+                        <option value="UpstreamFifo">upstream fifo</option>
+                  </select>
+                </div>
+              </div>
             </div>
             <div className="info-box-item">
               <h2 id="cookie">Cookie</h2>

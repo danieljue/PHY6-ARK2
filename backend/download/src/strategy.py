@@ -788,7 +788,44 @@ class MetaRandom(Strategy):
 
 from download.src.related_terms_strategy import TitleKeywordBased
 
+class UpstreamFifo(Strategy):
+    """upstream 0.6.0 ordering: auto_start first, then oldest queued first
+
+    Fallback when downloads.dl_order is unset (a config upgraded from 0.4.5 has no
+    such key) or names a strategy that no longer exists. Reproduces stock behaviour
+    rather than silently switching the archive to a random or rare-channel order.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.desc = "upstream fifo: auto_start desc, timestamp asc"
+        self.sort = [
+            {"auto_start": {"order": "desc"}},
+            {"timestamp": {"order": "asc"}},
+        ]
+
+    def get_download_queue(self):
+        data = {"query": {"match_all": {}}, "sort": self.sort}
+        return self._break_into_lists(IndexPaginate("ta_download", data).get_results())
+
+    def get_next(self, auto_only):
+        must_list = [{"term": {"status": {"value": "pending"}}}]
+        must_not_list = [{"exists": {"field": "message"}}]
+        if auto_only:
+            must_list.append({"term": {"auto_start": {"value": True}}})
+        data = {
+            "size": 1,
+            "query": {"bool": {"must": must_list, "must_not": must_not_list}},
+            "sort": self.sort,
+        }
+        response, _ = ElasticWrap("ta_download/_search").get(data=data)
+        if not response["hits"]["hits"]:
+            return False, "no pending items"
+        return response["hits"]["hits"][0]["_source"], self.desc
+
+
 class StrategyManager:
+
     _strategies = None
     _strategy_choices = None
 
@@ -863,11 +900,18 @@ class StrategyManager:
 
 
     def get_strategy(self) -> Strategy:
-        strategy_name = AppConfig().config["downloads"]["dl_order"]
+        """pick the configured strategy, falling back to stock FIFO
+
+        dl_order holds a strategy's friendly name. An old config upgraded from 0.4.5 has
+        no dl_order key, and a renamed strategy leaves a stale name - neither may raise,
+        both fall back to upstream ordering.
+        """
+        downloads = (AppConfig().config or {}).get("downloads") or {}
+        strategy_name = downloads.get("dl_order")
         if strategy_name:
-            return self.build_strategies().get(strategy_name)
-        else:
-            print("No valid strategy picked, setting to first available strategy")
-            AppConfig().config["downloads"]["dl_order"] = self.default_strategy.get_form_choice()[0]
-            return self.default_strategy
+            strategy = self.build_strategies().get(strategy_name)
+            if strategy is not None:
+                return strategy
+            print(f"unknown download strategy '{strategy_name}', using upstream fifo")
+        return self.build_strategies().get(UpstreamFifo.__name__) or self.default_strategy
     

@@ -27,6 +27,7 @@ export type AppSettingsConfigType = {
     extractor_lang: string | null;
     integrate_ryd: boolean;
     integrate_sponsorblock: boolean;
+    dl_order: string | null;
   };
   application: {
     enable_snapshot: boolean;
