@@ -171,7 +171,12 @@ class Command(BaseCommand):
             return os.path.join(channel_dir, "_channel.info.json")
 
         if index == "ta_playlist":
-            return os.path.join(self.media_root, "_playlists.json")
+            playlist_id = doc.get("playlist_id")
+            if not playlist_id:
+                return None
+            # one file per playlist: a single shared file meant every export
+            # overwrote the previous one (2,741 of 2,742 playlists were lost)
+            return os.path.join(self.media_root, "_playlists", f"{playlist_id}.info.json")
 
         return None
 
