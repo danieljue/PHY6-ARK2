@@ -95,7 +95,7 @@ const Search = () => {
 
   return (
     <>
-      <title>TubeArchivist</title>
+      <title>PHY6 ARK2</title>
 
       <EmbeddableVideoPlayer videoId={videoId} />
 

@@ -177,7 +177,7 @@ const Home = () => {
 
   return (
     <>
-      <title>TubeArchivist</title>
+      <title>PHY6 ARK2</title>
       <ScrollToTopOnNavigate />
 
       <EmbeddableVideoPlayer videoId={videoId} />

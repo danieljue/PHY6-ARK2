@@ -12,7 +12,7 @@ const Footer = () => {
     <div className="footer">
       <div className="boxed-content">
         <span>© 2021 - {currentYear} </span>
-        <span>TubeArchivist </span>
+        <span>PHY6 ARK2 </span>
         <span>{version} </span>
         {taUpdate?.version && (
           <>
