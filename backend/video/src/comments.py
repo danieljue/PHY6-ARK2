@@ -9,6 +9,7 @@ from datetime import datetime
 
 from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap
+from download.src.evasion import throttle_evade
 from common.src.helper import rand_sleep
 from common.src.ta_redis import RedisQueue
 from download.src.yt_dlp_base import YtWrap
@@ -223,7 +224,7 @@ class CommentList:
             if comment.json_data:
                 comment.upload_comments()
 
-            rand_sleep(self.config)
+            throttle_evade(f"Getting comments for {youtube_id}", 3, 6)
 
     def notify(self, idx, total_videos):
         """send notification on task"""

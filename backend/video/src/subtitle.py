@@ -14,6 +14,7 @@ from typing import TypedDict
 
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from download.src.evasion import throttle_evade
 from common.src.helper import rand_sleep
 from download.src.yt_dlp_base import YtWrap
 from yt_dlp.utils import orderedSet_from_options
@@ -138,7 +139,7 @@ class YoutubeSubtitle:
             parser = SubtitleParser(response_text, lang, source)
             parser.process()
             if not any(cue["text"].strip() for cue in parser.all_cues):
-                rand_sleep(self.video.config)
+                throttle_evade(f"Getting subtitles for {self.video.youtube_id}", 1, 3)
                 continue
 
             subtitle_str = parser.get_subtitle_str()
@@ -161,7 +162,7 @@ class YoutubeSubtitle:
                     "url": subtitle["url"],
                 }
             )
-            rand_sleep(self.video.config)
+            throttle_evade(f"Getting subtitles for {self.video.youtube_id}", 1, 3)
 
         return indexed
 
@@ -172,7 +173,7 @@ class YoutubeSubtitle:
         subtitle_key = f"{self.video.youtube_id}-{lang}"
         if not response:
             print(f"{subtitle_key}: failed to fetch subtitle: {err}")
-            rand_sleep(self.video.config)
+            throttle_evade(f"Getting subtitles for {self.video.youtube_id}", 1, 3)
             return None
 
         return response

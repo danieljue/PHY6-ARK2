@@ -11,6 +11,7 @@ from typing import Literal
 import requests
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from download.src.evasion import throttle_evade
 from common.src.helper import is_missing
 from mutagen.mp4 import MP4, MP4Cover
 from PIL import Image, ImageFile, UnidentifiedImageError
@@ -58,8 +59,11 @@ class ThumbManagerBase:
                 requests.exceptions.RequestException,
                 requests.exceptions.ReadTimeout,
             ):
-                print(f"{self.item_id}: retry thumbnail download {url}")
-                sleep((i + 1) ** i)
+                throttle_evade(
+                    f"{self.item_id}: retry thumbnail download {url}",
+                    (i + 2) ** i,
+                    (i + 3) ** i,
+                )
 
         return self.get_fallback()
 
