@@ -245,6 +245,15 @@ SPECTACULAR_SETTINGS = {
 # Logging configuration
 # PHY6: a rotating file under /cache makes logs durable (container stdout is lost on
 # recreate) and readable from the web UI at /logs/ - see common/logs.py.
+# `delay: True` is required: Django configures logging during `collectstatic` at BUILD
+# time, where /cache does not exist yet, and a non-delayed handler raises
+# "ValueError: Unable to configure handler 'file'" and fails the image build.
+LOG_FILE = os.environ.get("TA_LOG_FILE", "/cache/logs/ta.log")
+try:
+    os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+except OSError:
+    pass  # read-only or absent at build time; delay=True keeps this non-fatal
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -260,10 +269,11 @@ LOGGING = {
         },
         "file": {
             "class": "logging.handlers.RotatingFileHandler",
-            "filename": os.environ.get("TA_LOG_FILE", "/cache/logs/ta.log"),
+            "filename": LOG_FILE,
             "maxBytes": 10 * 1024 * 1024,
             "backupCount": 3,
             "encoding": "utf-8",
+            "delay": True,
             "formatter": "standard",
         },
     },
