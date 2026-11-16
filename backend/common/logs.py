@@ -14,6 +14,12 @@ Two writers feed it:
     plain print() lines show up here too)
 
 Nothing here writes outside LOG_FILE, and the view exposes no path parameter.
+
+Auth: /api/user/login/ answers **204 with an empty body** and calls Django's
+login(), i.e. it authenticates by setting the `sessionid` cookie - there is no
+token in the response. The viewer therefore relies on the session cookie
+(`credentials: same-origin`), which also means it works silently when the browser
+is already logged into TubeArchivist.
 """
 
 import logging
@@ -142,8 +148,7 @@ PAGE_HTML = """<!doctype html>
 
 <script>
 const $ = (id) => document.getElementById(id);
-let token = sessionStorage.getItem("ark2log_token");
-let paused = false, timer = null;
+let paused = false, timer = null, neverFetched = true;
 
 function showLogin(msg) {
   $("bar").hidden = true; $("out").hidden = true; $("login").hidden = false;
@@ -154,16 +159,21 @@ $("login").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   $("msg").textContent = "";
   try {
+    // /api/user/login/ answers 204 with an EMPTY body (no token) and calls Django's
+    // login(), which sets the sessionid cookie. Everything after this is cookie-based.
     const res = await fetch("/api/user/login/", {
-      method: "POST", headers: {"Content-Type": "application/json"},
+      method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json"},
       body: JSON.stringify({username: $("u").value, password: $("p").value})
     });
-    if (!res.ok) { showLogin("Login failed"); return; }
-    const data = await res.json();
-    token = data.token;
-    sessionStorage.setItem("ark2log_token", token);
+    if (!res.ok) {
+      $("msg").textContent = res.status === 400
+        ? "Invalid credentials" : ("Login failed (HTTP " + res.status + ")");
+      return;
+    }
+    $("p").value = ""; $("msg").textContent = "";
     start();
-  } catch (e) { showLogin("Error: " + e.message); }
+  } catch (e) { $("msg").textContent = "Error: " + e.message; }
 });
 
 function colour(line) {
@@ -177,12 +187,14 @@ async function poll() {
   if (paused) return;
   const n = $("lines").value;
   try {
-    const res = await fetch("/api/logs/?lines=" + n, {headers: {"Authorization": "Token " + token}});
+    const res = await fetch("/api/logs/?lines=" + n, {credentials: "same-origin"});
     if (res.status === 401 || res.status === 403) {
-      sessionStorage.removeItem("ark2log_token"); token = null; showLogin("Session expired");
+      clearInterval(timer); timer = null;
+      showLogin(neverFetched ? "" : "Session expired - log in again");
       return;
     }
     if (!res.ok) { $("status").textContent = "HTTP " + res.status; return; }
+    neverFetched = false;
     let text = await res.text();
     const f = $("filter").value.trim();
     if (f) text = text.split("\\n").filter((l) => l.toLowerCase().includes(f.toLowerCase())).join("\\n");
@@ -211,7 +223,9 @@ $("onlywarn").addEventListener("click", () => { $("onlywarn").classList.toggle("
 $("lines").addEventListener("change", poll);
 $("filter").addEventListener("input", () => { if (!paused) poll(); });
 
-if (token) start(); else showLogin("");
+// Try immediately: if this browser is already logged into TubeArchivist, the session
+// cookie authenticates the request and no login form is ever shown.
+start();
 </script>
 </body>
 </html>
