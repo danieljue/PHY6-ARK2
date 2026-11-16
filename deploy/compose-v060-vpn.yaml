@@ -1,0 +1,179 @@
+# PHY6 ARK2 — TubeArchivist v0.6.0 + WireGuard egress (gluetun)
+#
+# ---------------------------------------------------------------------------
+# WHY THIS SHAPE
+# ---------------------------------------------------------------------------
+# Every archive container shares gluetun's network namespace, so:
+#   * all outbound traffic leaves from Surfshark, never from the NAS IP;
+#   * services talk over 127.0.0.1 - no Docker DNS is involved anywhere, which
+#     removes the classic "netns can't resolve its siblings" failure mode;
+#   * only gluetun publishes ports.
+#
+# gluetun is a HARD dependency (condition: service_healthy). If the tunnel does
+# not come up, nothing else starts. That is deliberate: an archive that silently
+# falls back to the home IP is worse than an archive that is down. Override for
+# a leak-free outage window with:
+#     docker compose -f compose-v060.yaml up -d      # the non-VPN stack
+#
+# Provider mode (VPN_SERVICE_PROVIDER=surfshark) means gluetun fetches the server
+# list, picks a peer, and rotates on failure by itself. No .conf file, no pinned
+# endpoint IP, no cron to re-resolve anything.
+#
+# ROLLBACK: docker compose -f compose-v060.yaml up -d
+# ---------------------------------------------------------------------------
+services:
+  vpn:
+    image: qmcgaw/gluetun
+    container_name: ta-v060-vpn
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - "/dev/net/tun:/dev/net/tun"
+    environment:
+      - "VPN_SERVICE_PROVIDER=surfshark"
+      - "VPN_TYPE=wireguard"
+      # Key/address live in .env (mode 600). Never inline key material here -
+      # `docker inspect` would expose it.
+      - "WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}"
+      - "WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES}"
+      - "SERVER_COUNTRIES=${VPN_SERVER_COUNTRIES:-United States}"
+      # gluetun's control server defaults to :8000 and would collide with TA's
+      # UI inside the shared namespace. Bind it to loopback on 8001 instead
+      # (the original PHY6 stack did the same with :8001).
+      - "HTTP_CONTROL_SERVER_ADDRESS=127.0.0.1:8001"
+      # Encrypted DNS upstreams; gluetun runs its own resolver on 127.0.0.1:53
+      # inside the namespace, so containers never see the LAN resolver.
+      - "DOT=on"
+    ports:
+      # Only the UI is published, from the namespace owner. ES/Redis/POT stay internal.
+      - "8000:8000"
+    volumes:
+      # Persists the downloaded server list across restarts (avoids re-fetching).
+      - ./app/glueton:/gluetun
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  es9:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
+    container_name: ta-v060-es
+    restart: unless-stopped
+    network_mode: "service:vpn"
+    depends_on:
+      vpn:
+        condition: service_healthy
+    environment:
+      - "ELASTIC_PASSWORD=${ELASTIC_PASSWORD}"
+      - "ES_JAVA_OPTS=-Xms4g -Xmx4g"
+      - "xpack.security.enabled=true"
+      - "discovery.type=single-node"
+      # TA hard-codes <es_data>/snapshot; /snaprepo is the ES8 snapshot repo, read-only
+      - "path.repo=/usr/share/elasticsearch/data/snapshot,/snaprepo"
+      - "action.destructive_requires_name=true"
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+    volumes:
+      - /srv/archive/data/es9:/usr/share/elasticsearch/data
+      - /srv/archive/data/es/snapshot:/snaprepo:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sS -u elastic:$$ELASTIC_PASSWORD http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  redis9:
+    image: redis/redis-stack-server:latest
+    container_name: ta-v060-redis
+    restart: unless-stopped
+    network_mode: "service:vpn"
+    depends_on:
+      vpn:
+        condition: service_healthy
+    # PHY6: this Redis holds only ephemeral data - the celery broker and task
+    # progress messages - so rdb save failures must never be able to take the
+    # stack down. The image default is stop-writes-on-bgsave-error=yes: one
+    # failed background save makes Redis refuse EVERY write, which parks the
+    # celery worker indefinitely while the web healthcheck stays green.
+    # Extend via REDIS_ARGS (the image's supported hook) rather than overriding
+    # `command:`, which would drop --protected-mode no and the module loads.
+    environment:
+      - "REDIS_ARGS=--stop-writes-on-bgsave-error no --maxmemory-policy noeviction --maxmemory 512mb"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  ta:
+    image: phy6-archive:0.6.0-phy6
+    container_name: ta-v060
+    restart: unless-stopped
+    network_mode: "service:vpn"
+    # NOTE: no ports: here - they are published by `vpn`.
+    volumes:
+      - /srv/archive/data/media:/youtube
+      - /srv/archive/data/cache:/cache
+    environment:
+      # 127.0.0.1 because every service lives in gluetun's namespace.
+      - "ES_URL=http://127.0.0.1:9200"
+      - "REDIS_CON=redis://127.0.0.1:6379"
+      - "TA_HOST=${TA_HOST}"
+      - "TA_USERNAME=${TA_USERNAME}"
+      - "TA_PASSWORD=${TA_PASSWORD}"
+      - "ELASTIC_PASSWORD=${ELASTIC_PASSWORD}"
+      - "TZ=${TZ}"
+      # first boot only: the per-doc backfills over 237k videos run hours. The one field
+      # that actually breaks serving (channel_tabs) is applied by ta_backfill_channel_tabs.
+      - "TA_MIG_SKIP_V0.6.0=${TA_MIG_SKIP:-true}"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    depends_on:
+      vpn:
+        condition: service_healthy
+      es9:
+        condition: service_healthy
+      redis9:
+        condition: service_healthy
+
+  # PO token provider — upstream-documented pattern for bgutil-ytdlp-pot-provider.
+  # Mints BotGuard tokens that yt-dlp fetches via downloads.pot_provider_url. It is a
+  # separate process because minting requires executing Google's JavaScript.
+  # Version MUST match the plugin pinned inside the TA image (bgutil 2.0.2).
+  # downloads.pot_provider_url must be http://127.0.0.1:4416 (namespace, not a name).
+  pot-provider:
+    image: brainicism/bgutil-ytdlp-pot-provider:2.0.2
+    container_name: ta-v060-pot
+    restart: unless-stopped
+    init: true
+    network_mode: "service:vpn"
+    depends_on:
+      vpn:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
