@@ -257,6 +257,9 @@ except OSError:
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "filters": {
+        "phy6_noise": {"()": "common.logs.DropNoise"},
+    },
     "formatters": {
         "standard": {
             "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -275,12 +278,15 @@ LOGGING = {
             "encoding": "utf-8",
             "delay": True,
             "formatter": "standard",
+            "filters": ["phy6_noise"],
         },
     },
     "loggers": {
         "apprise": {
-            "handlers": ["console", "file"],
-            "level": "DEBUG",
+            # no handlers of its own: propagate to root, which writes console + file
+            # exactly once each. Listing "file" here too duplicated every line.
+            "handlers": [],
+            "level": "INFO",
             "propagate": True,
         },
     },

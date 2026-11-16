@@ -56,6 +56,23 @@ def attach_file_handler(logger):
     logger.addHandler(handler)
 
 
+class DropNoise(logging.Filter):
+    """Keep repetitive upstream chatter out of the durable log.
+
+    apprise logs "Language set to en" on nearly every call at DEBUG, which floods a
+    tail-based viewer and rotates the useful lines away. The console still gets it.
+    """
+
+    NOISE = ("Language set to en",)
+
+    def filter(self, record):
+        try:
+            message = record.getMessage()
+        except (TypeError, ValueError):
+            return True
+        return not any(noise in message for noise in self.NOISE)
+
+
 def tail_log(num_lines: int = 300) -> str:
     """Last num_lines of LOG_FILE, newest last. Missing file is not an error."""
     try:
