@@ -5,6 +5,8 @@ from django.urls import path
 
 urlpatterns = [
     path("ping/", views.PingView.as_view(), name="ping"),
+    # PHY6: tail of the durable log file, consumed by the /logs/ viewer page
+    path("logs/", views.LogTailView.as_view(), name="api-logs"),
     path(
         "refresh/",
         views.RefreshView.as_view(),

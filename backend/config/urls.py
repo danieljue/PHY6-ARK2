@@ -15,6 +15,7 @@ Including another URLconf
 """
 
 from common import views_frontend
+from common.logs import LogPageView
 from django.contrib import admin
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
@@ -36,6 +37,8 @@ urlpatterns = [
         name="swagger-ui",
     ),
     path("media/", include("common.urls_static")),
+    # PHY6: self-contained log viewer, before the catch-all SPA route
+    path("logs/", LogPageView(), name="phy6-logs"),
     path("admin/", admin.site.urls),
     path(
         "static/<path:asset_path>",

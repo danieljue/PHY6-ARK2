@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/3.2/ref/settings/
 import hashlib
 from os import environ, path
 from pathlib import Path
+import os
 
 from common.src.env_settings import EnvironmentSettings
 from common.src.helper import ta_host_parser
@@ -242,19 +243,39 @@ SPECTACULAR_SETTINGS = {
 }
 
 # Logging configuration
+# PHY6: a rotating file under /cache makes logs durable (container stdout is lost on
+# recreate) and readable from the web UI at /logs/ - see common/logs.py.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {
+            "format": "%(asctime)s %(levelname)s %(name)s %(message)s",
+        },
+    },
     "handlers": {
         "console": {
             "class": "logging.StreamHandler",
+            "formatter": "standard",
+        },
+        "file": {
+            "class": "logging.handlers.RotatingFileHandler",
+            "filename": os.environ.get("TA_LOG_FILE", "/cache/logs/ta.log"),
+            "maxBytes": 10 * 1024 * 1024,
+            "backupCount": 3,
+            "encoding": "utf-8",
+            "formatter": "standard",
         },
     },
     "loggers": {
         "apprise": {
-            "handlers": ["console"],
+            "handlers": ["console", "file"],
             "level": "DEBUG",
             "propagate": True,
         },
+    },
+    "root": {
+        "handlers": ["console", "file"],
+        "level": "INFO",
     },
 }

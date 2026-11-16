@@ -56,3 +56,18 @@ app.conf.update(
     result_expires=3600,
     broker_connection_retry_on_startup=True,
 )
+
+
+# PHY6: the worker hijacks the root logger, so Django's LOGGING file handler never
+# reaches it. Attach the same rotating file handler here, which is what makes worker
+# output (downloads, metadata, tracebacks) visible at /logs/ and durable across a
+# container recreate. Idempotent - see attach_file_handler().
+from celery.signals import after_setup_logger  # noqa: E402  pylint: disable=wrong-import-position
+
+
+@after_setup_logger.connect
+def _phy6_attach_file_logger(logger=None, **_kwargs):  # pylint: disable=unused-argument
+    """attach the rotating file handler to the worker logger"""
+    from common.logs import attach_file_handler
+
+    attach_file_handler(logger)

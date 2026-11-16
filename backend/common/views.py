@@ -18,6 +18,9 @@ from common.src.searching import SearchForm
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
 from common.views_base import AdminOnly, ApiBaseView
+from django.http import HttpResponse
+
+from common.logs import tail_log
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -208,3 +211,26 @@ class HealthCheck(APIView):
     def get(self, request):
         """health check, no auth needed"""
         return Response("OK", status=200)
+
+
+class LogTailView(ApiBaseView):
+    """PHY6: GET /api/logs/?lines=N returns the tail of the durable log file.
+
+    Auth is the inherited ApiBaseView policy (session or token), so the viewer page
+    uses the same credentials as the rest of the UI. There is deliberately no path
+    parameter: the only file reachable here is the one set by TA_LOG_FILE.
+    """
+
+    def get(self, request):
+        """return the last N lines as text/plain"""
+        try:
+            num_lines = int(request.GET.get("lines", 300))
+        except (TypeError, ValueError):
+            num_lines = 300
+        num_lines = max(50, min(num_lines, 2000))
+
+        response = HttpResponse(
+            tail_log(num_lines), content_type="text/plain; charset=utf-8"
+        )
+        response["Cache-Control"] = "no-store"
+        return response
