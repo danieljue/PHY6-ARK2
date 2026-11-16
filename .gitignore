@@ -14,3 +14,9 @@ backend/.env
 node_modules
 
 .editorconfig
+
+# PHY6: never commit runtime secrets
+deploy/.env
+.env
+*.env
+!.env.example
