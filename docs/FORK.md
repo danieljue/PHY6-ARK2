@@ -92,8 +92,12 @@ ignored** — a configuration that looks correct and does nothing.
 (`LogTailView`), `backend/common/urls.py` + `backend/config/urls.py` (routes).
 
 Writes app and worker logs to `/cache/logs/ta.log` (10 MB × 3) and serves the tail at
-`/api/logs/?lines=N` behind the normal `ApiBaseView` auth, with a self-contained page at `/logs/`
-that authenticates against `/api/user/login/`.
+`/api/logs/?lines=N` behind the normal `ApiBaseView` auth.
+
+**Interface:** a **"Logs" button in the Downloads title bar** opens `frontend/src/components/LogPane.tsx`, a
+right-hand drawer that polls the endpoint every 3 s with selectable text and an explicit Copy — the point is
+to grab an error and paste it for analysis. A standalone page also exists at `/logs/` (`LogPageView`) as a
+fallback when the React bundle itself is suspect.
 
 **Why:** container stdout dies with the container and needs host access to read. The owner's exact
 words: *"something I can't do easily anymore now that docker isn't running locally, kinda wish there
