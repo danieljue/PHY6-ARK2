@@ -6,8 +6,11 @@ Functionality:
 - handle task locking
 """
 
+import random
+from time import sleep
+
 from appsettings.src.backup import ElasticBackup
-from appsettings.src.config import ReleaseVersion
+from appsettings.src.config import AppConfig, ReleaseVersion
 from appsettings.src.filesystem import Scanner
 from appsettings.src.index_setup import ElasticIndexWrap
 from appsettings.src.manual import ImportFolderScanner
@@ -59,6 +62,35 @@ class BaseTask(Task):
         task_title = TASK_CONFIG.get(self.name).get("title")
         Notifications(self.name).send(task_id, task_title)
 
+    def _jitter_start(self, default_window=1800):
+        """Delay a *scheduled* run by a random offset.
+
+        Beat fires on fixed clock edges, and "every day at 16:00:00" is trivial
+        to separate from human activity without any deep analysis. Only runs
+        dispatched by django-celery-beat are jittered - beat stamps them with
+        periodic_task_name - so actions taken from the UI still start instantly.
+        """
+        if not self.request.get("periodic_task_name"):
+            return 0
+
+        window = default_window
+        try:
+            configured = AppConfig().config["downloads"].get(
+                "schedule_jitter_seconds", window
+            )
+            window = int(configured)
+        except Exception:  # pylint: disable=broad-except
+            pass
+
+        if window <= 0:
+            return 0
+
+        delay = random.randint(0, window)
+        if delay:
+            print(f"[task][{self.name}] scheduled start jitter: {delay}s")
+            sleep(delay)
+        return delay
+
     def send_progress(
         self, message_lines, progress=False, title=False, level="info"
     ):
@@ -102,6 +134,7 @@ def update_subscribed(self):
         self.send_progress(["Rescan already in progress."])
         return None
 
+    self._jitter_start()
     manager.init(self)
     handler = SubscriptionScanner(task=self)
     added = handler.scan()
@@ -130,6 +163,7 @@ def download_pending(self, auto_only=False):
         self.send_progress(["Download Queue is already running."])
         return None
 
+    self._jitter_start()
     manager.init(self)
     try:
         downloader = VideoDownloader(task=self)
@@ -198,6 +232,7 @@ def check_reindex(self, data=False, extract_videos=False):
         self.send_progress(["Reindex Queue is already running."])
         return
 
+    self._jitter_start()
     manager.init(self)
     if not data:
         # started from scheduler
@@ -288,6 +323,7 @@ def thumbnail_check(self):
         self.send_progress(["Thumbnail check is already running."])
         return
 
+    self._jitter_start()
     manager.init(self)
     thumbnail = ThumbValidator(task=self)
     thumbnail.validate()
