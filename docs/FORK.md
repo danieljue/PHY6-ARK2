@@ -85,6 +85,34 @@ and must be requeued if a worker dies rather than lost (hence `acks_late`).
 `REDIS_NAME_SPACE` (`ta:`) prefix, so equivalent `CELERY_*` entries in Django settings are **silently
 ignored** — a configuration that looks correct and does nothing.
 
+## 6. Durable log file and in-UI log viewer
+
+**Files:** `backend/common/logs.py` (handler, filter, tail, page), `backend/config/settings.py`
+(LOGGING), `backend/task/celery.py` (`after_setup_logger` signal), `backend/common/views.py`
+(`LogTailView`), `backend/common/urls.py` + `backend/config/urls.py` (routes).
+
+Writes app and worker logs to `/cache/logs/ta.log` (10 MB × 3) and serves the tail at
+`/api/logs/?lines=N` behind the normal `ApiBaseView` auth, with a self-contained page at `/logs/`
+that authenticates against `/api/user/login/`.
+
+**Why:** container stdout dies with the container and needs host access to read. The owner's exact
+words: *"something I can't do easily anymore now that docker isn't running locally, kinda wish there
+was a log window on the website page"*.
+
+**Three traps, all load-bearing:**
+
+1. **`delay: True` on the handler.** Django configures logging during `collectstatic` at build time,
+   where `/cache` does not exist; a non-delayed handler raises
+   `ValueError: Unable to configure handler 'file'` and fails the image build.
+2. **The worker needs its own attachment.** Celery hijacks the root logger, so Django's LOGGING file
+   handler never reaches the worker — `after_setup_logger` is what makes download lines appear.
+3. **No duplicate handler on `apprise`.** Listing `file` on the logger *and* propagating to root wrote
+   every line twice; the logger now propagates only, and `DropNoise` filters the repeated
+   `Language set to en`.
+
+**Regression signature:** `/logs/` shows only web-server lines and no `Downloading video` entries →
+the worker signal is gone. No file at all → the `delay`/directory handling regressed.
+
 ## Deliberately not changed
 
 - **Subtitle fetching** was considered for consolidation (fetch `.vtt` inside the same yt-dlp session)
