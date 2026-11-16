@@ -22,6 +22,7 @@ import { useUserConfigStore } from '../stores/UserConfigStore';
 import updateUserConfig, { UserConfigType } from '../api/actions/updateUserConfig';
 import { ApiResponseType } from '../functions/APIClient';
 import deleteDownloadQueueByFilter from '../api/actions/deleteDownloadQueueByFilter';
+import LogPane from '../components/LogPane';
 import updateDownloadQueueByFilter, {
   DownloadQueueStatus,
 } from '../api/actions/updateDownloadQueueByFilter';
@@ -70,6 +71,7 @@ const Download = () => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [downloadPending, setDownloadPending] = useState(false);
   const [rescanPending, setRescanPending] = useState(false);
+  const [showLogs, setShowLogs] = useState(false);
 
   const [lastVideoCount, setLastVideoCount] = useState(0);
 
@@ -171,9 +173,11 @@ const Download = () => {
     <>
       <title>TA | Downloads</title>
       <ScrollToTopOnNavigate />
+      <LogPane open={showLogs} onClose={() => setShowLogs(false)} />
       <div className="boxed-content">
         <div className="title-bar">
           <h1>Downloads {channelFilterFromUrl && ` for ${channel_filter_name}`}</h1>
+          <Button onClick={() => setShowLogs(!showLogs)}>{showLogs ? 'Hide Logs' : 'Logs'}</Button>
         </div>
         <Notifications
           pageName="download"
