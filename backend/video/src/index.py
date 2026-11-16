@@ -158,8 +158,29 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         self.video_type = video_type
         self.offline_import = False
 
-    def build_json(self, youtube_meta_overwrite=False, media_path=False):
+    def build_json(
+        self, youtube_meta_overwrite=False, media_path=False, from_download=False
+    ):
         """build json dict of video"""
+        if from_download and youtube_meta_overwrite:
+            # PHY6: reuse the metadata the download already fetched. Calling
+            # get_from_youtube() here would request the same video id a second
+            # time seconds after the download - wasted work, and a machine-
+            # shaped signature that a browser never produces.
+            self.youtube_meta = youtube_meta_overwrite
+            self.offline_import = True
+            self.process_youtube_meta()
+            self._add_channel()
+            self._add_stats()
+            self.add_file_path()
+            self.add_player(media_path)
+            self.add_streams(media_path)
+            if self.config["downloads"]["integrate_ryd"]:
+                self._get_ryd_stats()
+            if self._check_get_sb():
+                self._get_sponsorblock()
+            return
+
         try:
             self.get_from_youtube()
         except Exception:  # pylint: disable=broad-except
@@ -518,7 +539,9 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         ThumbManager(self.youtube_id).embed_video_art(self.json_data)
 
 
-def index_new_video(youtube_id, video_type=VideoTypeEnum.VIDEOS):
+def index_new_video(
+    youtube_id, video_type=VideoTypeEnum.VIDEOS, youtube_meta=None
+):
     """combined classes to create new video in index"""
     from appsettings.src.reindex import Reindex
 
@@ -531,7 +554,11 @@ def index_new_video(youtube_id, video_type=VideoTypeEnum.VIDEOS):
         )
         return video.json_data
 
-    video.build_json()
+    # youtube_meta carries the extraction the download already performed, so
+    # the metadata pass does not have to hit YouTube again for the same video.
+    video.build_json(
+        youtube_meta_overwrite=youtube_meta, from_download=bool(youtube_meta)
+    )
 
     if not video.json_data:
         raise ValueError("failed to get metadata for " + youtube_id)

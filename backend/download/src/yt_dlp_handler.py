@@ -23,6 +23,7 @@ from common.src.helper import (
 from common.src.ta_redis import RedisQueue
 from common.src.sidecar import write_video_sidecar
 from common.src.urlparser import ParsedURLType
+from download.src.evasion import Evader
 from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
@@ -68,6 +69,26 @@ class VideoDownloader(DownloaderBase):
         super().__init__(task)
         self.obs = False
         self._build_obs()
+        # PHY6: escalating randomized throttling. The fork's Evader was ported
+        # to 0.6.0 but never instantiated, so `sleep_interval` never applied to
+        # the media loop. It paces between videos and backs off harder when
+        # downloads start failing, which is the signal that matters.
+        self.evader = Evader("download")
+
+    def _evade(self) -> bool:
+        """sleep with escalating penalty; False means stop this run"""
+        try:
+            self.evader.evade()
+            return True
+        except ValueError as exc:
+            # Sustained climb in the penalty trend: stop rather than keep
+            # hammering. The rest of the queue stays queued for the next run.
+            print(f"[download] {exc} - pausing this run, queue is preserved")
+            if self.task:
+                self.task.send_progress(
+                    ["Throttling", "Request penalties climbing - pausing this run"]
+                )
+            return False
 
     def run_queue(self, auto_only=False) -> tuple[int, int]:
         """setup download queue in redis loop until no more items"""
@@ -79,22 +100,35 @@ class VideoDownloader(DownloaderBase):
                 self._reset_auto()
                 break
 
-            if downloaded > 0:
-                rand_sleep(self.config)
+            if downloaded > 0 and not self._evade():
+                self._reset_auto()
+                break
 
             youtube_id = video_data["youtube_id"]
             channel_id = video_data["channel_id"]
             print(f"{youtube_id}: Downloading video")
             self._notify(video_data, "Validate download format")
 
-            success = self._dl_single_vid(youtube_id, channel_id)
+            success, yt_info = self._dl_single_vid(youtube_id, channel_id)
             if not success:
                 failed += 1
+                self.evader.recent_failure()
                 continue
+            self.evader.recent_success()
 
             self._notify(video_data, "Add video metadata to index", progress=1)
             video_type = VideoTypeEnum(video_data["vid_type"])
-            vid_dict = index_new_video(youtube_id, video_type=video_type)
+            try:
+                vid_dict = index_new_video(
+                    youtube_id, video_type=video_type, youtube_meta=yt_info
+                )
+            except Exception as exc:  # pylint: disable=broad-except
+                # Never lose a downloaded file over an unexpected info shape:
+                # fall back to the old behaviour of re-extracting metadata.
+                print(
+                    f"[download] reusing download metadata failed for {youtube_id}: {exc}"
+                )
+                vid_dict = index_new_video(youtube_id, video_type=video_type)
             RedisQueue(self.CHANNEL_QUEUE).add(channel_id)
             RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
 
@@ -220,15 +254,16 @@ class VideoDownloader(DownloaderBase):
         if overwrites and overwrites.get("download_format"):
             obs["format"] = overwrites.get("download_format")
 
-    def _dl_single_vid(self, youtube_id: str, channel_id: str) -> bool:
-        """download single video"""
+    def _dl_single_vid(self, youtube_id: str, channel_id: str) -> tuple[bool, dict | None]:
+        """download single video, returning (ok, yt-dlp info dict)"""
         obs = self.obs.copy()
         self._set_overwrites(obs, channel_id)
         dl_cache = os.path.join(self.CACHE_DIR, "download")
 
-        success, message = YtWrap(obs, self.config).download(youtube_id)
+        success, info = YtWrap(obs, self.config).download(youtube_id)
         if not success:
-            self._handle_error(youtube_id, message)
+            self._handle_error(youtube_id, info)
+            return False, None
 
         if self.obs["writethumbnail"]:
             # webp files don't get cleaned up automatically
@@ -238,7 +273,7 @@ class VideoDownloader(DownloaderBase):
                 file_path = os.path.join(dl_cache, file_name)
                 os.remove(file_path)
 
-        return success
+        return True, info
 
     @staticmethod
     def _handle_error(youtube_id, message):

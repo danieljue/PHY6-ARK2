@@ -92,11 +92,15 @@ class YtWrap:
         )
 
     def download(self, url):
-        """make download request"""
+        """make download request, returning (ok, yt-dlp info dict or error)"""
         self.obs.update({"check_formats": "selected"})
         with yt_dlp.YoutubeDL(self.obs) as ydl:
             try:
-                ydl.download([url])
+                # extract_info(download=True) is what ydl.download() does
+                # internally, but it also hands back the metadata it already
+                # paid for, so the caller does not have to request the same
+                # video from YouTube a second time.
+                info = ydl.extract_info(url, download=True)
             except yt_dlp.utils.DownloadError as err:
                 print(f"{url}: failed to download with message {err}")
                 if "Temporary failure in name resolution" in str(err):
@@ -110,7 +114,7 @@ class YtWrap:
 
         self._validate_cookie()
 
-        return True, True
+        return True, info
 
     def fetch_text(self, url: str) -> tuple[str | None, str | None]:
         """fetch a URL as UTF-8 text in memory, returning text and error"""
