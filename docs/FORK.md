@@ -117,6 +117,25 @@ was a log window on the website page"*.
 **Regression signature:** `/logs/` shows only web-server lines and no `Downloading video` entries →
 the worker signal is gone. No file at all → the `delay`/directory handling regressed.
 
+## 7. Download budget (refuse to run the pool dry)
+
+**Files:** `backend/common/src/phy6_budget.py` (policy), `backend/task/tasks.py`
+(`download_pending` pre-flight), `backend/download/src/yt_dlp_handler.py` (`run_queue` per-item check),
+`deploy/compose-v060*.yaml` (env), `deploy/ops/phy6-disk-guard.sh` (host backstop).
+
+**Why:** the media dataset runs at ~95 % and Elasticsearch sets `index.blocks.read_only_allow_delete` on
+**every** index at its 95 % flood stage. A run that consumes the last few hundred GB does not just fail a
+video — it takes the whole stack down and needs manual recovery.
+
+**Behaviour:** `download_pending` returns `stopped: low disk` without dispatching when free space is
+below `PHY6_MIN_FREE_TB` (1.0) or `PHY6_MIN_FREE_PCT` (3 %). `run_queue` re-checks before **each** video,
+so a long run stops at the floor and leaves the queue at `status=pending` — it never marks items
+`ignore`. The host guard is independent of the app and stops the container at a 0.5 TB hard floor.
+
+**Regression signature:** a run with free space above the floor must log **no** `[budget]` lines; a run
+below it must log `[budget] … REFUSING` and leave `ta_download` counts unchanged. If items start showing
+up as `ignore` after a low-disk run, the stop path was replaced by something destructive.
+
 ## Deliberately not changed
 
 - **Subtitle fetching** was considered for consolidation (fetch `.vtt` inside the same yt-dlp session)
