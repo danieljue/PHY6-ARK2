@@ -139,6 +139,12 @@ services:
       # first boot only: the per-doc backfills over 237k videos run hours. The one field
       # that actually breaks serving (channel_tabs) is applied by ta_backfill_channel_tabs.
       - "TA_MIG_SKIP_V0.6.0=${TA_MIG_SKIP:-true}"
+      # PHY6 disk budget (common/src/phy6_budget.py). Below the floor, download_pending
+      # refuses to start and run_queue stops before the next video, leaving the queue
+      # intact. A percentage floor applies too, so the meaning does not drift with pool size.
+      - "PHY6_MIN_FREE_TB=${PHY6_MIN_FREE_TB:-1.0}"
+      - "PHY6_MIN_FREE_PCT=${PHY6_MIN_FREE_PCT:-3.0}"
+      - "PHY6_WARN_TB=${PHY6_WARN_TB:-1.5}"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
       interval: 30s

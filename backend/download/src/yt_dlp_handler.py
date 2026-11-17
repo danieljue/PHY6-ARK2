@@ -21,6 +21,7 @@ from common.src.helper import (
     rand_sleep,
 )
 from common.src.ta_redis import RedisQueue
+from common.src.phy6_budget import can_download
 from common.src.sidecar import write_video_sidecar
 from common.src.urlparser import ParsedURLType
 from download.src.evasion import Evader
@@ -95,6 +96,14 @@ class VideoDownloader(DownloaderBase):
         downloaded = 0
         failed = 0
         while True:
+            # PHY6: re-check the budget before every single video. A run that crosses
+            # the floor stops here and leaves the queue intact - the opposite of the
+            # stock behaviour, which keeps pulling until the disk or yt-dlp gives out.
+            if not can_download("run_queue"):
+                print("[budget] stopping run before the next video; queue untouched")
+                self._reset_auto()
+                break
+
             video_data = self._get_next(auto_only)
             if self.task.is_stopped() or not video_data:
                 self._reset_auto()

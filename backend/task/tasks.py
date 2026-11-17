@@ -19,6 +19,7 @@ from celery import Task, shared_task
 from celery.exceptions import Retry
 from channel.src.index import YoutubeChannel
 from common.src.ta_redis import RedisArchivist
+from common.src.phy6_budget import can_download
 from common.src.urlparser import ParsedURLType, Parser
 from download.src.queue import PendingList
 from download.src.subscriptions import SubscriptionHandler, SubscriptionScanner
@@ -165,6 +166,13 @@ def download_pending(self, auto_only=False):
 
     self._jitter_start()
     manager.init(self)
+
+    # PHY6: never start a run that would eat the last of the pool. This is a pause,
+    # not a skip - the queue keeps every item at status=pending.
+    if not can_download(self.name):
+        self.send_progress(["Stopped: free space is below the download floor."])
+        return "stopped: low disk"
+
     try:
         downloader = VideoDownloader(task=self)
         downloaded, failed = downloader.run_queue(auto_only=auto_only)
