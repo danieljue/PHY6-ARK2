@@ -6,7 +6,22 @@ lives in the rest of this repository; this folder is how it is actually run.
 | File | Role |
 |---|---|
 | `compose-v060-vpn.yaml` | **the running stack** — gluetun owns a network namespace, ES/Redis/TA/POT live inside it |
-| `compose-v060.yaml` (on the NAS) | fallback: same stack **without** the VPN, for a leak-free maintenance window |
+| `compose-v060.yaml` | fallback: same stack **without** the VPN, for a leak-free maintenance window |
+| `ops/` | host-side guards, their idempotent installer, the firewall rule script, the key-rotation helper |
+
+## ops/ — the parts that are not in the container
+
+| Script | Installed to | Cron | Why |
+|---|---|---|---|
+| `ops/install-ops.sh` | — | — | installs the three below to `/root` and creates their TrueNAS cron jobs (idempotent) |
+| `ops/ta-watchdog.sh` | `/root/` | every 5 min | the celery worker can wedge while `/api/health/` stays green |
+| `ops/phy6-egress-check.sh` | `/root/` | every 15 min | the archive must never egress from the home IP |
+| `ops/gitea-egress-block.sh` | `/root/` | every minute | Docker flushes `DOCKER-USER` on network changes |
+| `ops/phy6-wg-rule.php` | firewall `/tmp` | — | adds the UDP 51820 rule, with a config backup |
+| `ops/swap-wg-key.py` | — | — | atomic WireGuard key swap in `.env`, prints only a sha prefix |
+| `ops/get-ta-password.sh` | — | — | reads the **bootstrap** password; after first boot it is not the login |
+
+Run `sudo ./ops/install-ops.sh <home-public-ip>` on the NAS after a rebuild.
 
 ## Where the full documentation lives
 
