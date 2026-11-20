@@ -360,11 +360,31 @@ fi
 # ===========================================================================
 gc_keep_tags() {
     LIVE_ID=$(docker inspect -f '{{.Image}}' "$CT" 2>/dev/null || echo none)
-    docker images --format '{{.Repository}}:{{.Tag}} {{.CreatedAt}}' | grep ':keep-' \
-        | sort -k2 | cut -d' ' -f1 >/tmp/phy6-keeps.$$
-    TOTAL=$(wc -l </tmp/phy6-keeps.$$ | tr -d ' ')
+    TMP=/tmp/phy6-keeps.$$
+    # Order by the UTC stamp baked into the tag name, NOT by {{.CreatedAt}}: that is
+    # the image's build time, so sorting on it can prune the anchor you just made and
+    # keep an old one. The tag name is the only record of when the anchor was taken.
+    docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' | grep ':keep-' \
+        | while read -r t id; do
+              st=$(printf '%s' "$t" | sed -n 's/.*-\([0-9]\{8\}T[0-9]\{6\}Z\)$/\1/p')
+              printf '%s %s %s\n' "${st:-00000000T000000Z}" "$id" "$t"
+          done | sort >"$TMP"
+    # One anchor per image: the newest tag survives, older duplicates are pure noise
+    # (six tags for one image is what made this function necessary). Select with
+    # sort, not awk '>': awk reads '20261120T170000Z' as the number 20261120, so
+    # every stamp compares equal and it keeps the OLDEST anchor.
+    sort -r "$TMP" | awk '!seen[$2]++ {print $3}' >"$TMP.newest"
+    awk 'NR==FNR {newest[$1]=1; next} !($3 in newest) {print $3}' "$TMP.newest" "$TMP" >"$TMP.dupes"
+    while read -r t; do
+        [ -n "$t" ] || continue
+        docker rmi "$t" >/dev/null 2>&1 && ok "pruned duplicate anchor $t" || warn "could not prune $t"
+    done <"$TMP.dupes"
+    # Then keep the newest KEEP_RETAIN distinct images, and never the running one.
+    awk 'NR==FNR {newest[$1]=1; next} ($3 in newest) {print $1" "$3}' "$TMP.newest" "$TMP" \
+        | sort | cut -d' ' -f2 >"$TMP.distinct"
+    TOTAL=$(wc -l <"$TMP.distinct" | tr -d ' ')
     if [ "$TOTAL" -gt "$KEEP_RETAIN" ]; then
-        head -n $((TOTAL - KEEP_RETAIN)) /tmp/phy6-keeps.$$ | while read -r t; do
+        head -n $((TOTAL - KEEP_RETAIN)) "$TMP.distinct" | while read -r t; do
             if [ "$(docker image inspect -f '{{.Id}}' "$t" 2>/dev/null)" = "$LIVE_ID" ]; then
                 warn "keeping $t (it is what is running)"
                 continue
@@ -372,7 +392,7 @@ gc_keep_tags() {
             docker rmi "$t" >/dev/null 2>&1 && ok "pruned $t" || warn "could not prune $t"
         done
     fi
-    rm -f /tmp/phy6-keeps.$$
+    rm -f "$TMP" "$TMP.newest" "$TMP.dupes" "$TMP.distinct"
 }
 gc_backups() {
     [ -d "$BK_DIR" ] || return 0
