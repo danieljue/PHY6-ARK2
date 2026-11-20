@@ -126,8 +126,12 @@ if [ "$(id -u)" != 0 ] || [ ! -d "$APP_DIR" ]; then
     command -v ssh >/dev/null 2>&1 || die "needs ssh to reach $SSH_HOST, or root on the NAS"
     if [ "$PUSH" = 1 ]; then
         git rev-parse --show-toplevel >/dev/null 2>&1 || die "--push needs a local git clone"
-        say "pushing local $BRANCH to Gitea"
-        git push -q origin "$BRANCH" || die "git push origin $BRANCH failed"
+        # This clone's Gitea remote is named 'gitea', not 'origin'; the NAS clone
+        # uses 'origin'. Push to whichever exists.
+        PR=gitea
+        git remote | grep -qx gitea || PR=origin
+        say "pushing local $BRANCH to $PR"
+        git push -q "$PR" HEAD:"$BRANCH" || die "git push $PR $BRANCH failed"
         ok "pushed $(git rev-parse --short HEAD)"
     fi
     args=''
@@ -145,8 +149,15 @@ if [ "$(id -u)" != 0 ] || [ ! -d "$APP_DIR" ]; then
         gc)       args="$args --gc" ;;
         rollback) args="$args --rollback $RB_REF" ;;
     esac
+    # The script is copied to a temp file on the NAS and run from there, NOT piped
+    # into `sh -s`. A piped script shares stdin with every command it launches, and
+    # `docker compose run` reads stdin - so it swallowed the rest of the script and
+    # the shell hit EOF mid-deploy (proven the hard way, 2026-11-20: the recreate
+    # finished but the verify gate never ran). Still a fresh copy every run, never
+    # a stale /root one.
+    REMOTE="t=\$(mktemp /tmp/phy6-redeploy.XXXXXX) && cat >\"\$t\" && sh \"\$t\"$args; rc=\$?; rm -f \"\$t\"; exit \$rc"
     # shellcheck disable=SC2086
-    exec ssh -T "$SSH_HOST" "sudo sh -s -- $args" <"$0"
+    exec ssh -T "$SSH_HOST" "sudo sh -c '$REMOTE'" <"$0"
 fi
 
 cd "$APP_DIR" || die "cannot cd $APP_DIR"
@@ -190,13 +201,13 @@ if [ "$MODE" = status ]; then
     fi
 
     say "rollback anchors (keep-* tagged before every deploy)"
-    KEEPS=$(docker images --format '{{.Repository}}:{{.Tag}}  {{.Size}}  {{.CreatedSince}}' | grep ':keep-' | tail -12)
+    KEEPS=$(docker images --format '{{.Repository}}:{{.Tag}}  {{.Size}}  (image built {{.CreatedSince}})' | grep ':keep-' | tail -12)
     if [ -n "$KEEPS" ]; then printf '%s\n' "$KEEPS" | sed 's/^/   /'; else warn "none yet - the next deploy creates the first"; fi
 
     say "db snapshots ($BK_DIR)"
     if [ -d "$BK_DIR" ] && [ -n "$(ls -A "$BK_DIR" 2>/dev/null)" ]; then
         ls -1t "$BK_DIR"/db.sqlite3.* 2>/dev/null | head -8 | while read -r f; do
-            printf '   %-56s %s\n' "$(basename "$f")" "$(du -h "$f" | cut -f1)"
+            printf '   %-58s %sKB\n' "$(basename "$f")" "$(($(stat -c %s "$f" 2>/dev/null || echo 0) / 1024))"
         done
         N=$(ls -1 "$BK_DIR"/db.sqlite3.* 2>/dev/null | wc -l | tr -d ' ')
         [ "$N" -gt 8 ] && printf '   ... %s total\n' "$N"
@@ -399,7 +410,7 @@ else
     say "preflight $AFTER_SHA (one-off container, live app untouched)"
     PF=/tmp/phy6-preflight.log
     if ! docker compose -f "$COMPOSE" run --rm --no-deps --entrypoint python ta \
-            manage.py check >"$PF" 2>&1; then
+            manage.py check >"$PF" 2>&1 </dev/null; then
         bad "manage.py check FAILED - this image would not boot"
         tail -20 "$PF" | sed 's/^/        /' >&2
         die "preflight failed: image imports incorrectly (live container untouched)"
@@ -408,7 +419,7 @@ else
 
     PLAN=/tmp/phy6-migrate-plan.log
     if ! docker compose -f "$COMPOSE" run --rm --no-deps --entrypoint python ta \
-            manage.py migrate --plan >"$PLAN" 2>&1; then
+            manage.py migrate --plan >"$PLAN" 2>&1 </dev/null; then
         bad "migrate --plan could not run - refusing to guess"
         tail -20 "$PLAN" | sed 's/^/        /' >&2
         die "preflight failed: migration plan unknown (live container untouched)"
@@ -458,7 +469,7 @@ print(sqlite3.connect('/tmp/db.snap').execute('pragma integrity_check').fetchone
     BK="$BK_DIR/db.sqlite3.$(date -u +%Y%m%dT%H%M%SZ)@$AFTER_SHA"
     if docker cp "$CT:/tmp/db.snap" "$BK" >/dev/null 2>&1; then
         docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
-        ok "db snapshot: $(basename "$BK") ($(du -h "$BK" | cut -f1), integrity ok)"
+        ok "db snapshot: $(basename "$BK") ($(($(stat -c %s "$BK" 2>/dev/null || echo 0) / 1024))KB, integrity ok)"
     else
         docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
         warn "could not copy the db snapshot into $BK_DIR"
