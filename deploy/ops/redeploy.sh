@@ -107,9 +107,12 @@ OUTCOME=refused
 REASON="did not reach the deploy stage"
 _esc() { printf '%s' "$1" | tr -d '"\\' | tr '\n' ' ' | cut -c1-300; }
 audit() {
-    [ "$MODE" = deploy ] || return 0
-    printf '{"ts":"%s","commit":"%s","prev":"%s","image":"%s","build_s":%s,"up_s":%s,"mig":"%s","outcome":"%s","reason":"%s"}\n' \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(_esc "$AFTER_SHA")" "$(_esc "$PREV_SHA")" \
+    # Rollbacks are audited too: "was the archive on 0.6.0 or on the old build last
+    # Tuesday" is exactly the question a rollback raises, and a rollback that left
+    # no trace was the hole in the first version of this.
+    case $MODE in deploy|rollback) ;; *) return 0 ;; esac
+    printf '{"ts":"%s","mode":"%s","commit":"%s","prev":"%s","image":"%s","build_s":%s,"up_s":%s,"mig":"%s","outcome":"%s","reason":"%s"}\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(_esc "$MODE")" "$(_esc "$AFTER_SHA")" "$(_esc "$PREV_SHA")" \
         "$(_esc "$IMAGE_ID")" "$BUILD_S" "$UP_S" "$(_esc "$MIG_HASH")" \
         "$(_esc "$OUTCOME")" "$(_esc "$REASON")" >>"$AUDIT" 2>/dev/null \
         || printf '   WARN could not write audit log %s\n' "$AUDIT" >&2
@@ -126,10 +129,59 @@ r=[x[0] for x in c.execute('select app||\".\"||name from django_migrations order
 print(hashlib.sha256('|'.join(r).encode()).hexdigest()[:16], len(r))" 2>/dev/null || echo ''
 }
 
+# --- the acceptance test, shared by deploy and rollback --------------------
+# "Healthy" only means the healthcheck passed. These are the five things that
+# have actually broken before: the app, the egress IP, the PO token provider,
+# the celery worker, and the search cluster.
+verify_live() {
+    say "verifying"
+    FAIL=0
+
+    CODE=$(docker exec "$CT" curl -sS -m 15 -o /dev/null -w '%{http_code}' http://localhost:8000/api/health/ 2>/dev/null)
+    if [ "$CODE" = 200 ]; then ok "api /health/ = 200"; else bad "api /health/ = ${CODE:-no answer}"; FAIL=1; fi
+
+    EG=$(docker exec "$CT" curl -sS -m 20 https://api.ipify.org 2>/dev/null | tr -d '\r\n ')
+    if [ -z "$EG" ]; then
+        bad "egress: no answer (inconclusive - tunnel or IP service down)"
+        FAIL=1
+    elif [ -f "$HOME_IP_FILE" ] && [ "$EG" = "$(cat "$HOME_IP_FILE")" ]; then
+        bad "EGRESS LEAK: archive is leaving from the home IP ($EG)"
+        FAIL=1
+    else
+        ok "egress $EG (not the home IP)"
+    fi
+
+    POT=$(docker exec "$CT" curl -sS -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4416/ping 2>/dev/null)
+    if [ "$POT" = 200 ]; then ok "po-token provider = 200"; else bad "po-token provider = ${POT:-no answer}"; FAIL=1; fi
+
+    if docker exec "$CT" celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
+        ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
+    else
+        bad "celery worker not answering"; FAIL=1
+    fi
+
+    # ES has xpack security on: an unauthenticated GET returns 401, which is not
+    # the same as "up". Authenticate with the password the app already holds in
+    # its env (ES_URL/ELASTIC_PASSWORD), and never echo it.
+    ESH=$(docker exec "$CT" sh -c 'curl -sS -m 15 -u "elastic:${ELASTIC_PASSWORD:-}" "$ES_URL/_cluster/health"' 2>/dev/null \
+          | tr -d ' ' | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')
+    case $ESH in
+        green|yellow) ok "elasticsearch cluster: $ESH" ;;
+        red)          bad "elasticsearch cluster: RED (search is broken)"; FAIL=1 ;;
+        *)            bad "elasticsearch cluster: ${ESH:-no answer} (auth or reachability - search is unusable)"; FAIL=1 ;;
+    esac
+
+    if [ "$FAIL" = 1 ]; then
+        OUTCOME=unverified
+        REASON="$MODE reached a running container, but the verify sweep failed"
+        die "$MODE is NOT verified - see the failures above"
+    fi
+}
+
 # --- mode selection --------------------------------------------------------
 # Root on the NAS means run here; anything else means drive it over ssh. The
-# script is piped through ssh rather than installed, so what runs is always the
-# repo copy, never a stale /root one.
+# script is copied to a temp file over ssh rather than installed, so what runs is
+# always the repo copy, never a stale /root one.
 if [ "$(id -u)" != 0 ] || [ ! -d "$APP_DIR" ]; then
     command -v ssh >/dev/null 2>&1 || die "needs ssh to reach $SSH_HOST, or root on the NAS"
     if [ "$PUSH" = 1 ]; then
@@ -265,6 +317,12 @@ if [ "$MODE" = rollback ]; then
     OUTCOME=rolled_back
     REASON="manual rollback to $RB_REF"
     IMAGE_ID=$TARGET_ID
+    # Commit labels for the audit line: after a rollback "which build is it now"
+    # is the whole question, and the tag name is not the answer.
+    AFTER_SHA=$(docker image inspect -f '{{index .Config.Labels "org.phy6.commit"}}' "$TARGET_ID" 2>/dev/null || echo '')
+    case $AFTER_SHA in '<no value>'*) AFTER_SHA='' ;; esac
+    PREV_SHA=$(docker inspect -f '{{index .Config.Labels "org.phy6.commit"}}' "$CT" 2>/dev/null || echo '')
+    case $PREV_SHA in '<no value>'*) PREV_SHA='' ;; esac
 
     say "retagging $RB_REF as $TAG"
     docker tag "$TARGET_ID" "$TAG" || die "retag failed - nothing was restarted"
@@ -288,6 +346,10 @@ if [ "$MODE" = rollback ]; then
     if [ -n "$MIG_BEFORE" ] && [ -n "$MIG_AFTER" ] && [ "$MIG_BEFORE" != "$MIG_AFTER" ]; then
         warn "the migration set CHANGED during this rollback - code and schema may be out of step"
         warn "snapshots in $BK_DIR are the way back"
+    fi
+    # A rollback that is only "healthy" has not been shown to work either.
+    if [ "$VERIFY" = 1 ]; then
+        verify_live
     fi
     say "rolled back to $RB_REF"
     exit 0
@@ -361,11 +423,21 @@ case $PREV_SHA in '<no value>'*) PREV_SHA='' ;; esac
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 if [ -n "$LIVE_ID" ]; then
     ok "running now: ${PREV_SHA:-unknown-commit} ($LIVE_ID)"
-    KEEP_TAG="phy6-archive:keep-${PREV_SHA:-unknown}-$STAMP"
-    if docker tag "$LIVE_ID" "$KEEP_TAG" 2>/dev/null; then
-        ok "pinned running image as $KEEP_TAG"
+    # Reuse an anchor that already points at this exact image instead of piling up
+    # one dated tag per run: six deploys gave six identical keep-tags, which makes
+    # 'docker images | grep keep-' useless exactly when you are reading it in a hurry.
+    KEEP_TAG=$(docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' \
+        | awk -v id="${LIVE_ID#sha256:}" '$2 == id && $1 ~ /:keep-/ {print $1; exit}')
+    if [ -n "$KEEP_TAG" ]; then
+        ok "rollback anchor already exists: $KEEP_TAG"
     else
-        warn "could not pin the running image; the fallback anchor is a bare id (prunable)"
+        KEEP_TAG="phy6-archive:keep-${PREV_SHA:-unknown}-$STAMP"
+        if docker tag "$LIVE_ID" "$KEEP_TAG" 2>/dev/null; then
+            ok "pinned running image as $KEEP_TAG"
+        else
+            KEEP_TAG=""
+            warn "could not pin the running image; the fallback anchor is a bare id (prunable)"
+        fi
     fi
 else
     warn "no running $CT - this deploy has no previous image to fall back to"
@@ -556,50 +628,10 @@ ok "healthy in ${UP_S}s"
 # --- gate 8: prove it still works ----------------------------------------
 # "Healthy" only means the healthcheck passed. These are the five things that
 # have actually broken before: the app, the egress IP, the PO token provider,
-# the celery worker, and the search cluster.
+# the celery worker, and the search cluster. Runs on the rollback path too - a
+# rollback that is merely "healthy" has not been shown to work either.
 if [ "$VERIFY" = 1 ]; then
-    say "verifying"
-    FAIL=0
-
-    CODE=$(docker exec "$CT" curl -sS -m 15 -o /dev/null -w '%{http_code}' http://localhost:8000/api/health/ 2>/dev/null)
-    if [ "$CODE" = 200 ]; then ok "api /health/ = 200"; else bad "api /health/ = ${CODE:-no answer}"; FAIL=1; fi
-
-    EG=$(docker exec "$CT" curl -sS -m 20 https://api.ipify.org 2>/dev/null | tr -d '\r\n ')
-    if [ -z "$EG" ]; then
-        bad "egress: no answer (inconclusive - tunnel or IP service down)"
-        FAIL=1
-    elif [ -f "$HOME_IP_FILE" ] && [ "$EG" = "$(cat "$HOME_IP_FILE")" ]; then
-        bad "EGRESS LEAK: archive is leaving from the home IP ($EG)"
-        FAIL=1
-    else
-        ok "egress $EG (not the home IP)"
-    fi
-
-    POT=$(docker exec "$CT" curl -sS -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4416/ping 2>/dev/null)
-    if [ "$POT" = 200 ]; then ok "po-token provider = 200"; else bad "po-token provider = ${POT:-no answer}"; FAIL=1; fi
-
-    if docker exec "$CT" celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
-        ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
-    else
-        bad "celery worker not answering"; FAIL=1
-    fi
-
-    # ES has xpack security on: an unauthenticated GET returns 401, which is not
-    # the same as "up". Authenticate with the password the app already holds in
-    # its env (ES_URL/ELASTIC_PASSWORD), and never echo it.
-    ESH=$(docker exec "$CT" sh -c 'curl -sS -m 15 -u "elastic:${ELASTIC_PASSWORD:-}" "$ES_URL/_cluster/health"' 2>/dev/null \
-          | tr -d ' ' | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')
-    case $ESH in
-        green|yellow) ok "elasticsearch cluster: $ESH" ;;
-        red)          bad "elasticsearch cluster: RED (search is broken)"; FAIL=1 ;;
-        *)            bad "elasticsearch cluster: ${ESH:-no answer} (auth or reachability - search is unusable)"; FAIL=1 ;;
-    esac
-
-    if [ "$FAIL" = 1 ]; then
-        OUTCOME=unverified
-        REASON="deployed and healthy, but the verify sweep failed"
-        die "deployed but NOT verified - see the failures above"
-    fi
+    verify_live
 fi
 
 MIG_AFTER=$(mig_hash_live)
