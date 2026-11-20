@@ -94,6 +94,10 @@ ok()   { printf '   ok   %s\n' "$*"; }
 warn() { printf '   WARN %s\n' "$*" >&2; }
 bad()  { printf '   FAIL %s\n' "$*" >&2; }
 die()  { bad "$*"; OUTCOME=${OUTCOME_OVERRIDE:-refused}; REASON="$*"; exit 1; }
+# 'docker compose run' complains about the legacy tubearchivist containers living
+# in the same compose project on every single call. Drop that line from logs meant
+# for a human; keeping it would bury the real error.
+noise() { grep -v 'Found orphan containers' || true; }
 
 # --- audit trail -----------------------------------------------------------
 # Every deploy appends exactly one line, including the ones that refused.
@@ -416,7 +420,7 @@ else
     if ! docker compose -f "$COMPOSE" run --rm --no-deps --entrypoint python ta \
             manage.py check >"$PF" 2>&1 </dev/null; then
         bad "manage.py check FAILED - this image would not boot"
-        tail -20 "$PF" | sed 's/^/        /' >&2
+        tail -20 "$PF" | noise | sed 's/^/        /' >&2
         die "preflight failed: image imports incorrectly (live container untouched)"
     fi
     ok "manage.py check clean"
@@ -425,14 +429,16 @@ else
     if ! docker compose -f "$COMPOSE" run --rm --no-deps --entrypoint python ta \
             manage.py migrate --plan >"$PLAN" 2>&1 </dev/null; then
         bad "migrate --plan could not run - refusing to guess"
-        tail -20 "$PLAN" | sed 's/^/        /' >&2
+        tail -20 "$PLAN" | noise | sed 's/^/        /' >&2
         die "preflight failed: migration plan unknown (live container untouched)"
     fi
     if grep -q 'No planned migration operations' "$PLAN"; then
         ok "migration plan empty - this deploy cannot change the schema"
     else
         bad "this commit CARRIES SCHEMA CHANGES:"
-        grep -E '^ ' "$PLAN" | head -20 | sed 's/^/        /' >&2
+        # Django prints plan lines UNINDENTED ('user.0002_x'), not '  user.0002_x';
+        # matching '^ ' here silently showed the operator an empty list.
+        sed -n '/^Planned operations:/,$p' "$PLAN" | tail -n +2 | noise | head -25 | sed 's/^/        /' >&2
         if [ "$SCHEMA_OK" != 1 ]; then
             die "refusing to migrate automatically. Review the plan, then re-run with --schema-ok (a db snapshot is taken first)."
         fi
