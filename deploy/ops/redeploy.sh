@@ -426,8 +426,9 @@ if [ -n "$LIVE_ID" ]; then
     # Reuse an anchor that already points at this exact image instead of piling up
     # one dated tag per run: six deploys gave six identical keep-tags, which makes
     # 'docker images | grep keep-' useless exactly when you are reading it in a hurry.
+    # {{.ID}} is the SHORT (12 hex) id, so compare as a prefix of the full id.
     KEEP_TAG=$(docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' \
-        | awk -v id="${LIVE_ID#sha256:}" '$2 == id && $1 ~ /:keep-/ {print $1; exit}')
+        | awk -v id="${LIVE_ID#sha256:}" 'index(id,$2)==1 && $1 ~ /:keep-/ {print $1; exit}')
     if [ -n "$KEEP_TAG" ]; then
         ok "rollback anchor already exists: $KEEP_TAG"
     else
