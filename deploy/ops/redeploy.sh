@@ -36,6 +36,10 @@
 
 set -u
 
+# When this runs on the NAS the script has been copied to /tmp/phy6-redeploy.XXXX,
+# so $0 is not the name an operator can retype. Keep the real one for the hints.
+case ${0##*/} in phy6-redeploy.*) ME=deploy/ops/redeploy.sh ;; *) ME=$0 ;; esac
+
 STACK_DIR=/srv/archive
 APP_DIR=$STACK_DIR/app-v060
 COMPOSE=$STACK_DIR/compose-v060-vpn.yaml   # absolute: the git work happens in APP_DIR
@@ -601,7 +605,7 @@ say "done"
 printf '   build %ss + recreate %ss = %ss total\n' "$BUILD_S" "$UP_S" "$((BUILD_S + UP_S))"
 printf '   deployed %s (%s) as %s\n' "$AFTER_SHA" "$BRANCH" "$IMAGE_ID"
 [ -n "$MIG_HASH" ] && printf '   migrations %s\n' "$MIG_HASH"
-printf '   rollback: %s --rollback%s\n' "$0" "${KEEP_TAG:+ $KEEP_TAG}"
+printf '   rollback: %s --rollback%s\n' "$ME" "${KEEP_TAG:+ $KEEP_TAG}"
 printf '   retained: %s keep-tags, %s db snapshots (policy: %s / %s, gc with --gc)\n' \
     "$(docker images --format '{{.Tag}}' | grep -c '^keep-' | tr -d ' ')" \
     "$(ls -1 "$BK_DIR"/db.sqlite3.* 2>/dev/null | wc -l | tr -d ' ')" "$KEEP_RETAIN" "$BK_RETAIN"
