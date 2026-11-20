@@ -574,12 +574,15 @@ if [ "$VERIFY" = 1 ]; then
         bad "celery worker not answering"; FAIL=1
     fi
 
-    ESH=$(docker exec "$CT" curl -sS -m 15 "http://127.0.0.1:9200/_cluster/health" 2>/dev/null \
+    # ES has xpack security on: an unauthenticated GET returns 401, which is not
+    # the same as "up". Authenticate with the password the app already holds in
+    # its env (ES_URL/ELASTIC_PASSWORD), and never echo it.
+    ESH=$(docker exec "$CT" sh -c 'curl -sS -m 15 -u "elastic:${ELASTIC_PASSWORD:-}" "$ES_URL/_cluster/health"' 2>/dev/null \
           | tr -d ' ' | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')
     case $ESH in
         green|yellow) ok "elasticsearch cluster: $ESH" ;;
         red)          bad "elasticsearch cluster: RED (search is broken)"; FAIL=1 ;;
-        *)            bad "elasticsearch cluster: ${ESH:-no answer}"; FAIL=1 ;;
+        *)            bad "elasticsearch cluster: ${ESH:-no answer} (auth or reachability - search is unusable)"; FAIL=1 ;;
     esac
 
     if [ "$FAIL" = 1 ]; then
