@@ -20,6 +20,7 @@ lives in the rest of this repository; this folder is how it is actually run.
 | `ops/phy6-wg-rule.php` | firewall `/tmp` | — | adds the UDP 51820 rule, with a config backup |
 | `ops/swap-wg-key.py` | — | — | atomic WireGuard key swap in `.env`, prints only a sha prefix |
 | `ops/get-ta-password.sh` | — | — | reads the **bootstrap** password; after first boot it is not the login |
+| `ops/redeploy.sh` | not installed | — | the change → build → recreate → verify loop; runs from the workstation, pipes itself over ssh |
 
 Run `sudo ./ops/install-ops.sh <home-public-ip>` on the NAS after a rebuild.
 
@@ -53,6 +54,51 @@ otherwise expose them.
 5. Redis keeps `REDIS_ARGS=--stop-writes-on-bgsave-error no --maxmemory-policy noeviction`.
 
 ## Deploy
+
+The stack file changes rarely; **the app changes often**. Those are two different jobs.
+
+### Code change → live, in seconds
+
+```sh
+cd .
+git commit -am "..." && bash deploy/ops/redeploy.sh --push
+```
+
+That builds the image **on the NAS** from `app-v060` (a clone of Gitea), recreates **only** `ta`, waits for
+healthy, then proves the app still works. Measured on ARK2, 2026-11-20:
+
+| Change | Build | Recreate → healthy | Total |
+|---|---|---|---|
+| none (idempotent re-run) | 1–2s | 12s | **13s** |
+| backend only | 5s | 12s | **17s** |
+| frontend (`npm run build:deploy`) | 14s | 12s | **26s** |
+
+ES, redis and the VPN namespace are **not** restarted (`--no-deps`), so index and tunnel state survive and
+downtime stays at ~12s. Building on the NAS is what makes this fast: the BuildKit layer cache is already
+there and no registry is in the path.
+
+### Why the script is paranoid
+
+Every gate exists because a specific failure was observed:
+
+1. **Dirty `app-v060`** → refuses. Hand-edits on the NAS are not in git and `reset --hard` would eat them.
+2. **Backend syntax check** (`ast.parse`, no imports, no `__pycache__`) → refuses. `collectstatic` does not
+   import the whole app, so a syntax error **builds clean** and only dies at boot; verified by pushing
+   `def broken_probe(:` — the image built, the container crash-looped. The parse gate now catches it in ~1s
+   with zero downtime.
+3. **Build must succeed before anything is recreated** → a broken commit cannot stop the archive.
+4. **Unhealthy after recreate → automatic rollback** to the previous image id, then re-verify.
+5. **Post-deploy proof** — `/api/health/` 200, egress IP ≠ `/root/.phy6-home-ip` (a leak fails the deploy),
+   POT provider 200 on `:4416`, celery worker answering.
+
+It never prunes and never deletes an image; the previous build stays on disk for rollback:
+
+```sh
+docker tag <prev-sha> phy6-archive:0.6.0-phy6
+docker compose -f compose-v060-vpn.yaml up -d --force-recreate --no-deps ta
+```
+
+### Stack file change
 
 ```sh
 scp deploy/compose-v060-vpn.yaml nas:/tmp/
