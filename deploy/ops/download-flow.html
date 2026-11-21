@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TA download flow</title>
+<style>
+  :root { --ink: var(--foreground); --dim: var(--muted-foreground); --acc: var(--accent); --ln: var(--border); --card: var(--card); }
+  body { color: var(--ink); margin: 0; font-size: 13px; line-height: 1.45;
+         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: transparent; }
+  h2 { font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim);
+       margin: 0 0 10px; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; align-items: start; }
+  .col { border: 1px solid var(--ln); border-radius: 8px; padding: 10px 11px; background: color-mix(in srgb, var(--card) 40%, transparent); }
+  .col.hot { border-color: color-mix(in srgb, var(--acc) 55%, var(--ln)); }
+  .step { border-left: 2px solid var(--ln); padding: 3px 0 3px 8px; margin: 0 0 7px; }
+  .step:last-child { margin-bottom: 0; }
+  .step.hot { border-left-color: var(--acc); }
+  .n { color: var(--dim); }
+  .t { font-weight: 600; }
+  .c { color: var(--dim); font-size: 11.5px; }
+  .net { display: inline-block; font-size: 10px; letter-spacing: .06em; border: 1px solid var(--ln);
+         border-radius: 3px; padding: 0 4px; margin-left: 4px; color: var(--dim); vertical-align: 1px; }
+  .net.on { border-color: color-mix(in srgb, var(--acc) 60%, var(--ln)); color: var(--acc); }
+  .warn { color: var(--acc); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+  th, td { text-align: left; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--ln); vertical-align: top; }
+  th { color: var(--dim); font-weight: 600; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  .strip { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 12px; font-size: 11.5px; color: var(--dim); }
+  .strip b { color: var(--ink); }
+  .sec { margin-top: 18px; }
+  code { color: var(--ink); }
+</style>
+</head>
+<body>
+
+<div class="strip">
+  <span>live beat rows: <b>4</b> (check_reindex 12:00 · thumbnail_check 17:00 · version_check 19:04 · backend_cleanup 04:00)</span>
+  <span><b>update_subscribed</b> scheduled: <b>no</b> · ran ever: <b>0×</b></span>
+  <span><b>download_pending</b> ran: <b>16×</b></span>
+  <span><b>extract_download</b> ran: <b>10×</b></span>
+</div>
+
+<div class="grid">
+
+  <div class="col">
+    <h2>1 · triggers</h2>
+    <div class="step"><span class="t">Download page ▶ icon</span><br>
+      <span class="c">POST /api/task/by-name/download_pending/<br>Download.tsx:214 → task/views.py:97 → TaskCommand.start (task_manager.py:89)</span></div>
+    <div class="step hot"><span class="t">Download page ⟳ icon</span><br>
+      <span class="c">POST .../update_subscribed/ — <b>this</b> is the real subscription rescan (Download.tsx:201). Manual only: no beat row exists.</span></div>
+    <div class="step"><span class="t">add videos w/ auto_start</span><br>
+      <span class="c">extract_download → download_pending.delay(auto_only=True)<br>tasks.py:219-220</span></div>
+    <div class="step"><span class="t">extract_download finishes</span><br>
+      <span class="c">tasks.py:143-145 — same auto-start hop</span></div>
+  </div>
+
+  <div class="col">
+    <h2>2 · the run</h2>
+    <div class="step"><span class="n">guard</span> is_pending → refuse 2nd copy <span class="c">tasks.py:162</span></div>
+    <div class="step"><span class="n">guard</span> can_download → disk floor <span class="c">tasks.py:172</span></div>
+    <div class="step"><span class="t">run_queue()</span> <span class="c">yt_dlp_handler.py:94</span><br>
+      <span class="c">loop: budget → <code>_get_next()</code> → <b>is_stopped?</b> (:108) → evade → yt-dlp → index → queue channel+video (:141-142) → move file → sidecar</span></div>
+    <div class="step"><span class="n">on failure</span> <code>self.retry()</code> ×3 <span class="c">tasks.py:180-183</span></div>
+  </div>
+
+  <div class="col hot">
+    <h2>3 · what "stop" does</h2>
+    <div class="step"><span class="c">stop button lives only in Notifications.tsx:81</span><br>
+      <span class="t">POST /api/tasks/&lt;id&gt;/ {command:stop}</span> <span class="c">task/views.py:144-165</span></div>
+    <div class="step"><span class="t">sets a Redis flag, not a signal</span><br>
+      <span class="c">task_manager.py:98-104 → ta_redis.py:222</span></div>
+    <div class="step"><span class="t">worker notices at a loop boundary</span><br>
+      <span class="c">yt_dlp_handler.py:108 — after the current video finishes</span></div>
+    <div class="step hot"><span class="warn">then post-process runs anyway</span><br>
+      <span class="c">yt_dlp_handler.py:157 — unconditional, before returning</span></div>
+  </div>
+
+  <div class="col hot">
+    <h2>4 · post-process (the "rescan")</h2>
+    <div class="step"><span class="t">auto_delete_all</span> <span class="c">:335</span></div>
+    <div class="step"><span class="t">auto_delete_overwrites</span> <span class="c">:336</span></div>
+    <div class="step hot"><span class="t">refresh_playlist</span> <span class="c">:337 → :418</span>
+      <span class="net on">network</span><br>
+      <span class="c">a. <b>every subscribed playlist</b> re-added (:469-473)<br>
+      b. drains <code>download:channel</code>, per-channel playlist scan (:475-493)<br>
+      c. then <code>update_playlist()</code> per playlist = one fetch each, rand_sleep (:429-457)</span></div>
+    <div class="step"><span class="t">match_videos</span> <span class="c">:338, :509</span></div>
+    <div class="step"><span class="t">get_comments</span> <span class="net on">network</span> <span class="c">:339, :538</span></div>
+    <div class="step"><span class="t">embed_metadata</span> <span class="c">:340, :545</span></div>
+    <div class="step"><span class="c">clears VIDEO_QUEUE (:342) — <span class="warn">never clears CHANNEL_QUEUE</span></span></div>
+    <div class="step"><span class="c"><b>0</b> is_stopped checks between :330-565 → uninterruptible</span></div>
+  </div>
+
+</div>
+
+<div class="sec">
+  <h2>why the same channels, in the same order, every time</h2>
+  <table>
+    <tr><th>cause</th><th>evidence</th><th>effect</th></tr>
+    <tr><td>channels sorted by name</td><td><code>get_channels</code> sort <code>channel_name.keyword asc</code> · common/src/helper.py:316-318</td><td>every scan walks A→Z, identically</td></tr>
+    <tr><td>playlists sorted by channel</td><td><code>playlist_channel.keyword desc</code> · helper.py:339-341</td><td>fixed playlist order every run</td></tr>
+    <tr><td>channel queue is FIFO by first-seen</td><td>RedisQueue low-score-first · ta_redis.py:111-112</td><td>same channels lead the queue</td></tr>
+    <tr><td>every download re-queues its channel</td><td>:141</td><td>channels you just used get rescanned <i>first</i>, again</td></tr>
+    <tr><td>no cursor / no rotation</td><td>nothing persists scan position</td><td>an interrupted scan restarts at the same head — tail never reached</td></tr>
+  </table>
+</div>
+
+<div class="sec">
+  <h2>proposed re-order</h2>
+  <table>
+    <tr><th>#</th><th>change</th><th>where</th><th>buys you</th></tr>
+    <tr><td>1</td><td>early <code>return</code> if <code>task.is_stopped()</code></td><td>DownloadPostProcess.run :333</td><td>stop means stop — no rescan after a stop</td></tr>
+    <tr><td>2</td><td>post-process becomes its own celery task</td><td>tasks.py + :157</td><td>visible in the task list, cancellable on its own</td></tr>
+    <tr><td>3</td><td>is_stopped checks inside each loop</td><td>:423, :478, :512, :554</td><td>interruptible mid-sweep</td></tr>
+    <tr><td>4</td><td>least-recently-scanned first (<code>rescanned_at</code> in ES)</td><td>helper.py sort</td><td>round-robin; no more A→Z starvation</td></tr>
+    <tr><td>5</td><td>skip if scanned &lt; N hours ago</td><td>refresh_playlist</td><td>kills the repeated-channel churn</td></tr>
+    <tr><td>6</td><td>only refresh playlists holding this run's videos</td><td>:469</td><td>full sweep becomes opt-in</td></tr>
+    <tr><td>7</td><td>clear <code>download:channel</code> after drain + TTL</td><td>:493</td><td>no unbounded stale queue</td></tr>
+  </table>
+</div>
+
+</body>
+</html>
