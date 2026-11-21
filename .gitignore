@@ -20,3 +20,8 @@ deploy/.env
 .env
 *.env
 !.env.example
+
+# never commit runtime credentials or the application database
+db.sqlite3
+*.sqlite3
+.env.preuntrack.bak
