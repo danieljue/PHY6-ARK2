@@ -55,17 +55,33 @@ otherwise expose them.
 
 ## Deploy
 
-The stack file changes rarely; **the app changes often**. Those are two different jobs.
+The stack file changes rarely; **the app changes often**; and the **frontend changes constantly**. Those are
+three different jobs, and only one of them may interrupt anything.
 
-### Code change → live, in seconds
+### Frontend / CSS / copy → live in ~5s, touching nothing
+
+```sh
+cd ./frontend && npm run build     # or: npx vite build
+cd .. && bash deploy/ops/frontend-deploy.sh
+```
+
+It builds the bundle, copies the hashed assets into `$STACK_DIR/frontend` (bind-mounted at `/app/static`), and
+swaps `index.html` **last** so a half-copied deploy can never be served. No container is recreated, no Python is
+restarted, **a download in progress does not notice**. If the bind mount is not there yet it falls back to
+`docker cp` into the container — same ordering, still no restart.
+
+That is the answer to "I can't ship a UI fix because a video is downloading": you don't have to.
+
+### Backend code → live in ~20s, without stopping downloads
 
 ```sh
 cd .
 git commit -am "..." && bash deploy/ops/redeploy.sh --push
 ```
 
-That builds the image **on the NAS** from `app-v060` (a clone of Gitea), recreates **only** `ta`, waits for
-healthy, then proves the app still works. Measured on ARK2, 2026-11-20:
+That pushes, builds the image **on the NAS** from `app-v060` (a clone of Gitea), and recreates **only** `ta` —
+the web/API tier. `ta-worker` owns celery + beat in its own container, so a deploy that recreates `ta` leaves a
+running download alone. Measured on ARK2, 2026-11-20:
 
 | Change | Build | Recreate → healthy | Total |
 |---|---|---|---|
@@ -77,18 +93,37 @@ ES, redis and the VPN namespace are **not** restarted (`--no-deps`), so index an
 downtime stays at ~12s. Building on the NAS is what makes this fast: the BuildKit layer cache is already
 there and no registry is in the path.
 
+### The two tiers
+
+| Container | Owns | Rolling it costs |
+|---|---|---|
+| `ta-v060` (service `ta`) | uvicorn, `/api/*`, the SPA | ~12s of web downtime, **no downloads lost** |
+| `ta-v060-worker` (service `ta-worker`) | celery worker + beat | nothing, if the queue is idle; **a download, if it is not** |
+
+Same image, same VPN namespace, same mounts — it is the workload upstream ran as a child process, just with an
+independent lifecycle. Gate 9 rolls the worker only when the queue is empty; if it is busy the deploy says so and
+leaves it a version behind, which is fine because worker code is stable while the API churns. Catch it up later:
+
+```sh
+bash deploy/ops/redeploy.sh --worker     # refuses while the queue is busy (--allow-busy to override)
+```
+
 ### Why the script is paranoid
 
 Every gate exists because a specific failure was observed:
 
 1. **Dirty `app-v060`** → refuses. Hand-edits on the NAS are not in git and `reset --hard` would eat them.
-2. **Backend syntax check** (`ast.parse`, no imports, no `__pycache__`) → refuses. `collectstatic` does not
+2. **Compose is installed, not hand-copied** (gate 1b) → the tracked `deploy/compose-v060-vpn.yaml` is compared
+   with the live file, backed up under a dated name (never pruned), installed, and must pass `compose config -q`
+   before a container is touched. This exists because a bind mount sat in git for hours while the live stack had
+   no mount at all: the file lives **outside** the checkout, so "merge it" was never enough.
+3. **Backend syntax check** (`ast.parse`, no imports, no `__pycache__`) → refuses. `collectstatic` does not
    import the whole app, so a syntax error **builds clean** and only dies at boot; verified by pushing
    `def broken_probe(:` — the image built, the container crash-looped. The parse gate now catches it in ~1s
    with zero downtime.
-3. **Build must succeed before anything is recreated** → a broken commit cannot stop the archive.
-4. **Unhealthy after recreate → automatic rollback** to the previous image id, then re-verify.
-5. **Post-deploy proof** — `/api/health/` 200, egress IP ≠ `/root/.phy6-home-ip` (a leak fails the deploy),
+4. **Build must succeed before anything is recreated** → a broken commit cannot stop the archive.
+5. **Unhealthy after recreate → automatic rollback** to the previous image id, then re-verify.
+6. **Post-deploy proof** — `/api/health/` 200, egress IP ≠ `/root/.phy6-home-ip` (a leak fails the deploy),
    POT provider 200 on `:4416`, celery worker answering.
 
 It never prunes and never deletes an image; the previous build stays on disk for rollback:
@@ -98,11 +133,26 @@ docker tag <prev-sha> phy6-archive:0.6.0-phy6
 docker compose -f compose-v060-vpn.yaml up -d --force-recreate --no-deps ta
 ```
 
+### One-time migration to the split
+
+`deploy/ops/cutover-tiers.sh` moves a stack that still runs celery inside `ta` onto the split layout. It waits for N
+consecutive idle polls (default 3 × 30s — a real quiet period, not one gap between videos) and then hands over
+to `redeploy.sh`, because the first cutover must recreate the container that *currently* holds celery:
+
+```sh
+sudo sh cutover-tiers.sh --dry-run     # what is in flight right now, touch nothing
+sudo sh cutover-tiers.sh               # wait for idle, then migrate
+sudo sh cutover-tiers.sh --now         # force it, killing an in-flight task
+```
+
 ### Stack file change
+
+Nothing to do by hand any more — commit it and run a deploy; gate 1b installs it and proves it parses. If you
+must install it without a deploy:
 
 ```sh
 scp deploy/compose-v060-vpn.yaml nas:/tmp/
-ssh nas 'sudo cp /tmp/compose-v060-vpn.yaml /srv/archive/ && \
-  cd /srv/archive && \
-  sudo docker compose -f compose-v060-vpn.yaml up -d'
+ssh nas 'sudo cp -a /srv/archive/compose-v060-vpn.yaml{,.bak-manual} && \
+  sudo cp /tmp/compose-v060-vpn.yaml /srv/archive/ && \
+  sudo docker compose -f /srv/archive/compose-v060-vpn.yaml config -q'
 ```
