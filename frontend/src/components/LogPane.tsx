@@ -15,6 +15,8 @@ const LogPane = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   const [paused, setPaused] = useState(false);
   const [follow, setFollow] = useState(true);
   const [filter, setFilter] = useState('');
+  const [problemsOnly, setProblemsOnly] = useState(false);
+  const [collapse, setCollapse] = useState(true);
   const [status, setStatus] = useState('');
   const [copied, setCopied] = useState(false);
   const preRef = useRef<HTMLPreElement>(null);
@@ -67,12 +69,52 @@ const LogPane = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   if (!open) return null;
 
   const needle = filter.trim().toLowerCase();
-  const visible = needle
-    ? text
-        .split('\n')
-        .filter(line => line.toLowerCase().includes(needle))
-        .join('\n')
-    : text;
+
+  // "Problems" must mean "something went wrong", not "the app is logging".
+  // Most celery progress lines are WARNING by accident (print() redirection), so
+  // counting all WARNINGs reported 1888 problems in 2000 lines of normal work.
+  const PROBLEM_RE =
+    /(ERROR|CRITICAL|Traceback|Exception|Bad Request|Not Found|Method Not Allowed|Internal Server Error|OperationalError|Timeout)/;
+  const TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} /;
+
+  const allLines = text.split('\n');
+  const problemCount = allLines.filter(line => PROBLEM_RE.test(line)).length;
+
+  let visibleLines = allLines;
+  if (needle) {
+    visibleLines = visibleLines.filter(line => line.toLowerCase().includes(needle));
+  }
+  if (problemsOnly) {
+    visibleLines = visibleLines.filter(line => PROBLEM_RE.test(line));
+  }
+
+  // 528 identical "Bad Request: /api/download/" lines are ONE fact, not 528.
+  // Group identical messages (timestamp prefix ignored) and print the count,
+  // keeping first-seen position so the log still reads in time order. Without
+  // this a single misbehaving client floods the whole pane and buries everything.
+  const collapsed = (() => {
+    if (!collapse) return visibleLines.map(line => ({ line, count: 1 }));
+
+    const order: string[] = [];
+    const seen = new Map<string, { line: string; count: number }>();
+
+    for (const line of visibleLines) {
+      const key = line.replace(TS_RE, '');
+      const hit = seen.get(key);
+      if (hit) {
+        hit.count += 1;
+      } else {
+        seen.set(key, { line, count: 1 });
+        order.push(key);
+      }
+    }
+
+    return order.map(key => seen.get(key)!);
+  })();
+
+  const visible = collapsed
+    .map(({ line, count }) => (count > 1 ? `${line}    x${count}` : line))
+    .join('\n');
 
   const copyAll = async () => {
     try {
@@ -120,6 +162,20 @@ const LogPane = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
         }}
       >
         <strong style={{ marginRight: 6 }}>LOGS</strong>
+        <button
+          onClick={() => setProblemsOnly(!problemsOnly)}
+          style={{ opacity: problemsOnly ? 1 : 0.55 }}
+          title="show only WARNING / ERROR / CRITICAL / tracebacks"
+        >
+          Problems ({problemCount})
+        </button>
+        <button
+          onClick={() => setCollapse(!collapse)}
+          style={{ opacity: collapse ? 1 : 0.55 }}
+          title="collapse identical repeated lines into one line with a count"
+        >
+          Collapse
+        </button>
         <button onClick={() => setPaused(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
         <button onClick={() => setFollow(!follow)} style={{ opacity: follow ? 1 : 0.5 }}>
           Follow
