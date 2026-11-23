@@ -5,7 +5,6 @@ functionality:
 """
 
 import os
-from time import sleep
 from typing import Literal
 
 import requests

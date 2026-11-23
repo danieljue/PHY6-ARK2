@@ -10,7 +10,6 @@ from datetime import datetime
 from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap
 from download.src.evasion import throttle_evade
-from common.src.helper import rand_sleep
 from common.src.ta_redis import RedisQueue
 from download.src.yt_dlp_base import YtWrap
 

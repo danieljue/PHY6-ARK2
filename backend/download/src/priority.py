@@ -495,6 +495,9 @@ def describe_queue() -> dict:
     empty = {"pending": None, "bumped": 0, "ruled": 0, "plain": 0}
     data = {
         "size": 0,
+        # without this ES caps hits.total at 10_000 and the panel reports a
+        # "pending" of 10000 on an archive that actually holds 240k+ rows
+        "track_total_hits": True,
         "query": {"term": {"status": {"value": "pending"}}},
         "aggs": {
             "bumped": {"filter": {"range": {PRIORITY_FIELD: {"gte": BUMP_FLOOR}}}},

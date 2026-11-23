@@ -16,7 +16,6 @@ from typing import TypedDict
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
 from download.src.evasion import throttle_evade
-from common.src.helper import rand_sleep
 from download.src.yt_dlp_base import YtWrap
 from yt_dlp.utils import orderedSet_from_options
 
