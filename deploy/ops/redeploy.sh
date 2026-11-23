@@ -233,6 +233,21 @@ fi
 
 cd "$APP_DIR" || die "cannot cd $APP_DIR"
 
+# --- never run from the file this script is about to rewrite ----------------
+# Gate 1 does `git reset --hard`, and on 2026-11-23 that rewrote THIS FILE while
+# sh was still reading it from disk. The shell seeks by byte offset, so the newly
+# inserted gate 1b was skipped without a word: the compose file was never
+# installed, the worker tier was never created, and the deploy still reported
+# "finished clean". Running from a private copy makes the script immune to its own
+# checkout moving underneath it.
+if [ "${PHY6_SELF_COPY:-0}" != 1 ]; then
+    SELF=$(mktemp /tmp/phy6-redeploy.XXXXXX) || die "cannot create a temp copy of itself"
+    cat "$0" >"$SELF" || die "cannot copy itself to $SELF"
+    PHY6_SELF_COPY=1
+    export PHY6_SELF_COPY
+    exec sh "$SELF" "$@"
+fi
+
 fetch_origin() {
     git fetch origin "$BRANCH" --quiet || die "git fetch failed (Gitea unreachable?)"
 }
