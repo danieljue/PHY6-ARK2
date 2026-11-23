@@ -67,30 +67,13 @@ MODE=deploy          # deploy | status | history | rollback | gc | worker
 RB_REF=
 AFTER_SHA= PREV_SHA= LIVE_ID= IMAGE_ID= KEEP_TAG= BUILD_S=0 UP_S=0 MIG_HASH=
 
-while [ $# -gt 0 ]; do
-    case $1 in
-        --push)           PUSH=1 ;;
-        --force)          FORCE=1 ;;
-        --no-verify)      VERIFY=0 ;;
-        --schema-ok)      SCHEMA_OK=1 ;;
-        --allow-busy)     ALLOW_BUSY=1 ;;
-        --worker)         MODE=worker ;;
-        --skip-preflight) SKIP_PREFLIGHT=1 ;;
-        --status)         MODE=status ;;
-        --history)        MODE=history ;;
-        --gc)             MODE=gc ;;
-        --rollback)       MODE=rollback
-                          case ${2:-} in
-                              ''|-*) ;;
-                              *) RB_REF=$2; shift ;;
-                          esac ;;
-        --branch)         BRANCH=$2; shift ;;
-        --tag)            TAG=$2; shift ;;
-        -h|--help)        awk 'NR>1 && /^set -u/{exit} NR>1{sub(/^# ?/,"");print}' "$0"; exit 0 ;;
-        *) echo "unknown argument: $1" >&2; exit 2 ;;
-    esac
-    shift
-done
+# NOTE: argument parsing happens AFTER the self-copy re-exec, not here. The
+# re-exec used to sit below this loop, and the loop `shift`s every parameter
+# away, so `exec sh "$SELF" "$@"` re-ran the script with an EMPTY argument list
+# and every flag was silently dropped: --force, --worker, --rollback, --status,
+# --gc, --schema-ok, --allow-busy all turned into a plain deploy. Prove any
+# change here with `bash -x ./deploy/ops/redeploy.sh --status 2>&1 | grep exec`,
+# which must show the flag in the exec line.
 
 say()  { printf '\n== %s\n' "$*"; }
 ok()   { printf '   ok   %s\n' "$*"; }
@@ -124,6 +107,50 @@ LOCK_MKDIR=0
 release_lock() { [ "$LOCK_MKDIR" = 1 ] && rmdir "$LOCK.d" 2>/dev/null; return 0; }
 on_exit() { release_lock; audit; }
 trap on_exit EXIT
+
+# --- never run from the file this script is about to rewrite ----------------
+# Gate 1 does `git reset --hard`, and on 2026-11-23 that rewrote THIS FILE while
+# sh was still reading it from disk. The shell seeks by byte offset, so the newly
+# inserted gate 1b was skipped without a word: the compose file was never
+# installed, the worker tier was never created, and the deploy still reported
+# "finished clean". Running from a private copy makes the script immune to its own
+# checkout moving underneath it.
+#
+# This block MUST stay above the argument parser: "$@" is intact here, and the
+# parser consumes it. Below the parser the re-exec silently passed no flags.
+if [ "${PHY6_SELF_COPY:-0}" != 1 ]; then
+    SELF=$(mktemp /tmp/phy6-redeploy.XXXXXX) || die "cannot create a temp copy of itself"
+    cat "$0" >"$SELF" || die "cannot copy itself to $SELF"
+    PHY6_SELF_COPY=1
+    export PHY6_SELF_COPY
+    exec sh "$SELF" "$@"
+fi
+
+# --- arguments --------------------------------------------------------------
+while [ $# -gt 0 ]; do
+    case $1 in
+        --push)           PUSH=1 ;;
+        --force)          FORCE=1 ;;
+        --no-verify)      VERIFY=0 ;;
+        --schema-ok)      SCHEMA_OK=1 ;;
+        --allow-busy)     ALLOW_BUSY=1 ;;
+        --worker)         MODE=worker ;;
+        --skip-preflight) SKIP_PREFLIGHT=1 ;;
+        --status)         MODE=status ;;
+        --history)        MODE=history ;;
+        --gc)             MODE=gc ;;
+        --rollback)       MODE=rollback
+                          case ${2:-} in
+                              ''|-*) ;;
+                              *) RB_REF=$2; shift ;;
+                          esac ;;
+        --branch)         BRANCH=$2; shift ;;
+        --tag)            TAG=$2; shift ;;
+        -h|--help)        awk 'NR>1 && /^set -u/{exit} NR>1{sub(/^# ?/,"");print}' "$0"; exit 0 ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
 
 mig_hash_live() {
     docker exec "$CT" python -c "import sqlite3,hashlib
@@ -233,20 +260,8 @@ fi
 
 cd "$APP_DIR" || die "cannot cd $APP_DIR"
 
-# --- never run from the file this script is about to rewrite ----------------
-# Gate 1 does `git reset --hard`, and on 2026-11-23 that rewrote THIS FILE while
-# sh was still reading it from disk. The shell seeks by byte offset, so the newly
-# inserted gate 1b was skipped without a word: the compose file was never
-# installed, the worker tier was never created, and the deploy still reported
-# "finished clean". Running from a private copy makes the script immune to its own
-# checkout moving underneath it.
-if [ "${PHY6_SELF_COPY:-0}" != 1 ]; then
-    SELF=$(mktemp /tmp/phy6-redeploy.XXXXXX) || die "cannot create a temp copy of itself"
-    cat "$0" >"$SELF" || die "cannot copy itself to $SELF"
-    PHY6_SELF_COPY=1
-    export PHY6_SELF_COPY
-    exec sh "$SELF" "$@"
-fi
+# (the self-copy guard lives above the argument parser -- see the comment there:
+# below it, `"$@"` is always empty and every flag is silently dropped)
 
 fetch_origin() {
     git fetch origin "$BRANCH" --quiet || die "git fetch failed (Gitea unreachable?)"
