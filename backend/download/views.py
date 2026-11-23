@@ -1,5 +1,7 @@
 """all download API views"""
 
+import re
+
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -22,6 +24,125 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.tasks import download_pending, extrac_dl
 
+# --- queue search -----------------------------------------------------------
+# The queue search box used to run {"match_phrase_prefix": {"title": q}}. That
+# is why searching a channel name found nothing even with thousands of that
+# channel's videos sitting in the queue: ``channel_name`` was never searched.
+# Four forms, in the order people reach for them:
+#
+#   andy ward          -> title OR channel name, every word, any order
+#   channel:andy ward  -> channel name only
+#   title:lathe        -> title only
+#   id:dQw4w9WgXcQ     -> exact video id
+#
+# Cross-field AND is the expectation ("lathe tony" should find This Old Tony's
+# lathe videos), so the default clause is a multi_match with operator=and
+# instead of one phrase per field.
+_FIELD_PREFIX = re.compile(r"^(channel|title|id):\s*(.+)$", re.IGNORECASE)
+SEARCH_FIELDS = ["title^3", "channel_name^2"]
+
+
+def _field_clause(fields, value):
+    """match every word of ``value`` inside ``fields``, any word order"""
+    return {
+        "bool": {
+            "should": [
+                {
+                    "multi_match": {
+                        "query": value,
+                        "fields": fields,
+                        "operator": "and",
+                        # cross_fields, not best_fields: measured on the live
+                        # queue, "driveway powernation" (a title word plus a
+                        # channel word) returns 9 docs with cross_fields and 0
+                        # with best_fields, because best_fields demands every
+                        # term inside one field. Searching a channel name plus a
+                        # title word is the whole point of this change.
+                        "type": "cross_fields",
+                    }
+                },
+                # phrase hits rank above scattered ones, and a prefix match
+                # means "sorce" already finds "The Math Sorcerer" mid-typing
+                {
+                    "multi_match": {
+                        "query": value,
+                        "fields": fields,
+                        "type": "phrase_prefix",
+                    }
+                },
+            ],
+            "minimum_should_match": 1,
+        }
+    }
+
+
+def queue_search_clause(raw):
+    """turn one queue search string into one ES clause, or None if empty"""
+    text = (raw or "").strip()
+    if not text:
+        return None
+
+    match = _FIELD_PREFIX.match(text)
+    if match:
+        field, value = match.group(1).lower(), match.group(2).strip()
+        if not value:
+            return None
+        if field == "channel":
+            return _field_clause(["channel_name"], value)
+        if field == "title":
+            return _field_clause(["title"], value)
+        return {"term": {"youtube_id": value}}
+
+    return {
+        "bool": {
+            "should": [
+                _field_clause(SEARCH_FIELDS, text),
+                {"term": {"youtube_id": text}},
+            ],
+            "minimum_should_match": 1,
+        }
+    }
+
+
+# --- queue order ------------------------------------------------------------
+# ``queue`` reproduces the pre-existing order byte for byte (auto-start items
+# first, then oldest added), so nothing that already worked changes. The date
+# sorts are the ones the operator asked for: "what did this channel post
+# newest?". ``missing: _last`` matters -- an item with an unknown publish date
+# otherwise sorts as zero and buries real hits at the bottom of the list.
+QUEUE_SORTS = {
+    "queue": [
+        {"auto_start": {"order": "desc"}},
+        {"timestamp": {"order": "asc"}},
+    ],
+    "added-newest": [
+        {"auto_start": {"order": "desc"}},
+        {"timestamp": {"order": "desc"}},
+        {"youtube_id": {"order": "asc"}},
+    ],
+    "added-oldest": [
+        {"auto_start": {"order": "desc"}},
+        {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
+    ],
+    "published-newest": [
+        {"published": {"order": "desc", "missing": "_last"}},
+        {"timestamp": {"order": "asc"}},
+    ],
+    "published-oldest": [
+        {"published": {"order": "asc", "missing": "_last"}},
+        {"timestamp": {"order": "asc"}},
+    ],
+    "title": [
+        {"title.keyword": {"order": "asc", "missing": "_last"}},
+        {"timestamp": {"order": "asc"}},
+    ],
+    "channel": [
+        {"channel_name.keyword": {"order": "asc", "missing": "_last"}},
+        {"timestamp": {"order": "asc"}},
+    ],
+}
+
 
 class DownloadApiListView(ApiBaseView):
     """resolves to /api/download/
@@ -42,19 +163,13 @@ class DownloadApiListView(ApiBaseView):
     )
     def get(self, request):
         """get download queue list"""
-        query_filter = request.GET.get("filter", False)
-        self.data.update(
-            {
-                "sort": [
-                    {"auto_start": {"order": "desc"}},
-                    {"timestamp": {"order": "asc"}},
-                ],
-            }
-        )
-
         serializer = DownloadListQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         validated_data = serializer.validated_data
+
+        # Order is a closed whitelist from the serializer; the default is the
+        # order this endpoint has always used.
+        self.data.update({"sort": QUEUE_SORTS[validated_data.get("sort") or "queue"]})
 
         must_list = []
         query_filter = validated_data.get("filter")
@@ -73,9 +188,10 @@ class DownloadApiListView(ApiBaseView):
                 {"term": {"vid_type": {"value": vid_type_filter}}}
             )
 
-        search_query = validated_data.get("q")
-        if search_query:
-            must_list.append({"match_phrase_prefix": {"title": search_query}})
+        # title OR channel name (see queue_search_clause at the top)
+        search_clause = queue_search_clause(validated_data.get("q"))
+        if search_clause:
+            must_list.append(search_clause)
 
         if validated_data.get("error") is not None:
             operator = "must" if validated_data["error"] else "must_not"

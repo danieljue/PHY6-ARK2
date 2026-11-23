@@ -4,7 +4,7 @@ import iconAdd from '/img/icon-add.svg';
 import iconSubstract from '/img/icon-substract.svg';
 import iconGridView from '/img/icon-gridview.svg';
 import iconListView from '/img/icon-listview.svg';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { ConfigType } from './Home';
 import loadDownloadQueue from '../api/loader/loadDownloadQueue';
@@ -51,6 +51,22 @@ export type DownloadResponseType = {
   paginate?: PaginationType;
 };
 
+// Mirrors the whitelist in backend/download/views.py QUEUE_SORTS, split into
+// two controls so the date ordering the operator wants is one click away.
+const QUEUE_SORTS: { group: string; value: string; label: string }[] = [
+  { group: 'Queue', value: 'queue', label: 'queue order (auto first, oldest added)' },
+  { group: 'Queue', value: 'added-newest', label: 'added to queue: newest first' },
+  { group: 'Queue', value: 'added-oldest', label: 'added to queue: oldest first' },
+  { group: 'Published', value: 'published-newest', label: 'published: newest first' },
+  { group: 'Published', value: 'published-oldest', label: 'published: oldest first' },
+  { group: 'Alphabetical', value: 'title', label: 'title A–Z' },
+  { group: 'Alphabetical', value: 'channel', label: 'channel A–Z' },
+];
+
+const QUEUE_SORT_LABELS: Record<string, string> = Object.fromEntries(
+  QUEUE_SORTS.map(sort => [sort.value, sort.label]),
+);
+
 const Download = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { userConfig, setUserConfig } = useUserConfigStore();
@@ -60,18 +76,31 @@ const Download = () => {
   const ignoredOnlyParam = searchParams.get('ignored');
   const vidTypeFilterFromUrl = searchParams.get('vid-type');
   const errorFilterFromUrl = searchParams.get('error');
+  const sortFromUrl = searchParams.get('sort') || 'queue';
 
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [showHiddenForm, setShowHiddenForm] = useState(false);
   const [addAsAutoStart, setAddAsAutoStart] = useState(false);
   const [addAsFlat, setAddAsFlat] = useState(false);
   const [addAsForce, setAddAsForce] = useState(false);
-  const [showQueueActions, setShowQueueActions] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [downloadPending, setDownloadPending] = useState(false);
   const [rescanPending, setRescanPending] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+
+  // Per-item status changes are applied locally and NOT followed by a list
+  // refresh. "Download now" moves an item out of the pending filter, so a
+  // refresh used to make the card vanish under the cursor — and a list that
+  // shrinks past the viewport's scroll offset makes the browser clamp the
+  // scroll position, i.e. "the page jumped to the top". Optimistic local state
+  // keeps every card exactly where it was so the next one can be queued.
+  const [statusOverrides, setStatusOverrides] = useState<Record<string, string>>({});
+
+  // Scroll guard for refreshes that ARE justified (bulk actions, filter
+  // changes): remember where the operator was and put them back after the new
+  // list commits, next frame, so a shorter document cannot clamp us first.
+  const scrollAnchor = useRef<number | null>(null);
 
   const [lastVideoCount, setLastVideoCount] = useState(0);
 
@@ -115,8 +144,25 @@ const Download = () => {
     }
   };
 
-  const refreshDownloadQueue = () => {
+  const refreshDownloadQueue = (opts: { keepScroll?: boolean } = {}) => {
+    if (opts.keepScroll !== false) {
+      scrollAnchor.current = window.scrollY;
+    }
     setRefreshNonce(current => current + 1);
+  };
+
+  // Put the operator back where they were once the replacement list has
+  // painted. requestAnimationFrame keeps this after the browser's own clamp.
+  useLayoutEffect(() => {
+    if (scrollAnchor.current === null) return;
+    const target = scrollAnchor.current;
+    scrollAnchor.current = null;
+
+    requestAnimationFrame(() => window.scrollTo(0, target));
+  }, [downloadResponse]);
+
+  const markStatusLocally = (youtubeId: string, status: string) => {
+    setStatusOverrides(previous => ({ ...previous, [youtubeId]: status }));
   };
 
   useEffect(() => {
@@ -128,6 +174,7 @@ const Download = () => {
         errorFilterFromUrl,
         showIgnored,
         searchInput,
+        sortFromUrl,
       );
       const { data: channelResponseData } = videosResponse ?? {};
       const videoCount = channelResponseData?.paginate?.total_hits;
@@ -147,6 +194,7 @@ const Download = () => {
     currentPage,
     showIgnored,
     searchInput,
+    sortFromUrl,
     refreshNonce,
   ]);
 
@@ -349,10 +397,6 @@ const Download = () => {
             </div>
           </div>
           <div className="view-icons">
-            <Button onClick={() => setShowQueueActions(!showQueueActions)}>
-              {showQueueActions ? 'Hide Advanced' : 'Show Advanced'}
-            </Button>
-
             {isGridView && (
               <div className="grid-count">
                 {gridItems < 7 && (
@@ -399,6 +443,12 @@ const Download = () => {
         <h3>
           Total videos in queue: {downloadCount}
           {downloadCount == 10000 && '+'}{' '}
+          {sortFromUrl !== 'queue' && (
+            <>
+              {' - sorted by '}
+              <i>{QUEUE_SORT_LABELS[sortFromUrl] || sortFromUrl}</i>
+            </>
+          )}
           {channelFilterFromUrl && (
             <>
               {' - from channel '}
@@ -412,10 +462,12 @@ const Download = () => {
             </>
           )}
         </h3>
-        {showQueueActions && (
-          <div className="settings-group">
-            <h3>Search & Filter</h3>
-            <select
+        {/* Always open. This panel used to hide behind a "Show Advanced"
+            button, which meant the sort order — and the only way to search a
+            channel — was invisible unless you knew to click it. */}
+        <div className="settings-group">
+          <h3>Search &amp; Filter</h3>
+          <select
               name="vid_type_filter"
               id="vid_type_filter"
               value={vidTypeFilterFromUrl || 'all'}
@@ -487,11 +539,37 @@ const Download = () => {
             </select>
             <input
               type="text"
-              placeholder="Search..."
+              placeholder="Search title and channel — or channel:name, title:word, id:VIDEOID"
               value={searchInput}
               onChange={e => setSearchInput(e.target.value)}
+              style={{ minWidth: '34ch' }}
             />
             {searchInput && <Button onClick={() => setSearchInput('')}>Clear</Button>}
+            {/* Sort lives next to the search box, not in a hidden panel: the
+                queue previously had exactly one order and no way to ask "what
+                did this channel post most recently?". */}
+            <select
+              name="queue_sort"
+              id="queue_sort"
+              title="Result order"
+              value={sortFromUrl}
+              onChange={event => {
+                const value = event.currentTarget.value;
+                const params = searchParams;
+                if (value !== 'queue') {
+                  params.set('sort', value);
+                } else {
+                  params.delete('sort');
+                }
+                setSearchParams(params);
+              }}
+            >
+              {QUEUE_SORTS.map(sort => (
+                <option key={sort.value} value={sort.value}>
+                  {sort.label}
+                </option>
+              ))}
+            </select>
 
             <h3>Bulk actions</h3>
             <p>
@@ -553,19 +631,28 @@ const Download = () => {
                 <Button onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}>Forget</Button>
               )}
             </div>
-          </div>
-        )}
+        </div>
       </div>
 
       <div className={`boxed-content ${gridView}`}>
         <div className={`video-list ${viewStyle} ${gridViewGrid}`}>
           {downloadList &&
             downloadList?.map(download => {
+              // A status the operator just set in this session wins over what
+              // the last fetch returned, so the card stays exactly where it is
+              // instead of disappearing from the pending list mid-scroll.
+              const override = statusOverrides[download.youtube_id];
+              const item = override ? { ...download, status: override } : download;
+
               return (
                 <Fragment
                   key={`${download.channel_id}_${download.timestamp}_${download.youtube_id}`}
                 >
-                  <DownloadListItem download={download} setRefresh={refreshDownloadQueue} />
+                  <DownloadListItem
+                    download={item}
+                    setRefresh={() => refreshDownloadQueue()}
+                    onStatusChange={markStatusLocally}
+                  />
                 </Fragment>
               );
             })}

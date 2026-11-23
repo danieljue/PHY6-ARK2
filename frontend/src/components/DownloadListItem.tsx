@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import Download from '../pages/Download';
 import Routes from '../configuration/routes/RouteList';
@@ -12,14 +11,20 @@ import VideoThumbnail from './VideoThumbail';
 type DownloadListItemProps = {
   download: Download;
   setRefresh: () => void;
+  /**
+   * Applied in the parent instead of refetching the list: "Download now" moves
+   * an item to `priority`, which is outside the `pending` filter, so a refresh
+   * made the card vanish under the cursor. The parent keeps the card and its
+   * badge honest; the next real refresh reconciles.
+   */
+  onStatusChange: (youtubeId: string, status: string) => void;
 };
 
-const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
+const DownloadListItem = ({ download, setRefresh, onStatusChange }: DownloadListItemProps) => {
   const { userConfig } = useUserConfigStore();
   const viewStyle = userConfig.view_style_downloads;
   const showIgnored = download.status === 'ignore';
-
-  const [hideDownload, setHideDownload] = useState(false);
+  const isPriority = download.status === 'priority';
 
   return (
     <div className={`video-item ${viewStyle}`} id={`dl-${download.youtube_id}`}>
@@ -30,7 +35,9 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
           <div className="video-tags">
             {showIgnored && <span>ignored</span>}
 
-            {!showIgnored && <span>queued</span>}
+            {!showIgnored && !isPriority && <span>queued</span>}
+
+            {isPriority && <span>download now</span>}
 
             <span>{download.vid_type}</span>
 
@@ -86,7 +93,7 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
                   label="Add to queue"
                   onClick={async () => {
                     await updateDownloadQueueStatusById(download.youtube_id, 'pending');
-                    setRefresh();
+                    onStatusChange(download.youtube_id, 'pending');
                   }}
                 />
               </div>
@@ -99,22 +106,19 @@ const DownloadListItem = ({ download, setRefresh }: DownloadListItemProps) => {
                   label="Ignore"
                   onClick={async () => {
                     await updateDownloadQueueStatusById(download.youtube_id, 'ignore');
-
-                    setRefresh();
+                    onStatusChange(download.youtube_id, 'ignore');
                   }}
                 />
               </div>
 
-              {!hideDownload && (
+              {!isPriority && (
                 <div className="button-box">
                   <Button
                     label="Download now"
                     onClick={async () => {
-                      setHideDownload(true);
-
+                      // Local state, not a refresh: the list must not move.
+                      onStatusChange(download.youtube_id, 'priority');
                       await updateDownloadQueueStatusById(download.youtube_id, 'priority');
-
-                      setRefresh();
                     }}
                   />
                 </div>
