@@ -75,6 +75,93 @@ const QUEUE_SORT_LABELS: Record<string, string> = Object.fromEntries(
   QUEUE_SORTS.map(sort => [sort.value, sort.label]),
 );
 
+// Help text for every queue control. Kept here rather than inline so the long
+// sentences do not fight prettier's print width, and so the wording an
+// operator is about to read lives in one auditable place.
+type SortHelp = { live: boolean; help: string };
+
+const QUEUE_SORT_HELP: Record<string, SortHelp> = {
+  queue: {
+    live: true,
+    help: 'the raw queue: auto-start rows first, then oldest added. The downloader works this list top-down unless a row carries a priority bump.',
+  },
+  priority: {
+    live: true,
+    help: 'exactly what the downloader does next: explicit bumps first (Move page to top, Download Now, keyword rules), then auto-start rows, then oldest added.',
+  },
+  'added-newest': {
+    live: false,
+    help: 'newest queue entries at the top — use it to check what a fresh scan or subscription just added.',
+  },
+  'added-oldest': {
+    live: false,
+    help: 'oldest queue entries at the top — what has been waiting longest.',
+  },
+  'published-newest': {
+    live: false,
+    help: 'newest YouTube publish date first — the view for "what did this channel post lately?".',
+  },
+  'published-oldest': {
+    live: false,
+    help: 'oldest YouTube publish date first — catch a channel up from the beginning.',
+  },
+  'length-longest': {
+    live: false,
+    help: 'longest videos first (rows with no reported length last) — pick something for a long download window.',
+  },
+  'length-shortest': {
+    live: false,
+    help: 'shortest videos first (rows with no reported length last) — clear the quick wins.',
+  },
+  title: { live: false, help: 'alphabetical by video title.' },
+  channel: { live: false, help: 'grouped alphabetically by channel name.' },
+};
+
+const QUEUE_UI_TIPS = {
+  vidType:
+    'Narrow by video type: Videos = normal uploads, Streams = live and live-archive saves, Shorts = anything under 3 minutes. Every bulk action below obeys this filter.',
+  channel:
+    'Show only the rows belonging to one channel. The number in brackets is how many queue rows that channel has, so you can see which backlog you are about to act on.',
+  error:
+    'A failed download keeps its error message and is skipped by the downloader until that message is cleared. Filter to "has error" to review them, then use Clear Errors.',
+  search:
+    'Searches titles and channel names as you type. Start a word with channel:, title: or id: to search only that field, e.g. channel:welding',
+  sort: 'Changes the order of this list. Only queue order and priority order describe what the downloader will do — the rest are views over the same rows.',
+  sortHelp:
+    'Live order = this is also the order the downloader works in. View only = the queue itself is untouched; you are looking at the same rows in another order.',
+  addToQueue:
+    'Set every matching row back to pending so the downloader picks it up again. Nothing is deleted.',
+  ignore:
+    'Set every matching row to ignored: it stays in the list but the downloader will not touch it. Switch the status filter to "ignored" to find them again.',
+  downloadNow:
+    'Download EVERYTHING matching the filters above, not just this page: sets each row to pending, marks it auto-start so it outranks manually queued rows, clears its error message, and starts a download run now. This does not reorder the queue — use Move page N to top for that.',
+  movePage: (pageSize: number, page: number) =>
+    `Stamp only the ${pageSize} rows on page ${page} with a priority bump, so they beat every keyword rule and come out at the top of priority order. Other pages keep their place.`,
+  clearErrors:
+    'Clear the stored error message on every matching row so the downloader will try them again. This does not re-queue the rows by itself.',
+  forget:
+    'Remove every matching row from the download queue. Nothing is deleted from YouTube and already-archived videos are untouched — this only drops the queue entries.',
+};
+
+// The one-line caption under the sort control: says out loud whether the
+// chosen order changes what gets downloaded or only what you are looking at.
+const SortHelpLine = ({ sortKey }: { sortKey: string }) => {
+  const help = QUEUE_SORT_HELP[sortKey];
+  if (!help) return null;
+  return (
+    <p
+      className="queue-sort-help"
+      title={QUEUE_UI_TIPS.sortHelp}
+      style={{ margin: '0 0 12px', fontSize: '0.85rem', opacity: 0.75 }}
+    >
+      <b>{help.live ? 'Live order' : 'View only'}</b>
+      {': '}
+      {help.help}
+      {help.live ? null : <i> (download order unchanged)</i>}
+    </p>
+  );
+};
+
 const Download = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { userConfig, setUserConfig } = useUserConfigStore();
@@ -518,6 +605,7 @@ const Download = () => {
           <select
               name="vid_type_filter"
               id="vid_type_filter"
+              title={QUEUE_UI_TIPS.vidType}
               value={vidTypeFilterFromUrl || 'all'}
               onChange={async event => {
                 const value = event.currentTarget.value;
@@ -539,6 +627,7 @@ const Download = () => {
               <select
                 name="channel_filter"
                 id="channel_filter"
+                title={QUEUE_UI_TIPS.channel}
                 value={channelFilterFromUrl || 'all'}
                 onChange={async event => {
                   const value = event.currentTarget.value;
@@ -569,6 +658,7 @@ const Download = () => {
             <select
               name="error_filter"
               id="error_filter"
+              title={QUEUE_UI_TIPS.error}
               value={errorFilterFromUrl || 'all'}
               onChange={async event => {
                 const value = event.currentTarget.value;
@@ -590,6 +680,7 @@ const Download = () => {
               placeholder="Search title and channel — or channel:name, title:word, id:VIDEOID"
               value={searchInput}
               onChange={e => setSearchInput(e.target.value)}
+              title={QUEUE_UI_TIPS.search}
               style={{ minWidth: '34ch' }}
             />
             {searchInput && <Button onClick={() => setSearchInput('')}>Clear</Button>}
@@ -599,7 +690,7 @@ const Download = () => {
             <select
               name="queue_sort"
               id="queue_sort"
-              title="Result order"
+              title={QUEUE_UI_TIPS.sort}
               value={sortFromUrl}
               onChange={event => {
                 const value = event.currentTarget.value;
@@ -618,6 +709,7 @@ const Download = () => {
                 </option>
               ))}
             </select>
+            <SortHelpLine sortKey={sortFromUrl} />
 
             <h3>Bulk actions</h3>
             <p>
@@ -644,25 +736,41 @@ const Download = () => {
             <div>
               {showIgnored ? (
                 <div className="button-box">
-                  <Button onClick={() => handleBulkStatusUpdate('pending')}>Add to Queue</Button>
+                  <Button
+                    onClick={() => handleBulkStatusUpdate('pending')}
+                    title={QUEUE_UI_TIPS.addToQueue}
+                  >
+                    Add to Queue
+                  </Button>
                 </div>
               ) : (
                 <div className="button-box">
-                  <Button onClick={() => handleBulkStatusUpdate('ignore')}>Ignore</Button>
+                  <Button
+                    onClick={() => handleBulkStatusUpdate('ignore')}
+                    title={QUEUE_UI_TIPS.ignore}
+                  >
+                    Ignore
+                  </Button>
                   <Button
                     onClick={() => handleBulkStatusUpdate('priority')}
-                    title="Move EVERYTHING matching the filters above to the front, not just this page"
+                    title={QUEUE_UI_TIPS.downloadNow}
                   >
                     Download Now
                   </Button>
                   <Button
                     onClick={handleMovePageToTop}
                     disabled={pageMovePending}
-                    title={`Move only the ${userConfig.page_size} rows on page ${currentPage || 1} to the front of the queue`}
+                    title={QUEUE_UI_TIPS.movePage(
+                      userConfig.page_size,
+                      currentPage || 1,
+                    )}
                   >
                     {pageMovePending ? 'Moving…' : `Move page ${currentPage || 1} to top`}
                   </Button>
-                  <Button onClick={() => handleBulkStatusUpdate('clear_error')}>
+                  <Button
+                    onClick={() => handleBulkStatusUpdate('clear_error')}
+                    title={QUEUE_UI_TIPS.clearErrors}
+                  >
                     Clear Errors
                   </Button>
                 </div>
@@ -693,7 +801,12 @@ const Download = () => {
                   <Button onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
                 </>
               ) : (
-                <Button onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}>Forget</Button>
+                <Button
+                  onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
+                  title={QUEUE_UI_TIPS.forget}
+                >
+                  Forget
+                </Button>
               )}
             </div>
         </div>
