@@ -6,6 +6,8 @@ from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
 )
+from common.src.es_connect import ElasticWrap
+from common.src.index_generic import Pagination
 from common.views_base import AdminOnly, ApiBaseView
 from download.serializers import (
     AddToDownloadListSerializer,
@@ -31,6 +33,7 @@ from download.src.queue_interact import PendingInteract
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.tasks import download_pending, extrac_dl
+from user.src.user_config import UserConfig
 
 # --- queue search -----------------------------------------------------------
 # The queue search box used to run {"match_phrase_prefix": {"title": q}}. That
@@ -523,9 +526,68 @@ def priority_query(validated_data: dict) -> dict:
     search_clause = queue_search_clause(validated_data.get("q"))
     if search_clause:
         must_list.append(search_clause)
+    # must mirror the list view or a page-scoped bump promotes different rows
+    # than the ones on screen
+    if validated_data.get("error") is not None:
+        operator = "must" if validated_data["error"] else "must_not"
+        must_list.append(
+            {"bool": {operator: [{"exists": {"field": "message"}}]}}
+        )
     if not must_list:
         return {"match_all": {}}
     return {"bool": {"must": must_list}}
+
+
+def priority_page_ids(request, validated_data: dict) -> tuple:
+    """resolve exactly the rows one page of the queue is showing
+
+    The list endpoint slices with the viewer's own ``page_size`` setting and the
+    order picked in the sort dropdown. A page-scoped bump has to slice the same
+    way or it promotes rows the operator never saw, so this reuses
+    ``priority_query`` and ``QUEUE_SORTS``, varies only from/size, and asks ES
+    for the ids alone instead of re-implementing the list's paging.
+
+    Returns ``(ids, page, page_size, total_hits)`` and raises ``ValueError``
+    with a message meant for the operator.
+    """
+    page = int(validated_data.get("page") or 1)
+    if page < 1:
+        raise ValueError("page must be 1 or greater")
+
+    if validated_data.get("page_size"):
+        page_size = int(validated_data["page_size"])
+    else:
+        # the viewer's own setting, i.e. whatever the list is actually paging
+        # at; 25 is UserConfigType's own default if it comes back unset
+        page_size = int(UserConfig(request.user.id).get_value("page_size") or 25)
+    if page_size < 1:
+        raise ValueError("page_size must be 1 or greater")
+
+    page_from = (page - 1) * page_size
+    if page_from >= Pagination.MAX_RESULTS:
+        raise ValueError(
+            f"page exceeds the {Pagination.MAX_RESULTS}-result window"
+        )
+    page_size = min(page_size, Pagination.MAX_RESULTS - page_from)
+
+    search = {
+        "query": priority_query(validated_data),
+        "sort": QUEUE_SORTS[validated_data.get("sort") or "queue"],
+        "from": page_from,
+        "size": page_size,
+        "_source": ["youtube_id"],
+    }
+    response, status = ElasticWrap("ta_download/_search/").get(
+        data=search, print_error=False
+    )
+    if status != 200 or not isinstance(response, dict):
+        raise ValueError(f"queue page lookup failed with status {status}")
+
+    hits = (response.get("hits") or {}).get("hits") or []
+    total_hits = ((response.get("hits") or {}).get("total") or {}).get("value", 0)
+    ids = [hit.get("_source", {}).get("youtube_id") for hit in hits]
+
+    return [i for i in ids if i], page, page_size, total_hits
 
 
 class DownloadPriorityApiView(ApiBaseView):
@@ -563,12 +625,40 @@ class DownloadPriorityApiView(ApiBaseView):
                 )
 
         youtube_ids = validated_data.get("ids")
+        page = validated_data.get("page")
+        resolved_ids = []
+        page_info = None
+        if not youtube_ids and page:
+            try:
+                resolved_ids, page, page_size, total_hits = priority_page_ids(
+                    request, validated_data
+                )
+            except ValueError as exc:
+                return Response({"message": str(exc)}, status=400)
+            if not resolved_ids:
+                return Response(
+                    {
+                        "message": (
+                            f"page {page} of this queue slice is empty - "
+                            "nothing to move"
+                        )
+                    },
+                    status=400,
+                )
+            page_info = {
+                "page": page,
+                "page_size": page_size,
+                "total_hits": total_hits,
+            }
+
         # A filter that selects the whole 242k-row queue is one click away from
         # "download everything". A bump therefore has to say WHICH rows it means:
-        # the bare `filter=pending` default is not a scope. Clearing is safe
-        # unscoped, because it can only remove ordering, never add work.
+        # the bare `filter=pending` default is not a scope. A page is a scope,
+        # because those are the rows the operator is looking at. Clearing is
+        # safe unscoped, because it can only remove ordering, never add work.
         scoped = bool(
             youtube_ids
+            or resolved_ids
             or validated_data.get("q")
             or validated_data.get("channel")
             or validated_data.get("vid_type")
@@ -577,22 +667,26 @@ class DownloadPriorityApiView(ApiBaseView):
             return Response(
                 {
                     "message": (
-                        "refusing to bump the entire queue: pass ids, q, "
+                        "refusing to bump the entire queue: pass ids, page, q, "
                         "channel or vid_type"
                     )
                 },
                 status=400,
             )
 
+        target_ids = youtube_ids or resolved_ids
         try:
-            if youtube_ids:
+            if target_ids:
                 if action == "clear":
-                    updated = bump.clear({"terms": {"youtube_id": youtube_ids}})
+                    updated = bump.clear({"terms": {"youtube_id": target_ids}})
                 else:
                     updated = bump.by_ids(
-                        youtube_ids, value, validated_data.get("auto_start", True)
+                        target_ids, value, validated_data.get("auto_start", True)
                     )
-                target = f"{len(youtube_ids)} selected"
+                if youtube_ids:
+                    target = f"{len(target_ids)} selected"
+                else:
+                    target = f"page {page} ({len(target_ids)} rows)"
             else:
                 query = priority_query(validated_data)
                 if action == "clear":
@@ -611,6 +705,7 @@ class DownloadPriorityApiView(ApiBaseView):
             {
                 "action": action,
                 "target": target,
+                "page": page_info,
                 "updated": updated,
                 "queue": describe_queue(),
             }

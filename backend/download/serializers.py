@@ -159,6 +159,37 @@ class QueuePriorityQuerySerializer(serializers.Serializer):
     filter = serializers.ChoiceField(
         choices=["pending", "ignore", "all"], required=False, default="pending"
     )
+    # The operator asked for "move this page to the top", not "move all 242k
+    # pending rows to the top". `page` therefore resolves the slice through the
+    # SAME query and sort as the list endpoint and bumps the ids it returns, so
+    # what gets promoted is exactly what was on screen.
+    page = serializers.IntegerField(
+        required=False,
+        help_text="move only this page of the filtered queue (1-based)",
+    )
+    page_size = serializers.IntegerField(
+        required=False,
+        help_text="page size to slice with; defaults to the viewer's page_size setting",
+    )
+    sort = serializers.ChoiceField(
+        choices=[
+            "queue",
+            "priority",
+            "added-newest",
+            "added-oldest",
+            "published-newest",
+            "published-oldest",
+            "title",
+            "channel",
+        ],
+        required=False,
+        help_text="order the page is sliced in; must match the list view's sort",
+    )
+    error = serializers.BooleanField(
+        required=False,
+        allow_null=True,
+        help_text="match the list view's error filter so page rows line up",
+    )
     value = serializers.IntegerField(
         required=False, allow_null=True, help_text="explicit priority value"
     )

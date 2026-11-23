@@ -20,12 +20,13 @@ import DownloadListItem from '../components/DownloadListItem';
 import loadDownloadAggs, { DownloadAggsType } from '../api/loader/loadDownloadAggs';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import updateUserConfig, { UserConfigType } from '../api/actions/updateUserConfig';
-import { ApiResponseType } from '../functions/APIClient';
+import { ApiResponseType, ApiError } from '../functions/APIClient';
 import deleteDownloadQueueByFilter from '../api/actions/deleteDownloadQueueByFilter';
 import LogPane from '../components/LogPane';
 import updateDownloadQueueByFilter, {
   DownloadQueueStatus,
 } from '../api/actions/updateDownloadQueueByFilter';
+import moveQueuePageToTop from '../api/actions/moveQueuePageToTop';
 
 type Download = {
   auto_start: boolean;
@@ -55,6 +56,11 @@ export type DownloadResponseType = {
 // two controls so the date ordering the operator wants is one click away.
 const QUEUE_SORTS: { group: string; value: string; label: string }[] = [
   { group: 'Queue', value: 'queue', label: 'queue order (auto first, oldest added)' },
+  {
+    group: 'Queue',
+    value: 'priority',
+    label: 'priority order (moved-to-top first)',
+  },
   { group: 'Queue', value: 'added-newest', label: 'added to queue: newest first' },
   { group: 'Queue', value: 'added-oldest', label: 'added to queue: oldest first' },
   { group: 'Published', value: 'published-newest', label: 'published: newest first' },
@@ -88,6 +94,8 @@ const Download = () => {
   const [downloadPending, setDownloadPending] = useState(false);
   const [rescanPending, setRescanPending] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+  const [pageMovePending, setPageMovePending] = useState(false);
+  const [pageMoveNotice, setPageMoveNotice] = useState<string | null>(null);
 
   // Per-item status changes are applied locally and NOT followed by a list
   // refresh. "Download now" moves an item out of the pending filter, so a
@@ -215,6 +223,44 @@ const Download = () => {
       status,
     );
     refreshDownloadQueue();
+  };
+
+  // "Move this page to the top": the page is resolved on the SERVER with the
+  // same filter, sort and per-user page_size the list request just used, so
+  // exactly the rows on screen get promoted -- not the whole 242k pending set.
+  // Switching to the priority order afterwards is what makes the result visible
+  // without hunting for it.
+  const handleMovePageToTop = async () => {
+    setPageMovePending(true);
+    setPageMoveNotice(null);
+    try {
+      const response = await moveQueuePageToTop({
+        page: currentPage || 1,
+        sort: sortFromUrl,
+        filter: showIgnoredFilter as 'pending' | 'ignore',
+        channel: channelFilterFromUrl,
+        vid_type: vidTypeFilterFromUrl,
+        error: errorFilterFromUrl,
+        q: searchInput,
+      });
+      const moved = response?.data?.updated ?? 0;
+      const pageNumber = response?.data?.page?.page ?? (currentPage || 1);
+      setPageMoveNotice(
+        moved
+          ? `Moved ${moved} row${moved === 1 ? '' : 's'} from page ${pageNumber} to the front of the queue.`
+          : 'Nothing on that page to move.',
+      );
+
+      const params = new URLSearchParams(searchParams);
+      if (sortFromUrl !== 'priority') params.set('sort', 'priority');
+      setSearchParams(params);
+      setCurrentPage(1);
+      refreshDownloadQueue({ keepScroll: false });
+    } catch (error) {
+      setPageMoveNotice((error as ApiError)?.message || 'Move to top failed.');
+    } finally {
+      setPageMovePending(false);
+    }
   };
 
   return (
@@ -601,13 +647,30 @@ const Download = () => {
               ) : (
                 <div className="button-box">
                   <Button onClick={() => handleBulkStatusUpdate('ignore')}>Ignore</Button>
-                  <Button onClick={() => handleBulkStatusUpdate('priority')}>Download Now</Button>
+                  <Button
+                    onClick={() => handleBulkStatusUpdate('priority')}
+                    title="Move EVERYTHING matching the filters above to the front, not just this page"
+                  >
+                    Download Now
+                  </Button>
+                  <Button
+                    onClick={handleMovePageToTop}
+                    disabled={pageMovePending}
+                    title={`Move only the ${userConfig.page_size} rows on page ${currentPage || 1} to the front of the queue`}
+                  >
+                    {pageMovePending ? 'Moving…' : `Move page ${currentPage || 1} to top`}
+                  </Button>
                   <Button onClick={() => handleBulkStatusUpdate('clear_error')}>
                     Clear Errors
                   </Button>
                 </div>
               )}
             </div>
+            {pageMoveNotice && (
+              <p className="queue-page-move-notice" role="status">
+                {pageMoveNotice}
+              </p>
+            )}
             <div className="button-box">
               {showDeleteConfirm ? (
                 <>

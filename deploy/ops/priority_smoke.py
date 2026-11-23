@@ -285,6 +285,104 @@ def main():
         left = body.get("hits", {}).get("total", {}).get("value", 0)
         check("rule tier cleared with the rule", left == 0, f"{left} docs left")
 
+    # 11. page-scoped move-to-top. The operator asked for "move the page I am
+    # looking at", so the contract is: the rows promoted are EXACTLY the rows
+    # the list endpoint served for that page, no more and no fewer.
+    status, body = api("GET", "/api/download/?filter=pending&sort=queue&page=1")
+    page_rows = body.get("data", []) if isinstance(body, dict) else []
+    page_ids = [i.get("youtube_id") for i in page_rows]
+    reported_size = (body.get("paginate") or {}).get("page_size")
+    check(
+        "list serves a first page",
+        status == 200 and bool(page_ids),
+        f"{status} rows={len(page_ids)} page_size={reported_size}",
+    )
+
+    status, body = api(
+        "POST",
+        "/api/download/priority/",
+        {"action": "top", "page": 1, "sort": "queue", "filter": "pending"},
+    )
+    page_info = body.get("page") or {}
+    check(
+        "page bump touches exactly one page",
+        status == 200 and body.get("updated") == len(page_ids),
+        f"{status} updated={body.get('updated')} of {len(page_ids)} {body.get('target')}",
+    )
+    check(
+        "page bump slices at the viewer's page size",
+        page_info.get("page_size") == len(page_ids) == reported_size,
+        f"resolver={page_info.get('page_size')} list={reported_size}",
+    )
+
+    status, body = api("GET", "/api/download/?filter=pending&sort=priority&page=1")
+    promoted = [
+        i.get("youtube_id") for i in (body.get("data") or [])[: len(page_ids)]
+    ]
+    check(
+        "promoted set == the page that was on screen",
+        promoted == page_ids,
+        f"first mismatch: "
+        f"{next((i for i, (a, b) in enumerate(zip(promoted, page_ids)) if a != b), None)}",
+    )
+
+    _, body = es(
+        "/ta_download/_search",
+        {
+            "size": 0,
+            "query": {"range": {"dl_priority": {"gte": 1_000_000_000}}},
+        },
+    )
+    bumped_total = body.get("hits", {}).get("total", {}).get("value", 0)
+    check(
+        "nothing outside that page was promoted",
+        bumped_total == len(page_ids),
+        f"{bumped_total} bumped, expected {len(page_ids)}",
+    )
+
+    status, body = api(
+        "POST",
+        "/api/download/priority/",
+        {"action": "top", "page": 10000, "sort": "queue", "filter": "pending"},
+    )
+    check(
+        "page past the ES window refused",
+        status == 400 and "window" in json.dumps(body),
+        f"{status} {body}",
+    )
+
+    # clear the page again, then undo the auto_start the bump set, so the test
+    # leaves the queue exactly as it found it
+    status, body = api(
+        "POST",
+        "/api/download/priority/",
+        {"action": "clear", "page": 1, "sort": "priority", "filter": "pending"},
+    )
+    check(
+        "page clear zeroes the same page",
+        status == 200 and body.get("updated") == len(page_ids),
+        f"{status} updated={body.get('updated')}",
+    )
+    auto_undo = {
+        "script": {
+            "source": "ctx._source.auto_start = false;",
+            "lang": "painless",
+        },
+        "query": {
+            "bool": {
+                "must": [
+                    {"terms": {"youtube_id": page_ids}},
+                    {"term": {"status": {"value": "pending"}}},
+                    {"range": {"dl_priority": {"lte": 0}}},
+                ]
+            }
+        },
+        "conflicts": "proceed",
+    }
+    es("/ta_download/_update_by_query?refresh=true", auto_undo)
+    left_auto = [i for i in page_ids if doc(i).get("auto_start") is True]
+    check("page rows no longer flagged auto_start", not left_auto, left_auto)
+
     print(f"\n{len(failures)} failure(s)")
     return len(failures)
 
