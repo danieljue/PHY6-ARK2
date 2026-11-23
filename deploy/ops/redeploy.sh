@@ -24,7 +24,8 @@
 #   ./redeploy.sh --rollback REF   # back to a specific image id or keep- tag
 #   ./redeploy.sh --gc             # prune retained images/backups beyond policy
 #   ./redeploy.sh --schema-ok      # ALLOW a commit that carries unapplied migrations
-#   ./redeploy.sh --allow-busy     # deploy while celery has work in flight
+#   ./redeploy.sh --worker         # roll ONLY the worker tier, when the queue is idle
+#   ./redeploy.sh --allow-busy     # roll the worker even with downloads in flight
 #   ./redeploy.sh --skip-preflight # emergency only: skip check + migrate --plan
 #   ./redeploy.sh --force          # discard hand-edits in app-v060
 #   ./redeploy.sh --no-verify      # skip the post-deploy health sweep
@@ -43,7 +44,8 @@ case ${0##*/} in phy6-redeploy.*) ME=deploy/ops/redeploy.sh ;; *) ME=$0 ;; esac
 STACK_DIR=/srv/archive
 APP_DIR=$STACK_DIR/app-v060
 COMPOSE=$STACK_DIR/compose-v060-vpn.yaml   # absolute: the git work happens in APP_DIR
-CT=ta-v060                                 # app container (compose service: ta)
+CT=ta-v060                                 # app container (compose service: ta) - WEB TIER
+CT_WORKER=ta-v060-worker                   # celery+beat container (compose service: ta-worker)
 HOME_IP_FILE=/root/.phy6-home-ip
 AUDIT=$STACK_DIR/deploy-history.jsonl      # append-only, one JSON object per run
 BK_DIR=$STACK_DIR/backups                  # tank: a DIFFERENT pool than the live DB
@@ -61,7 +63,7 @@ SKIP_PREFLIGHT=0
 KEEP_RETAIN=5        # dated rollback tags to keep
 BK_RETAIN=10         # db snapshots to keep
 HEALTH_TIMEOUT=240
-MODE=deploy          # deploy | status | history | rollback | gc
+MODE=deploy          # deploy | status | history | rollback | gc | worker
 RB_REF=
 AFTER_SHA= PREV_SHA= LIVE_ID= IMAGE_ID= KEEP_TAG= BUILD_S=0 UP_S=0 MIG_HASH=
 
@@ -72,6 +74,7 @@ while [ $# -gt 0 ]; do
         --no-verify)      VERIFY=0 ;;
         --schema-ok)      SCHEMA_OK=1 ;;
         --allow-busy)     ALLOW_BUSY=1 ;;
+        --worker)         MODE=worker ;;
         --skip-preflight) SKIP_PREFLIGHT=1 ;;
         --status)         MODE=status ;;
         --history)        MODE=history ;;
@@ -110,7 +113,7 @@ audit() {
     # Rollbacks are audited too: "was the archive on 0.6.0 or on the old build last
     # Tuesday" is exactly the question a rollback raises, and a rollback that left
     # no trace was the hole in the first version of this.
-    case $MODE in deploy|rollback) ;; *) return 0 ;; esac
+    case $MODE in deploy|rollback|worker) ;; *) return 0 ;; esac
     printf '{"ts":"%s","mode":"%s","commit":"%s","prev":"%s","image":"%s","build_s":%s,"up_s":%s,"mig":"%s","outcome":"%s","reason":"%s"}\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(_esc "$MODE")" "$(_esc "$AFTER_SHA")" "$(_esc "$PREV_SHA")" \
         "$(_esc "$IMAGE_ID")" "$BUILD_S" "$UP_S" "$(_esc "$MIG_HASH")" \
@@ -154,10 +157,17 @@ verify_live() {
     POT=$(docker exec "$CT" curl -sS -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4416/ping 2>/dev/null)
     if [ "$POT" = 200 ]; then ok "po-token provider = 200"; else bad "po-token provider = ${POT:-no answer}"; FAIL=1; fi
 
-    if docker exec "$CT" celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
+    # The worker lives in its own container, so ask it there. A web deploy must
+    # not be judged on the worker's state: that coupling is exactly what the tier
+    # split removed. Only a worker roll is held to this check.
+    if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
         ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
     else
-        bad "celery worker not answering"; FAIL=1
+        if [ "$MODE" = worker ]; then
+            bad "celery worker not answering"; FAIL=1
+        else
+            warn "celery worker ($CT_WORKER) not answering - downloads are stalled, web tier is NOT affected"
+        fi
     fi
 
     # ES has xpack security on: an unauthenticated GET returns 401, which is not
@@ -208,6 +218,7 @@ if [ "$(id -u)" != 0 ] || [ ! -d "$APP_DIR" ]; then
         history)  args="$args --history" ;;
         gc)       args="$args --gc" ;;
         rollback) args="$args --rollback $RB_REF" ;;
+        worker)   args="$args --worker" ;;
     esac
     # The script is copied to a temp file on the NAS and run from there, NOT piped
     # into `sh -s`. A piped script shares stdin with every command it launches, and
@@ -297,6 +308,67 @@ take_lock() {
 }
 take_lock
 
+# --- rolling the worker tier ----------------------------------------------
+# Shared by `--worker` and by gate 9. Hard failure by default (the caller is a
+# worker roll), soft with argument "soft" so a *web* deploy that already passed
+# its own checks is not marked failed because the queue side would not roll.
+roll_worker_tier() {
+    SOFT=${1:-hard}
+    say "recreating $CT_WORKER"
+    T2=$(date +%s)
+    OUTCOME=worker_recreate_failed
+    REASON="compose recreate of $CT_WORKER failed"
+    if ! docker compose -f "$COMPOSE" up -d --force-recreate --no-deps ta-worker >/tmp/phy6-worker-up.log 2>&1; then
+        if [ "$SOFT" = soft ]; then
+            warn "compose recreate of $CT_WORKER failed - web tier is fine, downloads are not"
+            printf '   logs: /tmp/phy6-worker-up.log\n        \n'
+            return 1
+        fi
+        die "compose recreate failed - see /tmp/phy6-worker-up.log"
+    fi
+
+    STATUS=unknown
+    i=0
+    while [ "$i" -lt "$HEALTH_TIMEOUT" ]; do
+        STATUS=$(docker inspect -f '{{.State.Health.Status}}' "$CT_WORKER" 2>/dev/null || echo missing)
+        [ "$STATUS" = healthy ] && break
+        sleep 1
+        i=$((i + 1))
+    done
+    UP_S=$(( $(date +%s) - T2 ))
+
+    if [ "$STATUS" != healthy ]; then
+        bad "$CT_WORKER is '$STATUS' after ${UP_S}s"
+        docker logs --tail 40 "$CT_WORKER" 2>&1 | sed 's/^/        /' >&2
+        if [ "$SOFT" = soft ]; then
+            warn "$CT_WORKER is unhealthy - web tier is fine, downloads are stopped"
+            printf '   fix by hand or: %s --worker\n' "$ME"
+            return 1
+        fi
+        OUTCOME=worker_unhealthy
+        REASON="worker unhealthy after roll; web tier untouched"
+        die "worker roll FAILED - the web tier is still up and healthy, only downloads are stopped"
+    fi
+    ok "worker healthy in ${UP_S}s"
+
+    # Booting is not serving: ask celery to answer before calling it done.
+    if [ "$VERIFY" = 1 ]; then
+        if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
+            ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
+        else
+            if [ "$SOFT" = soft ]; then
+                warn "celery does not answer inside $CT_WORKER - downloads are stopped"
+                return 1
+            fi
+            OUTCOME=worker_not_answering
+            REASON="worker booted but celery does not answer"
+            die "worker booted but celery does not answer - downloads are still stopped"
+        fi
+    fi
+    return 0
+}
+
+
 # ===========================================================================
 # --rollback: put a known-good image back, behind the same health gate
 # ===========================================================================
@@ -351,6 +423,21 @@ if [ "$MODE" = rollback ]; then
     if [ "$VERIFY" = 1 ]; then
         verify_live
     fi
+    # The worker tier runs the same image. Leaving it on the new one after a
+    # rollback would mean the web tier is old and the worker is new - the exact
+    # split-brain the tier split exists to avoid. Roll it too, but never at the
+    # cost of a download in flight: a rollback is urgent, not important.
+    RB_BUSY=0
+    if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-rb-busy.log 2>&1; then
+        grep -q '{' /tmp/phy6-rb-busy.log && RB_BUSY=1
+    fi
+    if [ "$RB_BUSY" = 1 ]; then
+        warn "worker kept its image (queue busy) - it is now AHEAD of the web tier"
+        printf '   when the queue drains: %s --worker\n' "$ME"
+    else
+        roll_worker_tier soft || warn "worker did not roll back - it may still be ahead of the web tier"
+    fi
+
     say "rolled back to $RB_REF"
     exit 0
 fi
@@ -408,6 +495,42 @@ if [ "$MODE" = gc ]; then
     exit 0
 fi
 
+
+# --- worker-only path ------------------------------------------------------
+# The worker is rolled on its own schedule because rolling it kills whatever
+# download is running. `--worker` advances ONLY the worker tier to the image
+# already tagged $TAG: no fetch, no build, no touch of the web tier. A plain
+# deploy rolls it too, but only when the queue is idle (see gate 9).
+if [ "$MODE" = worker ]; then
+    say "worker roll -> $TAG"
+    IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$TAG" 2>/dev/null) || die "image $TAG is not built yet - run a normal deploy first"
+    PREV_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo '')
+    AFTER_SHA=$PREV_SHA
+    BUSY=0
+    if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
+        if grep -q '{' /tmp/phy6-busy.log; then
+            BUSY=1
+            if [ "$ALLOW_BUSY" != 1 ]; then
+                bad "worker has a task in flight:"
+                grep -A3 '{' /tmp/phy6-busy.log | head -8 | sed 's/^/        /' >&2
+                die "worker busy - recreating it now would kill a download mid-file (override with --allow-busy)"
+            fi
+            warn "--allow-busy: recreating the worker mid-task"
+        else
+            ok "worker idle"
+        fi
+    else
+        warn "worker not answering - (re)creating it"
+    fi
+
+    roll_worker_tier
+
+    OUTCOME=ok
+    REASON="worker rolled to $IMAGE_ID"
+    printf '   %s on %s\n' "$CT_WORKER" "$IMAGE_ID"
+    exit 0
+fi
+
 # ===========================================================================
 # deploy
 # ===========================================================================
@@ -432,6 +555,55 @@ git reset --hard --quiet "origin/$BRANCH" || die "reset to origin/$BRANCH failed
 AFTER_SHA=$(git rev-parse --short HEAD)
 ok "tree clean at $AFTER_SHA ($(git log -1 --pretty=%s))"
 [ "$BEFORE_SHA" = "$AFTER_SHA" ] && ok "already at origin/$BRANCH - rebuilding anyway (idempotent)"
+
+# --- gate 1b: the compose file the script will actually be using -----------
+# $COMPOSE lives OUTSIDE the checkout, so a compose change merged to git used to
+# need a human to copy it in by hand - and it silently didn't happen (2026-11-23:
+# the frontend bind mount sat in git for hours while the live stack had no mount
+# at all, so every frontend deploy quietly fell back to `docker cp`). Install the
+# tracked file, keep the previous one under a dated name, and prove it parses
+# BEFORE a single container is touched.
+TRACKED_COMPOSE=$APP_DIR/deploy/compose-v060-vpn.yaml
+if [ -f "$TRACKED_COMPOSE" ]; then
+    if cmp -s "$TRACKED_COMPOSE" "$COMPOSE"; then
+        ok "live compose already matches git"
+    else
+        COMPOSE_BAK=$COMPOSE.bak-$STAMP     # never pruned: this is the way back
+        cp -a "$COMPOSE" "$COMPOSE_BAK" || die "cannot back up $COMPOSE"
+        cp -a "$TRACKED_COMPOSE" "$COMPOSE" || die "cannot install the tracked compose file"
+        ok "installed tracked compose (previous kept as $(basename "$COMPOSE_BAK"))"
+    fi
+    if ! docker compose -f "$COMPOSE" config -q 2>/tmp/phy6-compose-err; then
+        bad "the compose file does not parse:"
+        sed 's/^/        /' /tmp/phy6-compose-err >&2
+        if [ -n "${COMPOSE_BAK:-}" ]; then
+            cp -a "$COMPOSE_BAK" "$COMPOSE" && warn "restored the previous compose file"
+        fi
+        die "compose gate failed - no container was touched"
+    fi
+    ok "compose parses"
+else
+    warn "no tracked compose at $TRACKED_COMPOSE - using the live file as-is"
+fi
+
+# The bind mount (compose line ~134) means an EMPTY host dir serves an empty
+# /app/static: a blank UI, which looks exactly like a broken build. Seed it from
+# the running container before the recreate can mount it.
+FE_DIR=$STACK_DIR/frontend
+if grep -q "$FE_DIR:/app/static" "$COMPOSE" 2>/dev/null; then
+    mkdir -p "$FE_DIR" || die "cannot create $FE_DIR"
+    if [ -z "$(ls -A "$FE_DIR" 2>/dev/null)" ]; then
+        if docker exec "$CT" test -d /app/static 2>/dev/null; then
+            docker cp "$CT:/app/static/." "$FE_DIR/" >/dev/null 2>&1 \
+                && ok "seeded $FE_DIR from the running container ($(ls -1 "$FE_DIR" | wc -l | tr -d ' ') entries)" \
+                || warn "could not seed $FE_DIR - the UI would come up blank"
+        else
+            warn "$FE_DIR is empty and $CT has no /app/static to seed from"
+        fi
+    else
+        ok "frontend dir present ($(ls -1 "$FE_DIR" | wc -l | tr -d ' ') entries)"
+    fi
+fi
 
 # --- what is running right now --------------------------------------------
 # The rollback anchor is the image the container is ACTUALLY running, not
@@ -539,22 +711,22 @@ else
     fi
 fi
 
-# --- gate 5: is celery mid-work? ------------------------------------------
-# Recreating under an active download kills the worker mid-task: the file is
-# left partial and the bandwidth is already spent. Cheap to check, so check.
-if docker exec "$CT" celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
+# --- gate 5: what is the worker doing? (informational, does NOT block) -----
+# This used to be a hard gate because celery lived inside $CT: recreating the
+# app killed the worker mid-task and left a partial file with the bandwidth
+# already spent. After the tier split, celery runs in $CT_WORKER and is not
+# touched by `up -d --no-deps ta`, so an in-flight download no longer has any
+# say over whether a web fix ships. It is still worth knowing.
+BUSY=0
+if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
     if grep -q '{' /tmp/phy6-busy.log; then
-        if [ "$ALLOW_BUSY" != 1 ]; then
-            bad "celery has a task in flight:"
-            grep -A3 '{' /tmp/phy6-busy.log | head -8 | sed 's/^/        /' >&2
-            die "refusing to interrupt a running task (TA resumes downloads; override with --allow-busy)"
-        fi
-        warn "--allow-busy: recreating while celery has work in flight"
+        BUSY=1
+        warn "worker has a task in flight - it keeps running; this deploy only recreates $CT"
     else
-        ok "celery idle"
+        ok "worker idle"
     fi
 else
-    warn "could not ask celery (worker already down?) - continuing"
+    warn "could not ask the worker (down or mid-restart) - continuing"
 fi
 
 # --- gate 6: snapshot the DB, cross-pool ----------------------------------
@@ -658,8 +830,29 @@ fi
 MIG_AFTER=$(mig_hash_live)
 [ -n "$MIG_AFTER" ] && MIG_HASH="$MIG_HASH -> $MIG_AFTER"
 
+# --- gate 9: the worker tier ----------------------------------------------
+# This deploy recreated only $CT. The worker kept running, which is the whole
+# point: an in-flight download was never interrupted, and nothing above judged
+# this deploy on the queue's state. Worker code only changes when a commit
+# touches task/ or the download path, so if the queue is idle, roll it now and
+# leave one command meaning "everything is current".
+WORKER_ID=$(docker inspect -f '{{.Image}}' "$CT_WORKER" 2>/dev/null || echo '')
+if [ "$WORKER_ID" = "$IMAGE_ID" ]; then
+    ok "worker tier already on this image"
+elif [ -z "$WORKER_ID" ]; then
+    say "worker tier is not running - starting it"
+    roll_worker_tier soft || FAILWORKER=1
+elif [ "${BUSY:-0}" = 1 ]; then
+    warn "worker still on $(printf '%s' "$WORKER_ID" | cut -c1-19) - queue busy, left alone"
+    printf '   roll it once the queue drains: %s --worker\n' "$ME"
+else
+    say "queue idle - rolling the worker into step"
+    roll_worker_tier soft || FAILWORKER=1
+fi
+
 OUTCOME=ok
 REASON="deployed $AFTER_SHA"
+[ -n "${FAILWORKER:-}" ] && REASON="deployed $AFTER_SHA (worker tier roll failed - web tier is fine)"
 say "done"
 printf '   build %ss + recreate %ss = %ss total\n' "$BUILD_S" "$UP_S" "$((BUILD_S + UP_S))"
 printf '   deployed %s (%s) as %s\n' "$AFTER_SHA" "$BRANCH" "$IMAGE_ID"

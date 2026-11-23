@@ -150,6 +150,23 @@ services:
       - "PHY6_MIN_FREE_TB=${PHY6_MIN_FREE_TB:-1.0}"
       - "PHY6_MIN_FREE_PCT=${PHY6_MIN_FREE_PCT:-3.0}"
       - "PHY6_WARN_TB=${PHY6_WARN_TB:-1.5}"
+    # PHY6 TIER SPLIT (web tier).
+    # Upstream's run.sh starts celery worker + beat as background children of the
+    # same container that serves HTTP. That couples the two: recreating the web
+    # tier to ship an API fix kills every in-flight download, and a long download
+    # makes the API un-updatable. So the worker/beat moved to `ta-worker` below
+    # and this container's command does init + uvicorn only.
+    # A deploy therefore recreates THIS container and leaves downloads alone.
+    # Init (migrate/envcheck/ta_startup) stays here: the tier that must serve
+    # is the tier that guarantees the schema is current.
+    command: >
+      bash -c 'set -e;
+      python manage.py ta_stop_on_error;
+      python manage.py migrate;
+      python manage.py ta_envcheck;
+      python manage.py ta_connection;
+      python manage.py ta_startup;
+      exec python backend_start.py'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
       interval: 30s
@@ -167,6 +184,69 @@ services:
       es9:
         condition: service_healthy
       redis9:
+        condition: service_healthy
+
+  # PHY6 TIER SPLIT (worker tier): celery worker + beat scheduler.
+  # Same image, same VPN namespace, same media/cache mounts - it is the same
+  # workload upstream ran as a child process, just in its own container so it
+  # has an independent lifecycle:
+  #   * rolling the web tier never touches a running download;
+  #   * rolling this tier is gated on an idle queue (deploy/ops/redeploy.sh).
+  # Worker code is stable while the API churns, so running a slightly older
+  # image here for a few hours is fine - the queue drains at its own pace.
+  ta-worker:
+    image: phy6-archive:0.6.0-phy6
+    container_name: ta-v060-worker
+    restart: unless-stopped
+    network_mode: "service:vpn"
+    volumes:
+      - /srv/archive/data/media:/youtube
+      - /srv/archive/data/cache:/cache
+    environment:
+      - "ES_URL=http://127.0.0.1:9200"
+      - "REDIS_CON=redis://127.0.0.1:6379"
+      - "TA_HOST=${TA_HOST}"
+      - "TA_USERNAME=${TA_USERNAME}"
+      - "TA_PASSWORD=${TA_PASSWORD}"
+      - "ELASTIC_PASSWORD=${ELASTIC_PASSWORD}"
+      - "TZ=${TZ}"
+      - "TA_MIG_SKIP_V0.6.0=${TA_MIG_SKIP:-true}"
+      - "PHY6_MIN_FREE_TB=${PHY6_MIN_FREE_TB:-1.0}"
+      - "PHY6_MIN_FREE_PCT=${PHY6_MIN_FREE_PCT:-3.0}"
+      - "PHY6_WARN_TB=${PHY6_WARN_TB:-1.5}"
+    command: >
+      bash -c 'set -e;
+      python manage.py ta_stop_on_error;
+      ./beat_auto_spawn.sh &
+      exec celery -A task.celery worker
+      --loglevel=INFO
+      --concurrency 4
+      --max-tasks-per-child 5
+      --max-memory-per-child 150000'
+    healthcheck:
+      # "celery inspect ping" from inside the worker proves the broker link and
+      # the consumer are both alive - a running PID alone proves neither.
+      test: ["CMD-SHELL", "celery -A task.celery inspect ping -d celery@$$HOSTNAME | grep -q pong"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 120s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+    depends_on:
+      vpn:
+        condition: service_healthy
+      es9:
+        condition: service_healthy
+      redis9:
+        condition: service_healthy
+      # Ordering only: the web tier owns `manage.py migrate`, so the worker must
+      # not start consuming before the schema is current. This does not couple
+      # restarts - `docker compose up -d --no-deps ta` leaves this container alone.
+      ta:
         condition: service_healthy
 
   # PO token provider — upstream-documented pattern for bgutil-ytdlp-pot-provider.
