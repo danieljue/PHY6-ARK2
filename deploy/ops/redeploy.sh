@@ -578,6 +578,10 @@ ok "tree clean at $AFTER_SHA ($(git log -1 --pretty=%s))"
 # at all, so every frontend deploy quietly fell back to `docker cp`). Install the
 # tracked file, keep the previous one under a dated name, and prove it parses
 # BEFORE a single container is touched.
+# Gate 1b runs before the keep-tag block below, so the stamp it needs to date the
+# compose backup has to be set here, not there. (set -u killed the deploy at the
+# first use of an unset STAMP: nothing had been copied yet, so it failed safe.)
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 TRACKED_COMPOSE=$APP_DIR/deploy/compose-v060-vpn.yaml
 if [ -f "$TRACKED_COMPOSE" ]; then
     if cmp -s "$TRACKED_COMPOSE" "$COMPOSE"; then
@@ -627,7 +631,6 @@ fi
 LIVE_ID=$(docker inspect -f '{{.Image}}' "$CT" 2>/dev/null || echo '')
 PREV_SHA=$(docker inspect -f '{{index .Config.Labels "org.phy6.commit"}}' "$CT" 2>/dev/null || echo '')
 case $PREV_SHA in '<no value>'*) PREV_SHA='' ;; esac
-STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 if [ -n "$LIVE_ID" ]; then
     ok "running now: ${PREV_SHA:-unknown-commit} ($LIVE_ID)"
     # Reuse an anchor that already points at this exact image instead of piling up
