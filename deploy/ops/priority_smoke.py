@@ -292,6 +292,11 @@ def main():
     page_rows = body.get("data", []) if isinstance(body, dict) else []
     page_ids = [i.get("youtube_id") for i in page_rows]
     reported_size = (body.get("paginate") or {}).get("page_size")
+    # Which rows on this page were ALREADY flagged auto_start before the test
+    # touches anything? A bump sets auto_start, so the restore step below must
+    # not blindly clear it or it will silently un-queue a download the operator
+    # had already ordered. Nothing in this file used to ask this question.
+    pre_auto = {i.get("youtube_id") for i in page_rows if i.get("auto_start") is True}
     check(
         "list serves a first page",
         status == 200 and bool(page_ids),
@@ -374,14 +379,20 @@ def main():
                     {"terms": {"youtube_id": page_ids}},
                     {"term": {"status": {"value": "pending"}}},
                     {"range": {"dl_priority": {"lte": 0}}},
+                    # rows that were already auto_start BEFORE the test keep it
+                    {"bool": {"must_not": [{"terms": {"youtube_id": sorted(pre_auto)}}]}},
                 ]
             }
         },
         "conflicts": "proceed",
     }
     es("/ta_download/_update_by_query?refresh=true", auto_undo)
-    left_auto = [i for i in page_ids if doc(i).get("auto_start") is True]
+    left_auto = [
+        i for i in page_ids if i not in pre_auto and doc(i).get("auto_start") is True
+    ]
     check("page rows no longer flagged auto_start", not left_auto, left_auto)
+    dropped_auto = [i for i in sorted(pre_auto) if doc(i).get("auto_start") is not True]
+    check("rows that were already queued keep auto_start", not dropped_auto, dropped_auto)
 
     print(f"\n{len(failures)} failure(s)")
     return len(failures)
