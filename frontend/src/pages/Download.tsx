@@ -87,7 +87,7 @@ const QUEUE_SORT_HELP: Record<string, SortHelp> = {
   },
   priority: {
     live: true,
-    help: 'exactly what the downloader does next: explicit bumps first (Move page to top, Download Now, keyword rules), then auto-start rows, then oldest added.',
+    help: 'exactly what the downloader does next: rows with an explicit bump first (Move page N to top, keyword rules), then auto-start rows (Download Now), then oldest added.',
   },
   'added-newest': {
     live: false,
@@ -134,7 +134,7 @@ const QUEUE_UI_TIPS = {
   ignore:
     'Set every matching row to ignored: it stays in the list but the downloader will not touch it. Switch the status filter to "ignored" to find them again.',
   downloadNow:
-    'Download EVERYTHING matching the filters above, not just this page: sets each row to pending, marks it auto-start so it outranks manually queued rows, clears its error message, and starts a download run now. This does not reorder the queue — use Move page N to top for that.',
+    'Start downloading every row matching the filters above, not just this page. Each row goes back to pending, gets auto-start so it is eligible for this run, and has its error message cleared — then a download run is fired immediately that only touches these rows. It stamps no priority bump, so it does not reorder the queue: use Move page N to top for that.',
   movePage: (pageSize: number, page: number) =>
     `Stamp only the ${pageSize} rows on page ${page} with a priority bump, so they beat every keyword rule and come out at the top of priority order. Other pages keep their place.`,
   clearErrors:
