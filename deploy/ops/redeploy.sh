@@ -159,6 +159,41 @@ r=[x[0] for x in c.execute('select app||\".\"||name from django_migrations order
 print(hashlib.sha256('|'.join(r).encode()).hexdigest()[:16], len(r))" 2>/dev/null || echo ''
 }
 
+# --- /app/static is a HOST bind mount --------------------------------------
+# The SPA baked into the image at /app/static is MASKED by bind-mounting
+# $STACK_DIR/frontend over it, so whatever is on the host is what the browser
+# gets. A frontend fix can therefore build clean, pass every gate, go healthy,
+# and change nothing on screen (2026-11-23: the queue's "Move page to top"
+# button shipped that way and the UI still ran a bundle from hours earlier).
+# Mirror the IMAGE's own assets into the host dir -- from a throwaway container,
+# because the live container's /app/static IS the mount -- and say out loud
+# whether index.html actually changed, so "no visible change" is never a guess.
+sync_frontend_from_image() {
+    _img=$1
+    _fe=$STACK_DIR/frontend
+    grep -q "$_fe:/app/static" "$COMPOSE" 2>/dev/null || return 0
+    say "mirroring the SPA from $_img into $_fe"
+    _old=$(md5sum "$_fe/index.html" 2>/dev/null | cut -d' ' -f1)
+    if ! _tmp=$(docker create "$_img" 2>/dev/null); then
+        warn "could not create a throwaway container - the UI would keep the host bundle"
+        return 1
+    fi
+    if docker cp "$_tmp:/app/static/." "$_fe/" >/tmp/phy6-fe-mirror.log 2>&1; then
+        docker rm -f "$_tmp" >/dev/null 2>&1
+        _new=$(md5sum "$_fe/index.html" 2>/dev/null | cut -d' ' -f1)
+        if [ -n "$_old" ] && [ "$_old" = "$_new" ]; then
+            ok "SPA unchanged (index.html ${_new%"${_new#????????}"}) - same bundle as before"
+        else
+            ok "SPA refreshed: index.html ${_old%"${_old#????????}"} -> ${_new%"${_new#????????}"}"
+        fi
+        return 0
+    fi
+    docker rm -f "$_tmp" >/dev/null 2>&1
+    bad "could not mirror the SPA into $_fe"
+    sed 's/^/        /' /tmp/phy6-fe-mirror.log >&2
+    return 1
+}
+
 # --- the acceptance test, shared by deploy and rollback --------------------
 # "Healthy" only means the healthcheck passed. These are the five things that
 # have actually broken before: the app, the egress IP, the PO token provider,
@@ -428,6 +463,9 @@ if [ "$MODE" = rollback ]; then
 
     say "retagging $RB_REF as $TAG"
     docker tag "$TARGET_ID" "$TAG" || die "retag failed - nothing was restarted"
+    # Same bind-mount trap in reverse: rolling the backend back while the host
+    # dir keeps the newer SPA serves a UI that talks to an older API.
+    sync_frontend_from_image "$TAG" || warn "SPA not mirrored - the UI may still be the newer bundle"
     docker compose -f "$COMPOSE" up -d --force-recreate --no-deps ta >/tmp/phy6-rb-up.log 2>&1 \
         || die "recreate failed - see /tmp/phy6-rb-up.log"
     STATUS=unknown
@@ -704,6 +742,10 @@ BUILD_S=$((T1 - T0))
 IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$TAG")
 ok "built in ${BUILD_S}s as $IMAGE_ID"
 ok "layer cache hits: $(grep -c 'CACHED$' /tmp/phy6-redeploy-build.log 2>/dev/null || echo 0)"
+
+# The image now holds the new SPA, but /app/static is a host bind mount, so the
+# browser cannot see it until the host dir is refreshed.
+sync_frontend_from_image "$TAG" || die "frontend mirror failed - the browser would keep the old bundle"
 
 # --- gate 4: preflight the NEW image without touching the live one --------
 # "It builds" is not "it imports". manage.py check loads every app, so a bad
