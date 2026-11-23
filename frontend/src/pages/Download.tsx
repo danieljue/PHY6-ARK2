@@ -65,6 +65,8 @@ const QUEUE_SORTS: { group: string; value: string; label: string }[] = [
   { group: 'Queue', value: 'added-oldest', label: 'added to queue: oldest first' },
   { group: 'Published', value: 'published-newest', label: 'published: newest first' },
   { group: 'Published', value: 'published-oldest', label: 'published: oldest first' },
+  { group: 'Length', value: 'length-longest', label: 'length: longest first' },
+  { group: 'Length', value: 'length-shortest', label: 'length: shortest first' },
   { group: 'Alphabetical', value: 'title', label: 'title A–Z' },
   { group: 'Alphabetical', value: 'channel', label: 'channel A–Z' },
 ];

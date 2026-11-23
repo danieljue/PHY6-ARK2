@@ -15,6 +15,9 @@ class DownloadItemSerializer(serializers.Serializer):
     channel_indexed = serializers.BooleanField()
     channel_name = serializers.CharField()
     duration = serializers.CharField()
+    # numeric twin of ``duration`` (which is a display label): length ordering
+    # needs a number, and surfacing it makes the sort verifiable from the API.
+    dur_seconds = serializers.IntegerField(required=False, allow_null=True)
     # surfaced so the queue can show *why* a row sits where it does: an
     # operator bump is epoch-millis (>= BUMP_FLOOR), a keyword rule is a small
     # int.  Without this the new sort order is unverifiable from the API.
@@ -70,6 +73,8 @@ class DownloadListQuerySerializer(
             "published-oldest",
             "title",
             "channel",
+            "length-longest",
+            "length-shortest",
         ],
         required=False,
         help_text="Sort order, defaults to queue (auto first, then oldest added)",
@@ -181,6 +186,8 @@ class QueuePriorityQuerySerializer(serializers.Serializer):
             "published-oldest",
             "title",
             "channel",
+            "length-longest",
+            "length-shortest",
         ],
         required=False,
         help_text="order the page is sliced in; must match the list view's sort",

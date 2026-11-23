@@ -140,6 +140,22 @@ QUEUE_SORTS = {
         {"timestamp": {"order": "asc"}},
         {"youtube_id": {"order": "asc"}},
     ],
+    # length ordering: a 12 hour lecture and a 40 second clip sort next to each
+    # other otherwise, which makes "what can I fit in the next hour" impossible
+    # to answer from the list. Rows with no reported length go last in both
+    # directions instead of pretending to be 0 seconds long.
+    "length-longest": [
+        {"auto_start": {"order": "desc"}},
+        {"dur_seconds": {"order": "desc", "missing": "_last"}},
+        {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
+    ],
+    "length-shortest": [
+        {"auto_start": {"order": "desc"}},
+        {"dur_seconds": {"order": "asc", "missing": "_last"}},
+        {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
+    ],
     "added-newest": [
         {"auto_start": {"order": "desc"}},
         {"timestamp": {"order": "desc"}},

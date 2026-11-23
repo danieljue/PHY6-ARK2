@@ -374,6 +374,7 @@ class PendingList(PendingIndex):
             "channel_indexed": video_data["channel_id"] in self.all_channels,
             "channel_name": video_data["channel"],
             "duration": get_duration_str(video_data.get("duration", 0)),
+            "dur_seconds": self._extract_dur_seconds(video_data),
             "published": self._extract_published(video_data),
             "timestamp": int(datetime.now().timestamp()),
             "title": video_data["title"],
@@ -389,6 +390,25 @@ class PendingList(PendingIndex):
             return None
 
         return to_add
+
+    @staticmethod
+    def _extract_dur_seconds(video_data: dict) -> int | None:
+        """raw length in seconds, the numeric twin of the ``duration`` label
+
+        ``duration`` is a display string (``get_duration_str``: "1h 05m 41s"),
+        which sorts lexicographically -- "1h" > "22m" but "9m" > "1h" -- so the
+        queue has to carry a number ES can actually order on. Returns None when
+        yt-dlp reported no length (premieres, unprobed entries) rather than 0,
+        so ``missing: _last`` keeps those rows out of the "shortest" head.
+        """
+        raw = video_data.get("duration")
+        if raw is None or raw == "":
+            return None
+        try:
+            seconds = int(float(raw))
+        except (TypeError, ValueError):
+            return None
+        return seconds if seconds > 0 else None
 
     def _extract_thumb(self, video_data) -> str | None:
         """extract thumb"""
