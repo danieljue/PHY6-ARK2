@@ -232,6 +232,10 @@ except ValueError:
 # API
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # PHY6: a 400 must name its caller. The default handler leaves
+    # django.request logging only request.path, which made 529 Bad Requests on
+    # /api/download/ impossible to attribute to a parameter. See common/exceptions.py.
+    "EXCEPTION_HANDLER": "common.exceptions.bad_request_logging_exception_handler",
 }
 
 SPECTACULAR_SETTINGS = {
