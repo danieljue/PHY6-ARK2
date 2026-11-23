@@ -4,6 +4,7 @@ import updateChannelSubscription from '../api/actions/updateChannelSubscription'
 import FormattedNumber from './FormattedNumber';
 import Button from './Button';
 import ChannelIcon from './ChannelIcon';
+import ChannelExternalLink from './ChannelExternalLink';
 import useIsAdmin from '../functions/useIsAdmin';
 
 type ChannelOverviewProps = {
@@ -36,6 +37,7 @@ const ChannelOverview = ({
         <div>
           <h3>
             <Link to={Routes.ChannelVideo(channelId)}>{channelname}</Link>
+            <ChannelExternalLink channelId={channelId} channelName={channelname} />
           </h3>
 
           {channelSubs !== null && <FormattedNumber text="Subscribers:" number={channelSubs} />}

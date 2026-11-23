@@ -9,6 +9,7 @@ import { useVideoSelectionStore } from '../stores/VideoSelectionStore';
 import iconChecked from '/img/icon-seen.svg';
 import iconUnchecked from '/img/icon-unseen.svg';
 import bitsToBytes from '../functions/bitsToBytes';
+import ChannelExternalLink from './ChannelExternalLink';
 
 const StreamsTypeEmun = {
   Video: 'video',
@@ -93,6 +94,10 @@ const VideoListItemTable = ({ videoList, viewStyle }: VideoListItemProps) => {
                 </td>
                 <td className="no-nowrap">
                   <Link to={Routes.Channel(channel.channel_id)}>{channel.channel_name}</Link>
+                  <ChannelExternalLink
+                    channelId={channel.channel_id}
+                    channelName={channel.channel_name}
+                  />
                 </td>
                 <td>{vid_type}</td>
                 <td>{`${videoStream?.width || '-'}x${videoStream?.height || '-'}`}</td>

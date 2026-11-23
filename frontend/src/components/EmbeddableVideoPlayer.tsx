@@ -6,6 +6,7 @@ import iconEye from '/img/icon-eye.svg';
 import iconThumb from '/img/icon-thumb.svg';
 import WatchedCheckBox from './WatchedCheckBox';
 import GoogleCast from './GoogleCast';
+import ChannelExternalLink from './ChannelExternalLink';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import formatNumbers from '../functions/formatNumbers';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -177,6 +178,7 @@ const EmbeddableVideoPlayer = ({ videoId }: EmbeddableVideoPlayerProps) => {
             <div className="player-channel-playlist">
               <h3>
                 <Link to={Routes.Channel(channelId)}>{channelName}</Link>
+                <ChannelExternalLink channelId={channelId} channelName={channelName} />
               </h3>
 
               {playlists?.map(({ id, name }) => {

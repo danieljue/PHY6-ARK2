@@ -8,6 +8,7 @@ import Button from './Button';
 import ChannelIcon from './ChannelIcon';
 import ChannelBanner from './ChannelBanner';
 import LoadingIndicator from './LoadingIndicator';
+import ChannelExternalLink from './ChannelExternalLink';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 
 type ChannelListProps = {
@@ -52,6 +53,10 @@ const ChannelList = ({ channelList, refreshChannelList }: ChannelListProps) => {
                 <div>
                   <h3>
                     <Link to={Routes.Channel(channel.channel_id)}>{channel.channel_name}</Link>
+                    <ChannelExternalLink
+                      channelId={channel.channel_id}
+                      channelName={channel.channel_name}
+                    />
                   </h3>
                   {channel.channel_subs !== null && (
                     <FormattedNumber text="Subscribers:" number={channel.channel_subs} />

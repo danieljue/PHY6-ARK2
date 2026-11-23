@@ -1582,3 +1582,45 @@ video:-webkit-full-screen {
     transform: rotate(360deg);
   }
 }
+
+/* channel name links out to the channel's page on YouTube, in a new tab */
+.channel-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.channel-external-link {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 6px;
+  color: var(--accent-font-dark);
+  opacity: 0.7;
+  transition: opacity 0.15s ease-in-out;
+}
+
+.channel-name-row .channel-external-link {
+  margin-left: 0;
+}
+
+.channel-external-link svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.channel-external-link:visited {
+  color: var(--accent-font-dark);
+}
+
+.channel-external-link:hover,
+.channel-external-link:focus-visible {
+  color: var(--accent-font-light);
+  opacity: 1;
+}

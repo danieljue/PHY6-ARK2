@@ -3,6 +3,7 @@ import Download from '../pages/Download';
 import Routes from '../configuration/routes/RouteList';
 import formatDate from '../functions/formatDates';
 import Button from './Button';
+import ChannelExternalLink from './ChannelExternalLink';
 import deleteDownloadById from '../api/actions/deleteDownloadById';
 import updateDownloadQueueStatusById from '../api/actions/updateDownloadQueueStatusById';
 import { useUserConfigStore } from '../stores/UserConfigStore';
@@ -53,6 +54,11 @@ const DownloadListItem = ({ download, setRefresh, onStatusChange }: DownloadList
           )}
 
           {!download.channel_indexed && <span>{download.channel_name}</span>}
+
+          <ChannelExternalLink
+            channelId={download.channel_id}
+            channelName={download.channel_name}
+          />
 
           <a
             href={`https://www.youtube.com/watch?v=${download.youtube_id}`}

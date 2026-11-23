@@ -9,6 +9,7 @@ import iconUnchecked from '/img/icon-unseen.svg';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import formatDate from '../functions/formatDates';
 import WatchedCheckBox from './WatchedCheckBox';
+import ChannelExternalLink from './ChannelExternalLink';
 import MoveVideoMenu from './MoveVideoMenu';
 import { useState } from 'react';
 import deleteVideoProgressById from '../api/actions/deleteVideoProgressById';
@@ -135,9 +136,15 @@ const VideoListItem = ({
         </div>
         <div className="video-desc-details">
           <div>
-            <Link to={Routes.Channel(video.channel.channel_id)}>
-              <h3>{video.channel.channel_name}</h3>
-            </Link>
+            <h3 className="channel-name-row">
+              <Link to={Routes.Channel(video.channel.channel_id)}>
+                {video.channel.channel_name}
+              </Link>
+              <ChannelExternalLink
+                channelId={video.channel.channel_id}
+                channelName={video.channel.channel_name}
+              />
+            </h3>
             <Link className="video-more" to={Routes.Video(video.youtube_id)}>
               <h2>{video.title}</h2>
             </Link>
