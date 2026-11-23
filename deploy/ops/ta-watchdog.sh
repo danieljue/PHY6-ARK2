@@ -1,24 +1,31 @@
 #!/bin/sh
 # PHY6: TubeArchivist watchdog.
 #
+# Two tiers now (2026-11-23): ta-v060 is web/API only, ta-v060-worker owns celery.
+# That split matters here, because the original watchdog restarted ta-v060 to cure
+# a wedged worker - which was correct when celery lived inside ta, and is now both
+# useless (it does not touch the worker) and destructive (it kills the web tier and
+# any download in flight for nothing).
+#
 # /api/health/ only proves Django is answering. The celery worker can be fully
 # wedged - broker unreachable, pool dead, message stuck - while the web tier
 # reports green. That exact state has occurred here: worker parked in
 # epoll_wait, LLEN celery = 1, `inspect ping` silent, health 200.
 #
-# So this pings the WORKER and the BROKER, and restarts only after TWO
-# consecutive failures, with a cooldown, so a momentary blip cannot cause a
-# restart loop. A restart is safe: tasks are acked late, so an interrupted
-# download is requeued rather than lost.
+# So this pings the WORKER and the BROKER, restarts ONLY the tier that is broken,
+# and only after TWO consecutive failures with a cooldown, so a momentary blip or a
+# boot in progress cannot cause a restart loop. A restart is safe: tasks are acked
+# late, so an interrupted download is requeued rather than lost.
 #
 # Read-only apart from `docker restart`. Deletes nothing.
 
 set -u
 
-CT=ta-v060
+CT=ta-v060                  # web/API tier
+CTW=ta-v060-worker          # celery + beat
 RD=ta-v060-redis
-STATE=/root/.phy6-ta-watchdog
-LOG=/root/phy6-ta-watchdog.log
+STATE=${STATE_DIR:-/root/.phy6-ta-watchdog}
+LOG=${LOG_FILE:-/root/phy6-ta-watchdog.log}
 COOLDOWN=900        # seconds between restarts
 MAXFAIL=2           # consecutive worker failures before acting
 
@@ -40,6 +47,16 @@ last=0
 [ -f "$STATE.last" ] && last=$(cat "$STATE.last" 2>/dev/null || echo 0)
 now=$(date +%s)
 
+# A container that is created/restarting, or still in health start_period, is not
+# broken - it is booting. Judging it would restart it mid-boot forever.
+booting() {
+    st=$("$DC" inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null) || return 0
+    case $st in
+        created*|restarting*|*'|starting') return 0 ;;
+    esac
+    return 1
+}
+
 # --- broker ---------------------------------------------------------------
 redis_ok=0
 if "$DC" exec "$RD" redis-cli ping 2>/dev/null | grep -q PONG; then
@@ -47,20 +64,34 @@ if "$DC" exec "$RD" redis-cli ping 2>/dev/null | grep -q PONG; then
 fi
 
 # --- worker ---------------------------------------------------------------
+# Pre-cutover there is no worker container and celery runs inside ta: fall back to
+# $CT so this script is correct on both layouts instead of crying wolf until the
+# split lands.
+WEXEC=$CTW
+"$DC" inspect "$CTW" >/dev/null 2>&1 || WEXEC=$CT
+
 worker_ok=0
-if [ "$redis_ok" = "1" ]; then
-    if "$DC" exec "$CT" sh -c \
+if [ "$redis_ok" = "1" ] && ! booting "$WEXEC"; then
+    if "$DC" exec "$WEXEC" sh -c \
         'cd /app && timeout 40 /opt/venv/bin/celery -A task.celery inspect ping' \
         2>/dev/null | grep -q pong; then
         worker_ok=1
     fi
+elif [ "$redis_ok" = "1" ]; then
+    log "worker tier ($WEXEC) is booting - not judging it this round"
+    exit 0
 fi
 
 # --- web ------------------------------------------------------------------
 web_ok=0
-if "$DC" exec "$CT" sh -c 'curl -fsS -m 10 http://localhost:8000/api/health/' \
-    >/dev/null 2>&1; then
-    web_ok=1
+if ! booting "$CT"; then
+    if "$DC" exec "$CT" sh -c 'curl -fsS -m 10 http://localhost:8000/api/health/' \
+        >/dev/null 2>&1; then
+        web_ok=1
+    fi
+else
+    log "web tier ($CT) is booting - not judging it this round"
+    exit 0
 fi
 
 if [ "$redis_ok" = "1" ] && [ "$worker_ok" = "1" ] && [ "$web_ok" = "1" ]; then
@@ -82,13 +113,18 @@ if [ $((now - last)) -lt "$COOLDOWN" ]; then
     exit 0
 fi
 
+# Restart the broken tier, and only it. Web comes back in ~12s; the worker keeps
+# its queue (redis is the broker) so a restart requeues the interrupted task.
 if [ "$redis_ok" = "0" ]; then
-    log "ACTION restarting broker $RD"
-    "$DC" restart "$RD" >/dev/null 2>&1
+    target=$RD
+elif [ "$worker_ok" = "0" ]; then
+    target=$WEXEC
 else
-    log "ACTION restarting $CT"
-    "$DC" restart "$CT" >/dev/null 2>&1
+    target=$CT
 fi
+
+log "ACTION restarting $target"
+"$DC" restart "$target" >/dev/null 2>&1
 
 echo "$now" >"$STATE.last"
 echo 0 >"$STATE.fails"
