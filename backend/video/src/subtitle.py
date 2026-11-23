@@ -8,6 +8,7 @@ functionality:
 import json
 import os
 import re
+import time
 from datetime import datetime
 from operator import itemgetter
 from typing import TypedDict
@@ -103,7 +104,37 @@ class YoutubeSubtitle:
             )
             candidate_subtitles[lang] = subtitle
 
-        return candidate_subtitles
+        return self._prefer_native_tracks(candidate_subtitles)
+
+    @staticmethod
+    def _prefer_native_tracks(candidates: dict) -> dict:
+        """PHY6: YouTube 429s translated timedtext tracks.
+
+        A track url carrying tlang= is a machine translation of another track and
+        now returns HTTP 429 no matter how often you retry - that is how a whole
+        channel ends up with no transcripts. The untranslated native track is
+        published as <lang>-orig and still serves fine, so swap it in place and
+        keep the plain language code so subtitle config matching is unaffected.
+        """
+        for lang in list(candidates.keys()):
+            if not lang.endswith("-orig"):
+                continue
+            base = lang[: -len("-orig")]
+            native = candidates.pop(lang)
+            if base in candidates:
+                if "tlang=" in candidates[base]["url"]:
+                    print(
+                        f"{base} is a translated track, using native {lang} instead"
+                    )
+                    candidates[base].update(
+                        {"url": native["url"], "ext": native["ext"]}
+                    )
+                continue
+            native["lang"] = base
+            print(f"registering native {lang} track as {base}")
+            candidates[base] = native
+
+        return candidates
 
     def get_media_url(self, lang: str) -> str:
         """get media url"""
@@ -166,17 +197,35 @@ class YoutubeSubtitle:
 
         return indexed
 
+    # PHY6: timedtext 429s used to lose a transcript outright - retry with backoff
+    RETRY_DELAYS = (10, 30, 90)
+
     def _make_request(self, url: str, lang: str | None) -> str | None:
-        """make the request"""
-        response, err = YtWrap({}, config=self.video.config).fetch_text(url)
-
+        """make the request, retrying transient failures (429 / 5xx / timeouts)"""
         subtitle_key = f"{self.video.youtube_id}-{lang}"
-        if not response:
-            print(f"{subtitle_key}: failed to fetch subtitle: {err}")
-            throttle_evade(f"Getting subtitles for {self.video.youtube_id}", 1, 3)
-            return None
+        err = None
+        for attempt, delay in enumerate((0, *self.RETRY_DELAYS)):
+            if delay:
+                time.sleep(delay)
+            response, err = YtWrap({}, config=self.video.config).fetch_text(url)
+            if response:
+                if attempt:
+                    print(
+                        f"{subtitle_key}: subtitle fetch ok after "
+                        f"{attempt} retries"
+                    )
+                return response
+            print(
+                f"{subtitle_key}: subtitle fetch failed "
+                f"(attempt {attempt + 1}): {err}"
+            )
 
-        return response
+        print(
+            f"{subtitle_key}: failed to fetch subtitle after "
+            f"{len(self.RETRY_DELAYS) + 1} attempts: {err}"
+        )
+        throttle_evade(f"Getting subtitles for {self.video.youtube_id}", 1, 3)
+        return None
 
     def write_subtitle_file(self, dest_path, subtitle_str):
         """write subtitle file to disk"""

@@ -23,6 +23,8 @@ class ScheduleBuilder:
         "thumbnail_check": "0 17 *",
         "run_backup": "0 18 0",
         "version_check": "0 11 *",
+        # PHY6: every 20 min top up subtitles and comments that a 429 ate
+        "supplement_sweep": "*/20 * *",
     }
     MSG = "message:setting"
 

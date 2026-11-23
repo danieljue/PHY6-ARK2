@@ -25,10 +25,11 @@ from common.src.phy6_budget import can_download
 from common.src.sidecar import write_video_sidecar
 from common.src.urlparser import ParsedURLType
 from download.src.evasion import Evader
+from download.src.priority import PriorityQueue
 from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
 from playlist.src.index import YoutubePlaylist
-from video.src.comments import CommentList
+from video.src.comments import CommentList, Comments
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo, index_new_video
 
@@ -151,6 +152,16 @@ class VideoDownloader(DownloaderBase):
                 write_video_sidecar(vid_dict)
             except OSError as exc:
                 print(f"[download] sidecar write failed for {youtube_id}: {exc}")
+            # PHY6: fetch comments in the SAME pass as the media. Stock TA only
+            # pulls comments from DownloadPostProcess, which runs after the whole
+            # queue drains - on a subscription-fed archive that never happens (the
+            # loop is stopped or killed mid-run), so videos landed with no
+            # comments. Best effort: a comment failure must never fail a download.
+            if self.config["downloads"].get("comment_max"):
+                try:
+                    Comments(youtube_id, config=self.config).build_json(upload=True)
+                except Exception as exc:  # pylint: disable=broad-except
+                    print(f"[download] comment fetch failed for {youtube_id}: {exc}")
             downloaded += 1
 
         # post processing
@@ -179,6 +190,20 @@ class VideoDownloader(DownloaderBase):
         # NOTE: _strategy() caches the StrategyManager, not a strategy. Resolving
         # per call keeps a dl_order change in settings effective on the next video
         # instead of needing a container restart.
+        # PHY6: an explicit operator bump (or a keyword rule) outranks every
+        # strategy. Nothing bumped means this tier is empty and the strategy
+        # below behaves exactly as it did before.
+        # A bug or an ES hiccup in this tier must never stop a download run, so
+        # the failure is swallowed and the strategy below answers as it always
+        # did. The tier is additive: losing it costs ordering, not downloads.
+        try:
+            video, message = PriorityQueue().get_next(auto_only)
+        except Exception as exc:  # pylint: disable=broad-except
+            print(f"[download] priority tier skipped: {exc}")
+            video = False
+        if video:
+            return video
+
         video, message = _strategy().get_strategy().get_next(auto_only)
         if not video:
             if message:

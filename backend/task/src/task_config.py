@@ -108,6 +108,13 @@ VERSION_CHECK: TaskItemConfig = {
     "api_stop": False,
 }
 
+SUPPLEMENT_SWEEP: TaskItemConfig = {
+    "title": "Fill in missing subtitles and comments",
+    "group": "download:supplement",
+    "api_start": True,
+    "api_stop": True,
+}
+
 TASK_CONFIG: dict[str, TaskItemConfig] = {
     "update_subscribed": UPDATE_SUBSCRIBED,
     "download_pending": DOWNLOAD_PENDING,
@@ -122,4 +129,5 @@ TASK_CONFIG: dict[str, TaskItemConfig] = {
     "index_playlists": INDEX_PLAYLISTS,
     "subscribe_to": SUBSCRIBE_TO,
     "version_check": VERSION_CHECK,
+    "supplement_sweep": SUPPLEMENT_SWEEP,
 }

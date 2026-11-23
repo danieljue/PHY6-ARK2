@@ -18,7 +18,7 @@ from download.src.yt_dlp_base import YtWrap
 class Comments:
     """interact with comments per video"""
 
-    def __init__(self, youtube_id, config=False):
+    def __init__(self, youtube_id, config=None):
         self.youtube_id = youtube_id
         self.es_path = f"ta_comment/_doc/{youtube_id}"
         self.json_data = False

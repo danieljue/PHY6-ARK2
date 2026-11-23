@@ -21,6 +21,7 @@ from common.src.helper import (
 )
 from common.src.urlparser import ParsedURLType
 from download.serializers import DownloadItemSerializer
+from download.src.priority import QueueRules
 from download.src.queue_interact import PendingInteract
 from download.src.thumbnails import ThumbManager
 from playlist.src.index import YoutubePlaylist
@@ -460,6 +461,7 @@ class PendingList(PendingIndex):
 
         self._notify_start(total)
         bulk_list = []
+        new_ids = []
         for video_entry in self.missing_videos:
             video_entry.update(
                 {
@@ -468,6 +470,7 @@ class PendingList(PendingIndex):
                 }
             )
             video_id = video_entry["youtube_id"]
+            new_ids.append(video_id)
             action = {"index": {"_index": "ta_download", "_id": video_id}}
             bulk_list.append(json.dumps(action))
             bulk_list.append(json.dumps(video_entry))
@@ -492,6 +495,20 @@ class PendingList(PendingIndex):
             self._notify_fail(status_code, failed_video_ids_str)
         else:
             self._notify_done(total)
+            # PHY6: keyword rules promote matching videos the moment they enter
+            # the queue, so a rule works without the operator re-running it.
+            if new_ids and status == "pending":
+                # Chunked: a first-time channel import can add thousands of ids
+                # at once, and one `terms` clause that large is a needless risk.
+                # Never let a rule problem fail the add itself.
+                try:
+                    rules = QueueRules()
+                    for start in range(0, len(new_ids), 1000):
+                        rules.apply(
+                            {"terms": {"youtube_id": new_ids[start:start + 1000]}}
+                        )
+                except Exception as exc:  # pylint: disable=broad-except
+                    print(f"[download] rule apply on add failed: {exc}")
 
         return len(self.missing_videos)
 

@@ -15,6 +15,10 @@ class DownloadItemSerializer(serializers.Serializer):
     channel_indexed = serializers.BooleanField()
     channel_name = serializers.CharField()
     duration = serializers.CharField()
+    # surfaced so the queue can show *why* a row sits where it does: an
+    # operator bump is epoch-millis (>= BUMP_FLOOR), a keyword rule is a small
+    # int.  Without this the new sort order is unverifiable from the API.
+    dl_priority = serializers.IntegerField(required=False, allow_null=True)
     message = serializers.CharField(required=False)
     published = serializers.CharField(allow_null=True)
     status = serializers.ChoiceField(
@@ -59,6 +63,7 @@ class DownloadListQuerySerializer(
     sort = serializers.ChoiceField(
         choices=[
             "queue",
+            "priority",
             "added-newest",
             "added-oldest",
             "published-newest",
@@ -127,6 +132,55 @@ class DownloadQueueItemUpdateSerializer(serializers.Serializer):
     status = serializers.ChoiceField(
         choices=["pending", "ignore", "ignore-force", "priority"]
     )
+
+
+class QueuePriorityQuerySerializer(serializers.Serializer):
+    """which slice of the queue a priority action applies to
+
+    ``q`` is the same free-text query the list endpoint uses, so a bump can be
+    scoped exactly to what the operator is looking at: filter by channel, type
+    or keyword in the UI, then promote that filtered set.
+    """
+
+    action = serializers.ChoiceField(
+        choices=["top", "set", "clear"],
+        help_text="top: move to the front, set: explicit value, clear: back to strategy order",
+    )
+    ids = serializers.ListField(
+        child=serializers.CharField(),
+        required=False,
+        help_text="explicit youtube ids, wins over the filter fields",
+    )
+    q = serializers.CharField(required=False, help_text="Search Query")
+    channel = serializers.CharField(required=False, help_text="channel ID")
+    vid_type = serializers.ChoiceField(
+        choices=VideoTypeEnum.values_known(), required=False
+    )
+    filter = serializers.ChoiceField(
+        choices=["pending", "ignore", "all"], required=False, default="pending"
+    )
+    value = serializers.IntegerField(
+        required=False, allow_null=True, help_text="explicit priority value"
+    )
+    auto_start = serializers.BooleanField(
+        required=False,
+        default=True,
+        help_text="promoted items should be downloaded automatically",
+    )
+
+
+class QueueRuleSerializer(serializers.Serializer):
+    """one keyword priority rule"""
+
+    id = serializers.CharField(required=False)
+    label = serializers.CharField(required=False, allow_blank=True)
+    field = serializers.ChoiceField(choices=["title", "channel_name", "youtube_id"])
+    match = serializers.ChoiceField(
+        choices=["phrase", "all_words", "regex"], required=False, default="phrase"
+    )
+    value = serializers.CharField()
+    priority = serializers.IntegerField(required=False, default=100)
+    enabled = serializers.BooleanField(required=False, default=True)
 
 
 class DownloadAggBucketSerializer(serializers.Serializer):

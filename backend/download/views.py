@@ -18,6 +18,14 @@ from download.serializers import (
     DownloadListQueueDeleteQuerySerializer,
     DownloadListSerializer,
     DownloadQueueItemUpdateSerializer,
+    QueuePriorityQuerySerializer,
+    QueueRuleSerializer,
+)
+from download.src.priority import (
+    BUMP_FLOOR,
+    PriorityBump,
+    QueueRules,
+    describe_queue,
 )
 from download.src.queue_interact import PendingInteract
 from drf_spectacular.utils import OpenApiResponse, extend_schema
@@ -114,6 +122,15 @@ QUEUE_SORTS = {
     "queue": [
         {"auto_start": {"order": "desc"}},
         {"timestamp": {"order": "asc"}},
+    ],
+    # what the download loop will actually do: explicit bumps first (largest
+    # value wins), then anything a keyword rule promoted, then the strategy's
+    # own order among the untouched rows.
+    "priority": [
+        {"dl_priority": {"order": "desc", "missing": "_last"}},
+        {"auto_start": {"order": "desc"}},
+        {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
     ],
     "added-newest": [
         {"auto_start": {"order": "desc"}},
@@ -471,3 +488,199 @@ class DownloadAggsApiView(ApiBaseView):
         serializer = DownloadAggsSerializer(self.response["channel_downloads"])
 
         return Response(serializer.data)
+
+
+# --- PHY6 explicit queue priority ------------------------------------------
+# The queue had exactly one lever, ``status``. Order came entirely from the
+# download strategy, and the only way to say "run these next" was to delete
+# everything else. A bump adds an order without deleting anything:
+#
+#   top    -> stamp dl_priority with now (larger than any rule value, so an
+#             explicit bump always outranks keyword rules) and mark the row as
+#             an auto download, the same thing "download now" always did
+#   set    -> an explicit value, for "rule 300 beats rule 100"
+#   clear  -> dl_priority = 0, back to plain strategy order
+#
+# Every action accepts either an id list or the same filter fields as the list
+# endpoint (channel / vid_type / q / filter), which is what makes "filter by
+# keyword, then promote the filtered set" work.
+
+
+def priority_query(validated_data: dict) -> dict:
+    """es query for a bump/clear, mirroring the list endpoint's filters"""
+    must_list = []
+    status_filter = validated_data.get("filter") or "pending"
+    if status_filter != "all":
+        must_list.append({"term": {"status": {"value": status_filter}}})
+    if validated_data.get("channel"):
+        must_list.append(
+            {"term": {"channel_id": {"value": validated_data["channel"]}}}
+        )
+    if validated_data.get("vid_type"):
+        must_list.append(
+            {"term": {"vid_type": {"value": validated_data["vid_type"]}}}
+        )
+    search_clause = queue_search_clause(validated_data.get("q"))
+    if search_clause:
+        must_list.append(search_clause)
+    if not must_list:
+        return {"match_all": {}}
+    return {"bool": {"must": must_list}}
+
+
+class DownloadPriorityApiView(ApiBaseView):
+    """resolves to /api/download/priority/
+    POST: bump, set or clear the explicit priority of a queue slice
+    """
+
+    permission_classes = [AdminOnly]
+
+    @extend_schema(
+        request=QueuePriorityQuerySerializer(),
+        responses={200: OpenApiResponse(description="updated count and tier totals")},
+    )
+    def post(self, request):
+        """apply a priority action to ids or to a filtered slice"""
+        serializer = QueuePriorityQuerySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated_data = serializer.validated_data
+        action = validated_data["action"]
+        value = validated_data.get("value")
+        bump = PriorityBump()
+
+        if action == "set":
+            if value is None:
+                return Response({"message": "action set requires a value"}, status=400)
+            if not 0 <= int(value) < BUMP_FLOOR:
+                return Response(
+                    {
+                        "message": (
+                            f"value must be 0..{BUMP_FLOOR - 1}; anything larger "
+                            "would masquerade as an operator bump - use action 'top'"
+                        )
+                    },
+                    status=400,
+                )
+
+        youtube_ids = validated_data.get("ids")
+        # A filter that selects the whole 242k-row queue is one click away from
+        # "download everything". A bump therefore has to say WHICH rows it means:
+        # the bare `filter=pending` default is not a scope. Clearing is safe
+        # unscoped, because it can only remove ordering, never add work.
+        scoped = bool(
+            youtube_ids
+            or validated_data.get("q")
+            or validated_data.get("channel")
+            or validated_data.get("vid_type")
+        )
+        if not scoped and action in ("top", "set"):
+            return Response(
+                {
+                    "message": (
+                        "refusing to bump the entire queue: pass ids, q, "
+                        "channel or vid_type"
+                    )
+                },
+                status=400,
+            )
+
+        try:
+            if youtube_ids:
+                if action == "clear":
+                    updated = bump.clear({"terms": {"youtube_id": youtube_ids}})
+                else:
+                    updated = bump.by_ids(
+                        youtube_ids, value, validated_data.get("auto_start", True)
+                    )
+                target = f"{len(youtube_ids)} selected"
+            else:
+                query = priority_query(validated_data)
+                if action == "clear":
+                    updated = bump.clear(query)
+                else:
+                    updated = bump.by_query(
+                        query, value, validated_data.get("auto_start", True)
+                    )
+                target = "filtered queue"
+        except Exception as exc:  # pylint: disable=broad-except
+            return Response(
+                {"message": f"priority update failed: {exc}"}, status=500
+            )
+
+        return Response(
+            {
+                "action": action,
+                "target": target,
+                "updated": updated,
+                "queue": describe_queue(),
+            }
+        )
+
+
+class DownloadRuleApiView(ApiBaseView):
+    """resolves to /api/download/priority/rules/
+    GET: list keyword rules
+    POST: create or replace a rule, then apply it
+    DELETE: remove a rule
+    """
+
+    permission_classes = [AdminOnly]
+
+    def get(self, request):
+        """list rules, highest priority first"""
+        rules = QueueRules()
+        rules.ensure_index()
+        return Response({"rules": rules.list_rules()})
+
+    def post(self, request):
+        """save a rule and re-evaluate the pending queue against it"""
+        serializer = QueueRuleSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated_data = serializer.validated_data
+
+        rules = QueueRules()
+        rules.ensure_index()
+        try:
+            rule_id = rules.save(validated_data, validated_data.get("id"))
+        except ValueError as error:
+            return Response({"message": str(error)}, status=400)
+
+        # recompute, not apply: `_apply_rule` only ever RAISES a value, so
+        # editing a rule's priority (or lowering it) would otherwise leave the
+        # number the old version handed out in place forever.
+        applied = rules.recompute()
+        return Response(
+            {
+                "id": rule_id,
+                "rules": rules.list_rules(),
+                "applied": applied,
+            }
+        )
+
+    def delete(self, request):
+        """delete one rule by id"""
+        rule_id = request.data.get("id") or request.query_params.get("id")
+        if not rule_id:
+            return Response({"message": "id required"}, status=400)
+        rules = QueueRules()
+        rules.delete(rule_id)
+        # A deleted rule must stop having an effect: `_apply_rule` only ever
+        # raises a priority, so without a recompute the value it handed out
+        # would outlive the rule that justifies it.
+        applied = rules.recompute()
+        return Response(
+            {"deleted": rule_id, "applied": applied, "queue": describe_queue()}
+        )
+
+
+class DownloadRuleApplyApiView(ApiBaseView):
+    """resolves to /api/download/priority/rules/apply/
+    POST: re-evaluate every rule across the pending queue
+    """
+
+    permission_classes = [AdminOnly]
+
+    def post(self, request):
+        """apply all enabled rules now"""
+        applied = QueueRules().apply()
+        return Response({"applied": applied, "queue": describe_queue()})

@@ -1,0 +1,177 @@
+"""
+functionality:
+- PHY6 supplement sweep
+- find already downloaded videos missing subtitles or comments
+- re-fetch only the missing supplement, never media or documents
+"""
+
+import time
+
+from common.src.es_connect import ElasticWrap
+from common.src.ta_redis import RedisBase
+from video.src.comments import Comments
+from video.src.index import YoutubeVideo
+
+# last attempt per video id, short cooldown: a gap may just be a transient 429
+COOLDOWN_KEY = "phy6:supplement_cooldown"
+COOLDOWN_SECONDS = 6 * 60 * 60
+# results that will not change on retry, e.g. video has no caption track at all
+DEAD_KEY = "phy6:supplement_dead"
+DEAD_SECONDS = 30 * 24 * 60 * 60
+DEAD_RESULTS = ("no-captions-available", "no-comments-returned", "no-es-doc")
+
+# ta_video is the alias for the current versioned video index, never hardcode _v2
+VIDEO_INDEX = "ta_video"
+COMMENT_INDEX = "ta_comment"
+_DOWNLOADED = {"exists": {"field": "media_url"}}
+
+
+def _hgetall(key: str) -> dict:
+    """decode a redis hash of id -> int"""
+    raw = RedisBase().conn.hgetall(key) or {}
+    return {
+        key_val.decode() if isinstance(key_val, bytes) else key_val: int(val)
+        for key_val, val in raw.items()
+    }
+
+
+def _mark(key: str, yt_id: str) -> None:
+    """remember an attempt so unchanging gaps don't spin forever"""
+    RedisBase().conn.hset(key, yt_id, int(time.time()))
+
+
+def _skip_ids() -> set:
+    """ids we should not retry right now"""
+    now = int(time.time())
+    skip = {
+        yt_id
+        for yt_id, stamp in _hgetall(COOLDOWN_KEY).items()
+        if now - stamp <= COOLDOWN_SECONDS
+    }
+    skip.update(
+        yt_id
+        for yt_id, stamp in _hgetall(DEAD_KEY).items()
+        if now - stamp <= DEAD_SECONDS
+    )
+    return skip
+
+
+def _gap_ids(kind: str, scan: int) -> list:
+    """ask es for downloaded videos missing the given supplement, newest first"""
+    if kind == "subs":
+        missing = {"exists": {"field": "subtitles.name"}}
+    elif kind == "comments":
+        # comment_count is only written when comments got indexed
+        missing = {"range": {"comment_count": {"gt": 0}}}
+    else:
+        raise ValueError(f"unknown gap kind: {kind}")
+
+    data, status = ElasticWrap(f"{VIDEO_INDEX}/_search").post(
+        {
+            "query": {"bool": {"must": [_DOWNLOADED], "must_not": [missing]}},
+            "size": scan,
+            "_source": ["youtube_id"],
+            "sort": [{"date_downloaded": {"order": "desc"}}],
+        }
+    )
+    if status != 200:
+        raise RuntimeError(f"{VIDEO_INDEX} gap query failed: {data}")
+    return [
+        hit["_source"]["youtube_id"]
+        for hit in data.get("hits", {}).get("hits", [])
+        if hit.get("_source", {}).get("youtube_id")
+    ]
+
+
+def _has_comments(yt_ids: list) -> set:
+    """ids that already have a non-empty comment doc"""
+    if not yt_ids:
+        return set()
+    data, status = ElasticWrap(f"{COMMENT_INDEX}/_mget").post({"ids": yt_ids})
+    if status != 200:
+        raise RuntimeError(f"{COMMENT_INDEX} mget failed: {data}")
+    found = set()
+    for doc in data.get("docs", []):
+        src = doc.get("_source") or {}
+        if doc.get("found") and src.get("comment_comments"):
+            found.add(doc.get("_id"))
+    return found
+
+
+def find_gaps(kind: str, limit: int = 100) -> list:
+    """youtube_ids missing the requested supplement, newest first"""
+    scan = min(max(limit * 20, 200), 2000)
+    candidates = _gap_ids(kind, scan)
+    skip = _skip_ids()
+    candidates = [yt_id for yt_id in candidates if yt_id not in skip]
+
+    if kind == "comments":
+        # the video doc can lag behind the comment index, don't waste an extract
+        commented = _has_comments(candidates)
+        candidates = [yt_id for yt_id in candidates if yt_id not in commented]
+
+    return candidates[:limit]
+
+
+def fix_subtitles(yt_id: str) -> str:
+    """download and index subtitles for one existing video"""
+    video = YoutubeVideo(yt_id)
+    video.get_from_es()
+    if not video.json_data:
+        return "no-es-doc"
+    if video.json_data.get("subtitles"):
+        return "already-has-subs"
+    video.get_from_youtube()
+    if not video.youtube_meta:
+        return f"no-yt-meta ({video.error})"
+    video.check_subtitles()
+    subs = video.json_data.get("subtitles") or []
+    if not subs:
+        return "no-captions-available"
+    video.upload_to_es()
+    return f"ok ({len(subs)} tracks)"
+
+
+def fix_comments(yt_id: str) -> str:
+    """download and index comments for one existing video"""
+    handler = Comments(yt_id)
+    handler.check_config()
+    if not handler.is_activated:
+        return "comments-disabled-in-config"
+    handler.build_json(upload=True)
+    total = len((handler.json_data or {}).get("comment_comments") or [])
+    if total == 0:
+        return "no-comments-returned"
+    return f"ok ({total} comments)"
+
+
+def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
+    """one bounded, spaced sweep run; returns a summary dict"""
+    summary = {"limit": limit, "results": []}
+    for kind in kinds:
+        try:
+            gaps = find_gaps(kind, limit=limit)
+        except Exception as exc:  # pylint: disable=broad-except
+            print(f"[supplement_sweep] {kind} gap query error: {exc}", flush=True)
+            summary["results"].append(
+                {"kind": kind, "yt_id": None, "result": f"error ({exc})"}
+            )
+            continue
+        for yt_id in gaps:
+            try:
+                if kind == "subs":
+                    result = fix_subtitles(yt_id)
+                else:
+                    result = fix_comments(yt_id)
+            except Exception as exc:  # pylint: disable=broad-except
+                result = f"error ({exc})"
+            print(f"[supplement_sweep] {kind} {yt_id}: {result}", flush=True)
+            summary["results"].append(
+                {"kind": kind, "yt_id": yt_id, "result": result}
+            )
+            if result in DEAD_RESULTS:
+                _mark(DEAD_KEY, yt_id)
+            else:
+                _mark(COOLDOWN_KEY, yt_id)
+            time.sleep(pause)
+    return summary

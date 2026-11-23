@@ -371,3 +371,21 @@ def index_channel_playlists(self, channel_id):
 def version_check():
     """check for new updates"""
     ReleaseVersion().check()
+
+
+@shared_task(bind=True, name="supplement_sweep", base=BaseTask)
+def supplement_sweep(self, limit: int = 20, pause: int = 5):
+    """PHY6: fill in subtitles and comments for already downloaded videos"""
+    from task.src.supplement import sweep  # pylint: disable=import-outside-toplevel
+
+    manager = TaskManager()
+    if manager.is_pending(self):
+        print(f"[task][{self.name}] supplement sweep is already running")
+        return
+    manager.init(self)
+    self.send_progress(["Checking for missing subtitles and comments."])
+    summary = sweep(limit=limit, pause=pause)
+    self.send_progress(
+        [f"Supplement sweep done: {len(summary['results'])} checked."]
+    )
+    return summary
