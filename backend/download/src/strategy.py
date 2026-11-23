@@ -17,6 +17,28 @@ import random
 import inspect
 import sys
 
+
+def _hits(response) -> list:
+    """unwrap an ES search body without trusting it
+
+    ElasticWrap.get returns whatever json the cluster sent back. A proxy error
+    page, a 500, or an error body has no "hits", and the old
+    ``response["hits"]["hits"]`` raised KeyError/JSONDecodeError straight out of
+    the download loop - which skips _reset_auto and leaves every auto_start row
+    latched true, so the next run silently re-downloads the same order. An
+    unreadable body is treated as an empty queue and reported on stderr, because
+    the print() shadow at the top of this module swallows everything else.
+    """
+    if not isinstance(response, dict):
+        sys.stderr.write(f"[strategy] unexpected ES body: {str(response)[:200]}\n")
+        return []
+    hits = response.get("hits")
+    if not isinstance(hits, dict):
+        sys.stderr.write(f"[strategy] ES body has no hits: {str(response)[:200]}\n")
+        return []
+    return hits.get("hits") or []
+
+
 class Strategy:
     def __init__(self):
         self.name = self.__class__.__name__
@@ -303,11 +325,12 @@ class TimestampDescASDesc(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
 
 
 class TimestampAscASDesc(Strategy):
@@ -343,11 +366,12 @@ class TimestampAscASDesc(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next! ")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
 
 
 class TimestampDescASAsc(Strategy):
@@ -383,11 +407,12 @@ class TimestampDescASAsc(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
 
 
 class TimestampAscASAsc(Strategy):
@@ -423,11 +448,12 @@ class TimestampAscASAsc(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 class RandomStrategy(Strategy):
     sort = [ 
@@ -468,11 +494,12 @@ class RandomStrategy(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
 
 # Add more implementations as needed
 
@@ -482,8 +509,11 @@ class RandomStrategy(Strategy):
 
 class SemiLongestStrategy(Strategy):
     sort = [
-                {"auto_start": {"order": "asc"}},
-                {"duration.keyword": {"order": "asc"}},
+                {"auto_start": {"order": "desc"}},
+                # duration is a keyword field ("60" < "1000" lexicographically), so
+                # sort its numeric twin; missing: _last keeps unprobed items last
+                # instead of first, which is what "longest first" means
+                {"dur_seconds": {"order": "desc", "missing": "_last"}},
             ]
     def get_download_queue(self):
         """get a list of all pending videos in ta_download by SemiLongestStrategy"""
@@ -514,19 +544,20 @@ class SemiLongestStrategy(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 
 
 
 class SemiShortestStrategy(Strategy):
     sort = [
-                {"auto_start": {"order": "asc"}},
-                {"duration.keyword": {"order": "desc"}},
+                {"auto_start": {"order": "desc"}},
+                {"dur_seconds": {"order": "asc", "missing": "_last"}},
             ]
     def get_download_queue(self):
         """get a list of all pending videos in ta_download by SemiShortestStrategy"""
@@ -557,11 +588,12 @@ class SemiShortestStrategy(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 class StreamsStrategy(Strategy):
     should_list = {"term":{"vid_type":{"value":"streams","boost":1.1}}}
@@ -593,11 +625,12 @@ class StreamsStrategy(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 
 class ShortsStrategy(Strategy):
@@ -630,11 +663,12 @@ class ShortsStrategy(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 
 class VideosStrategy(Strategy):
@@ -667,11 +701,12 @@ class VideosStrategy(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 
 
@@ -709,11 +744,12 @@ class PublishedAscending(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 
 
@@ -751,11 +787,12 @@ class PublishedDescending(Strategy):
         response, _ = ElasticWrap(path).get(data=data)
         print(response)
 
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             print("No hits in _get_next!")
             return False, self.desc+" (No hits in _get_next!)"
 
-        return response["hits"]["hits"][0]["_source"],self.desc
+        return hits[0]["_source"],self.desc
     
 
 
@@ -767,7 +804,20 @@ class MetaRandom(Strategy):
         self.update_random_choice()
 
     def update_random_choice(self):
-        self.key, self.strat = random.choice(list(StrategyManager.build_strategies().items()))
+        """pick the strategy that will order the next download
+
+        MetaRandom is excluded from its own pool: selecting it only delegates to
+        another roll, and the "has chosen X" line would then name a strategy
+        that is not the one doing the ordering.
+        """
+        pool = {
+            key: strat
+            for key, strat in StrategyManager.build_strategies().items()
+            if not isinstance(strat, MetaRandom)
+        }
+        if not pool:
+            raise RuntimeError("MetaRandom has no candidate strategy to delegate to")
+        self.key, self.strat = random.choice(list(pool.items()))
 
     def get_download_queue(self):
         return self.strat.get_download_queue()
@@ -819,9 +869,10 @@ class UpstreamFifo(Strategy):
             "sort": self.sort,
         }
         response, _ = ElasticWrap("ta_download/_search").get(data=data)
-        if not response["hits"]["hits"]:
+        hits = _hits(response)
+        if not hits:
             return False, "no pending items"
-        return response["hits"]["hits"][0]["_source"], self.desc
+        return hits[0]["_source"], self.desc
 
 
 class StrategyManager:
@@ -847,8 +898,8 @@ class StrategyManager:
     def build_strategies(cls):
         if cls._strategies is None:
             cls._strategies = {}
-            for name, obj in inspect.getmembers(sys.modules[__name__]):
-                if inspect.isclass(obj) and issubclass(obj, Strategy) and obj != Strategy and obj != TitleKeywordBased:
+            for _name, obj in inspect.getmembers(sys.modules[__name__]):
+                if inspect.isclass(obj) and issubclass(obj, Strategy) and obj != Strategy and obj != TitleKeywordBased and obj != MetaRandom:
                     strategy_instance = obj()
                     friendly_name, _ = strategy_instance.get_form_choice()
                     cls._strategies[friendly_name] = strategy_instance
@@ -895,7 +946,12 @@ class StrategyManager:
                     strategy_instance = TitleKeywordBased(name=t[0], keywords=t[1],topn=t[2])
                 friendly_name, _ = strategy_instance.get_form_choice()
                 cls._strategies[friendly_name] = strategy_instance
-            
+            # MetaRandom is built last: constructed inside the discovery loop it
+            # would pick from a half-built registry and always land on
+            # CommonStrategy, so the queue preview showed the wrong strategy
+            # until the first get_next() re-rolled it.
+            cls._strategies[MetaRandom.__name__] = MetaRandom()
+
         return cls._strategies
 
 

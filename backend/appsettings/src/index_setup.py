@@ -265,7 +265,9 @@ class ElasticIndex:
             print(f"send data: {data}")
 
         path = "_reindex?refresh=true"
-        response, status_code = ElasticWrap(path).post(data=data)
+        # a whole index can take minutes on this cluster; ElasticWrap's default
+        # 60s would abort a legitimate reindex with a socket timeout
+        response, status_code = ElasticWrap(path).post(data=data, timeout=1800)
         if status_code not in [200, 201]:
             print(f"{status_code}: {response}")
             raise ValueError("reindex failed failed")

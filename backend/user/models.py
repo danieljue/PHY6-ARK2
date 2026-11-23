@@ -16,7 +16,9 @@ class AccountManager(BaseUserManager):
     def _create_user(self, name, password, **extra_fields):
         """create regular user private"""
         values = [name, password]
-        field_value_map = dict(zip(self.model.REQUIRED_FIELDS, values))
+        # noqa below: REQUIRED_FIELDS is a subset of values by design (it holds
+        # the username field only), so strict= would raise on every signup.
+        field_value_map = dict(zip(self.model.REQUIRED_FIELDS, values))  # noqa: B905
         for field_name, value in field_value_map.items():
             if not value:
                 raise ValueError(f"The {field_name} value must be set")

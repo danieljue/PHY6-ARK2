@@ -2,9 +2,12 @@
 functionality:
 - wrapper around requests to call elastic search
 - reusable search_after to extract total index
-"""
 
-# pylint: disable=missing-timeout
+Invariant: every requests call in this module passes an explicit ``timeout``.
+requests has no default, so a missing one turns a stalled cluster into a worker
+thread that blocks forever while still looking idle. Callers with legitimately
+long operations (reindex, snapshot) pass their own larger value.
+"""
 
 import json
 from typing import Any
@@ -39,7 +42,6 @@ class ElasticWrap:
 
         kwargs: dict[str, Any] = {
             "auth": self.auth,
-            "timeout": timeout,
         }
 
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
@@ -48,7 +50,7 @@ class ElasticWrap:
         if data:
             kwargs["json"] = data
 
-        response = requests.get(self.url, **kwargs)
+        response = requests.get(self.url, timeout=timeout, **kwargs)
 
         if print_error and not response.ok:
             print(response.text)
@@ -56,9 +58,18 @@ class ElasticWrap:
         return response.json(), response.status_code
 
     def post(
-        self, data: bool | dict | str = False, ndjson: bool = False
+        self,
+        data: bool | dict | str = False,
+        ndjson: bool = False,
+        timeout: int = 60,
     ) -> tuple[dict, int]:
-        """post data to es"""
+        """post data to es
+
+        ``timeout`` is explicit because requests has NO default: without it a
+        stalled cluster, a slow disk or a blocked VPN route parks the calling
+        thread forever, and a worker that hangs looks exactly like a worker with
+        nothing to do. Long-running calls (``_reindex``, snapshot) pass their own.
+        """
 
         kwargs: dict[str, Any] = {"auth": self.auth}
 
@@ -80,7 +91,7 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.post(self.url, **kwargs)
+        response = requests.post(self.url, timeout=timeout, **kwargs)
 
         if not response.ok:
             print(response.text)
@@ -91,11 +102,13 @@ class ElasticWrap:
         self,
         data: bool | dict = False,
         refresh: bool = False,
+        timeout: int = 60,
     ) -> tuple[dict, Any]:
         """put data to es"""
 
-        if refresh:
-            self.url = f"{self.url}/?refresh=true"
+        # never rewrite self.url: refresh used to append to it in place, so any
+        # caller that reused one wrapper silently accumulated "?refresh=true".
+        url = f"{self.url}/?refresh=true" if refresh else self.url
 
         kwargs: dict[str, Any] = {
             "json": data,
@@ -105,7 +118,7 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.put(self.url, **kwargs)
+        response = requests.put(url, timeout=timeout, **kwargs)
 
         if not response.ok:
             print(response.text)
@@ -119,11 +132,11 @@ class ElasticWrap:
         data: bool | dict = False,
         refresh: bool = False,
         print_error: bool = True,
+        timeout: int = 60,
     ) -> tuple[dict, Any]:
         """delete document from es"""
 
-        if refresh:
-            self.url = f"{self.url}/?refresh=true"
+        url = f"{self.url}/?refresh=true" if refresh else self.url
 
         kwargs: dict[str, Any] = {"auth": self.auth}
 
@@ -133,12 +146,35 @@ class ElasticWrap:
         if EnvironmentSettings.ES_DISABLE_VERIFY_SSL:
             kwargs["verify"] = False
 
-        response = requests.delete(self.url, **kwargs)
+        response = requests.delete(url, timeout=timeout, **kwargs)
 
         if print_error and not response.ok:
             print(response.text)
 
         return response.json(), response.status_code
+
+
+def update_by_query(path: str, data: dict, label: str, timeout: int = 300) -> tuple[int, bool]:
+    """post an update_by_query and never report a partial write as success
+
+    ES answers 200 for a run that timed out or hit per-document failures, which
+    means some documents were never touched. Reading ``updated`` alone turns
+    "done" into "done to 12% of what you asked for". Returns ``(updated, partial)``
+    so the caller can surface the flag instead of guessing.
+    """
+    response, status = ElasticWrap(path).post(data, timeout=timeout)
+    if status != 200 or not isinstance(response, dict):
+        print(f"[{label}] update_by_query failed: status {status} {str(response)[:300]}")
+        return 0, False
+
+    failures = response.get("failures") or []
+    partial = bool(response.get("timed_out")) or bool(failures)
+    if partial:
+        print(
+            f"[{label}] PARTIAL update: timed_out={response.get('timed_out')} "
+            f"failures={len(failures)} updated={response.get('updated', 0)}"
+        )
+    return response.get("updated", 0), partial
 
 
 class IndexPaginate:

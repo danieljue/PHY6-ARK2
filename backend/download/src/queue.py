@@ -178,8 +178,15 @@ class PendingList(PendingIndex):
             print(f"{url}: skipped adding already indexed video to download.")
             return None
 
-        if self.force and url in self.all_ignored or url in self.all_pending:
-            print(f"{url}: skipped adding force video already in queue.")
+        pending_rows = self.all_pending if isinstance(self.all_pending, list) else []
+        ignored_rows = self.all_ignored if isinstance(self.all_ignored, list) else []
+        pending_ids = {i["youtube_id"] for i in pending_rows}
+        ignored_ids = {i["youtube_id"] for i in ignored_rows}
+        if url in pending_ids:
+            print(f"{url}: already in the download queue, not adding again.")
+            return None
+        if self.force and url in ignored_ids:
+            print(f"{url}: force add skipped, video is marked ignore.")
             return None
 
         to_add = self._parse_video(url, vid_type)
@@ -437,7 +444,10 @@ class PendingList(PendingIndex):
         if video_data.get("live_status") == "was_live":
             return VideoTypeEnum.STREAMS.value
 
-        if video_data.get("width", 0) > video_data.get("height", 0):
+        # yt-dlp reports width/height as null on audio-only and some live entries,
+        # and .get(k, 0) defaults only on a missing key, so None > None raised
+        # TypeError and aborted the whole import with missing_videos half built.
+        if (video_data.get("width") or 0) > (video_data.get("height") or 0):
             return VideoTypeEnum.VIDEOS.value
 
         duration = video_data.get("duration")

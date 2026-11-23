@@ -1,6 +1,6 @@
 """interact with queue items"""
 
-from common.src.es_connect import ElasticWrap
+from common.src.es_connect import ElasticWrap, update_by_query
 
 
 class PendingInteract:
@@ -69,8 +69,7 @@ class PendingInteract:
             "script": {"source": source, "lang": "painless"},
         }
 
-        path = "ta_download/_update_by_query?refresh=true"
-        _, _ = ElasticWrap(path).post(data)
+        update_by_query("ta_download/_update_by_query?refresh=true", data, "queue status")
 
     def update_status(self):
         """update status of pending item"""

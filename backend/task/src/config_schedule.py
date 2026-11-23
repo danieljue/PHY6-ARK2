@@ -65,8 +65,19 @@ class ScheduleBuilder:
 
     @staticmethod
     def get_set_cron_tab(schedule: str) -> CrontabSchedule:
-        """needs to be validated before"""
-        kwargs = dict(zip(["minute", "hour", "day_of_week"], schedule.split()))
+        """needs to be validated before
+
+        The CrontabValidator in task/views.py rejects anything that is not
+        exactly "minute hour day_of_week"; this repeats the check so a future
+        caller (or a validator regression) fails loudly instead of silently
+        scheduling the task at CrontabSchedule's defaults.
+        """
+        parts = schedule.split()
+        if len(parts) != 3:
+            raise ValueError(
+                f'schedule must be "minute hour day_of_week", got {schedule!r}'
+            )
+        kwargs = {"minute": parts[0], "hour": parts[1], "day_of_week": parts[2]}
         kwargs.update({"timezone": EnvironmentSettings.TZ})
         task_crontab, _ = CrontabSchedule.objects.get_or_create(**kwargs)
 

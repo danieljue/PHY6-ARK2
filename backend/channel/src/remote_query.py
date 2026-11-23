@@ -41,9 +41,16 @@ class VideoQueryBuilder:
 
     def build_queries(
         self,
-        vid_types: list[VideoTypeEnum] = VideoTypeEnum.known(),
+        vid_types: list[VideoTypeEnum] | None = None,
     ) -> list[tuple[VideoTypeEnum, int | None]]:
-        """build queries"""
+        """build queries
+
+        ``None`` means "every known type". It is resolved here rather than in the
+        signature: a default argument is evaluated once at import, so a type
+        registered later would never appear in the default list.
+        """
+        if vid_types is None:
+            vid_types = VideoTypeEnum.known()
         queries: list[tuple[VideoTypeEnum, int | None]] = []
         for vid_type in vid_types:
             if vid_type not in self.MAPPING:

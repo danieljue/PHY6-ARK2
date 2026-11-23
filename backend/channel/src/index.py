@@ -9,7 +9,7 @@ from datetime import datetime
 
 from channel.src.remote_query import get_last_channel_videos
 from common.src.env_settings import EnvironmentSettings
-from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.es_connect import ElasticWrap, IndexPaginate, update_by_query
 from common.src.helper import rand_sleep
 from common.src.index_generic import YouTubeItem
 from download.src.thumbnails import ThumbManager
@@ -169,10 +169,11 @@ class YoutubeChannel(YouTubeItem):
             },
         }
         update_path = "ta_video/_update_by_query"
-        response, status_code = ElasticWrap(update_path).post(data)
-        if status_code not in [200, 201]:
-            print(f"sync to videos failed with status code {status_code}")
-            print(response)
+        _, partial = update_by_query(
+            update_path, data, f"{self.youtube_id}: sync channel to videos"
+        )
+        if partial:
+            print(f"{self.youtube_id}: channel sync to videos only partly applied")
 
     def change_subscribe(self, new_subscribe_state: bool):
         """change subscribe status"""

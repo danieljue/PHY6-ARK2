@@ -7,7 +7,7 @@ functionality:
 import json
 from datetime import datetime
 
-from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.es_connect import ElasticWrap, IndexPaginate, update_by_query
 from common.src.index_generic import YouTubeItem
 from download.src.thumbnails import ThumbManager
 from video.src import index as ta_video
@@ -195,8 +195,10 @@ class YoutubePlaylist(YouTubeItem):
                 "query": {"match": {"youtube_id": video_id}},
             }
             path = "ta_video/_update_by_query"
-            _, status_code = ElasticWrap(path).post(query)
-            if status_code == 200:
+            _, partial = update_by_query(
+                path, query, f"{self.youtube_id}: remove {video_id} from playlist"
+            )
+            if not partial:
                 print(f"{self.youtube_id}: removed {video_id} from playlist")
 
     def match_local(self):
@@ -306,7 +308,11 @@ class YoutubePlaylist(YouTubeItem):
                 "params": {"playlist": self.youtube_id},
             },
         }
-        _, _ = ElasticWrap("ta_video/_update_by_query").post(data)
+        update_by_query(
+            "ta_video/_update_by_query",
+            data,
+            f"{self.youtube_id}: remove playlist from member videos",
+        )
         self.del_in_es()
 
     def is_custom_playlist(self):

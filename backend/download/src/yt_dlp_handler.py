@@ -13,7 +13,7 @@ from datetime import datetime
 from appsettings.src.config import AppConfig
 from channel.src.index import YoutubeChannel
 from common.src.env_settings import EnvironmentSettings
-from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.es_connect import ElasticWrap, IndexPaginate, update_by_query
 from common.src.helper import (
     get_channel_overwrites,
     get_playlists,
@@ -338,7 +338,6 @@ class VideoDownloader(DownloaderBase):
 
     def _reset_auto(self):
         """reset autostart to defaults after queue stop"""
-        path = "ta_download/_update_by_query"
         data = {
             "query": {"term": {"auto_start": {"value": True}}},
             "script": {
@@ -346,10 +345,13 @@ class VideoDownloader(DownloaderBase):
                 "lang": "painless",
             },
         }
-        response, _ = ElasticWrap(path).post(data=data)
-        updated = response.get("updated")
+        updated, partial = update_by_query(
+            "ta_download/_update_by_query", data, "[download] reset auto start"
+        )
         if updated:
             print(f"[download] reset auto start on {updated} videos.")
+        if partial:
+            print("[download] WARNING: some queue rows keep auto_start=true")
 
 
 class DownloadPostProcess(DownloaderBase):

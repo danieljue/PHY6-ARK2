@@ -33,7 +33,7 @@ from download.src.queue_interact import PendingInteract
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.tasks import download_pending, extrac_dl
-from user.src.user_config import UserConfig
+from user.src.user_config import DEFAULT_PAGE_SIZE, UserConfig
 
 # --- queue search -----------------------------------------------------------
 # The queue search box used to run {"match_phrase_prefix": {"title": q}}. That
@@ -121,10 +121,15 @@ def queue_search_clause(raw):
 # sorts are the ones the operator asked for: "what did this channel post
 # newest?". ``missing: _last`` matters -- an item with an unknown publish date
 # otherwise sorts as zero and buries real hits at the bottom of the list.
+# A page-scoped bump resolves ids with the sort the operator is looking at, so
+# every sort ends with ``youtube_id``: two rows that tie on every other key would
+# otherwise come back in whatever order the shards felt like, and the bump would
+# promote a slightly different page than the one on screen.
 QUEUE_SORTS = {
     "queue": [
         {"auto_start": {"order": "desc"}},
         {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
     ],
     # what the download loop will actually do: explicit bumps first (largest
     # value wins), then anything a keyword rule promoted, then the strategy's
@@ -148,18 +153,22 @@ QUEUE_SORTS = {
     "published-newest": [
         {"published": {"order": "desc", "missing": "_last"}},
         {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
     ],
     "published-oldest": [
         {"published": {"order": "asc", "missing": "_last"}},
         {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
     ],
     "title": [
         {"title.keyword": {"order": "asc", "missing": "_last"}},
         {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
     ],
     "channel": [
         {"channel_name.keyword": {"order": "asc", "missing": "_last"}},
         {"timestamp": {"order": "asc"}},
+        {"youtube_id": {"order": "asc"}},
     ],
 }
 
@@ -558,8 +567,10 @@ def priority_page_ids(request, validated_data: dict) -> tuple:
         page_size = int(validated_data["page_size"])
     else:
         # the viewer's own setting, i.e. whatever the list is actually paging
-        # at; 25 is UserConfigType's own default if it comes back unset
-        page_size = int(UserConfig(request.user.id).get_value("page_size") or 25)
+        # at; DEFAULT_PAGE_SIZE is UserConfigType's own default if it comes back unset
+        page_size = int(
+            UserConfig(request.user.id).get_value("page_size") or DEFAULT_PAGE_SIZE
+        )
     if page_size < 1:
         raise ValueError("page_size must be 1 or greater")
 
@@ -707,6 +718,10 @@ class DownloadPriorityApiView(ApiBaseView):
                 "target": target,
                 "page": page_info,
                 "updated": updated,
+                # ES answers 200 for a partial run: a client that shows
+                # "done" on a timed-out update_by_query is lying to the
+                # operator, so the flag travels with the count
+                "partial": bump.partial,
                 "queue": describe_queue(),
             }
         )

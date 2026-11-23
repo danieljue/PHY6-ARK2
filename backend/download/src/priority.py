@@ -18,10 +18,11 @@ so an archive with nothing bumped behaves exactly as before.
 """
 
 import json
+import re
 import time
 import uuid
 
-from common.src.es_connect import ElasticWrap
+from common.src.es_connect import ElasticWrap, update_by_query
 
 PRIORITY_FIELD = "dl_priority"
 QUEUE_INDEX = "ta_download"
@@ -33,6 +34,11 @@ MATCH_MODES = ("phrase", "all_words", "regex")
 # a small int, so this boundary separates "the operator said now" from "a keyword
 # said this is worth more than the rest"
 BUMP_FLOOR = 1_000_000_000
+
+# YouTube ids are [A-Za-z0-9_-]{11}. The bulk action line is built by hand, so an
+# id carrying a quote or a newline would either break the NDJSON body or append
+# a whole extra action -- i.e. the caller's string would become the request.
+_ID_OK = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 # The path a query has to use for each rule field, read off the live
 # ta_download_v2 mapping: title and channel_name are `text` with a lowercased
@@ -79,8 +85,13 @@ def ensure_mapping() -> bool:
         print(f"[priority] mapping read failed: status {status}")
         return False
 
-    for index_name in response:
-        properties = response[index_name].get("mappings", {}).get("properties", {})
+    for node in response.values():
+        # the contract above is "degrade, never raise": an unexpected body shape
+        # (an error object, a list-valued key) must not take the download loop
+        # down from __init__
+        if not isinstance(node, dict):
+            continue
+        properties = node.get("mappings", {}).get("properties", {})
         if PRIORITY_FIELD in properties:
             _MAPPING_OK = True
             return True
@@ -120,7 +131,7 @@ def bump_value(value=None) -> int:
     Millisecond resolution so two bumps in the same second still order by when
     they were made instead of falling back to `timestamp asc`.
     """
-    if value:
+    if value is not None:
         return int(value)
     return int(time.time() * 1000)
 
@@ -159,6 +170,17 @@ def _rule_clause(rule: dict) -> dict:
     if mode == "all_words":
         return {"match": {text_path: {"query": value, "operator": "and"}}}
     return {"match_phrase": {text_path: {"query": value}}}
+
+
+def _update_by_query(data: dict, label: str) -> tuple:
+    """run update_by_query on the queue and say out loud when ES only did part
+
+    Thin wrapper over ``common.src.es_connect.update_by_query`` so the queue
+    module and every other bulk update share one definition of "partial".
+    """
+    return update_by_query(
+        f"{QUEUE_INDEX}/_update_by_query?refresh=true", data, label
+    )
 
 
 class PriorityQueue:
@@ -230,6 +252,7 @@ class PriorityBump:
 
     def __init__(self):
         self.updated = 0
+        self.partial = False
         ensure_mapping()
 
     def _script(self, value: int, download_now: bool) -> dict:
@@ -254,13 +277,16 @@ class PriorityBump:
         # first id in the list must sort first: it gets the largest stamp
         lines = []
         for idx, youtube_id in enumerate(youtube_ids):
+            if not _ID_OK.match(str(youtube_id)):
+                print(f"[priority] refusing malformed id {youtube_id!r}")
+                continue
             stamp = base + (len(youtube_ids) - idx)
             lines.append(
-                '{"update": {"_index": "%s", "_id": "%s"}}' % (QUEUE_INDEX, youtube_id)
+                json.dumps({"update": {"_index": QUEUE_INDEX, "_id": youtube_id}})
             )
-            lines.append(
-                '{"script": %s}' % json.dumps(self._script(stamp, download_now))
-            )
+            lines.append(json.dumps({"script": self._script(stamp, download_now)}))
+        if not lines:
+            return 0
         body = "\n".join(lines) + "\n"
         response, status = ElasticWrap(f"{QUEUE_INDEX}/_bulk?refresh=true").post(
             body, ndjson=True
@@ -282,13 +308,7 @@ class PriorityBump:
             "script": self._script(bump_value(value), download_now),
             "conflicts": "proceed",
         }
-        response, status = ElasticWrap(
-            f"{QUEUE_INDEX}/_update_by_query?refresh=true"
-        ).post(data)
-        if status != 200:
-            print(f"[priority] update_by_query failed: {str(response)[:300]}")
-            return 0
-        self.updated = response.get("updated", 0) if isinstance(response, dict) else 0
+        self.updated, self.partial = _update_by_query(data, "priority")
         return self.updated
 
     def clear(self, query: dict) -> int:
@@ -311,13 +331,7 @@ class PriorityBump:
             },
             "conflicts": "proceed",
         }
-        response, status = ElasticWrap(
-            f"{QUEUE_INDEX}/_update_by_query?refresh=true"
-        ).post(data)
-        if status != 200:
-            print(f"[priority] clear failed: {str(response)[:300]}")
-            return 0
-        self.updated = response.get("updated", 0) if isinstance(response, dict) else 0
+        self.updated, self.partial = _update_by_query(data, "priority clear")
         return self.updated
 
 
@@ -393,7 +407,7 @@ class QueueRules:
         """remove one rule"""
         ElasticWrap(f"{RULE_INDEX}/_doc/{rule_id}").delete(refresh=True)
 
-    def _apply_rule(self, rule: dict, extra_query: dict | bool = False) -> int:
+    def _apply_rule(self, rule: dict, extra_query: dict | bool = False) -> tuple:
         """raise the priority of every pending doc this rule matches"""
         must = [
             {"term": {"status": {"value": "pending"}}},
@@ -416,24 +430,21 @@ class QueueRules:
             "lang": "painless",
             "params": {"p": int(rule.get("priority") or 0)},
         }
-        response, status = ElasticWrap(
-            f"{QUEUE_INDEX}/_update_by_query?refresh=true"
-        ).post({"query": query, "script": script, "conflicts": "proceed"})
-        if status != 200:
-            print(
-                f"[rule] apply failed for {rule.get('label')}: {str(response)[:200]}"
-            )
-            return 0
-        return response.get("updated", 0) if isinstance(response, dict) else 0
+        return _update_by_query(
+            {"query": query, "script": script, "conflicts": "proceed"},
+            f"rule {rule.get('label')}",
+        )
 
     def apply(self, extra_query: dict | bool = False) -> dict:
         """assign rule priorities across the pending queue"""
         self.ensure_index()
         results = []
+        partial = False
         for rule in self.list_rules():
             if not rule.get("enabled"):
                 continue
-            updated = self._apply_rule(rule, extra_query)
+            updated, rule_partial = self._apply_rule(rule, extra_query)
+            partial = partial or rule_partial
             results.append(
                 {
                     "rule": rule.get("label") or rule.get("value"),
@@ -444,6 +455,7 @@ class QueueRules:
         return {
             "rules": results,
             "total_matched": sum(i["matched"] for i in results),
+            "partial": partial,
         }
 
     def reset_rule_tier(self) -> int:
@@ -465,13 +477,9 @@ class QueueRules:
             },
             "conflicts": "proceed",
         }
-        response, status = ElasticWrap(
-            f"{QUEUE_INDEX}/_update_by_query?refresh=true"
-        ).post(data)
-        if status != 200:
-            print(f"[rule] rule tier reset failed: {str(response)[:200]}")
-            return 0
-        return response.get("updated", 0) if isinstance(response, dict) else 0
+        updated, partial = _update_by_query(data, "rule tier reset")
+        self.partial = partial
+        return updated
 
     def recompute(self) -> dict:
         """rebuild the rule tier from the rules that exist right now"""

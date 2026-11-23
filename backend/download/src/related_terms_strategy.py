@@ -13,9 +13,7 @@ def print(*args, **kwargs):  # noqa: A001
 import os
 import random
 from download.src.strategy import Strategy
-from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap, IndexPaginate
-from collections import Counter
 from collections import defaultdict
 
 
@@ -23,7 +21,7 @@ class TitleKeywordBased(Strategy):
     # Class-level attribute to store the shared Word2Vec model
     word2vec_model = None
 
-    def __init__(self, name=None, keywords=None, model_name="word2vec-google-news-300", topn=5, noise_scale=0.9, literal=[]):
+    def __init__(self, name=None, keywords=None, model_name="word2vec-google-news-300", topn=5, noise_scale=0.9, literal=None):
         self.keywords = keywords
         self.model_name = model_name
         self.name = name #"_".join(keywords)
@@ -32,7 +30,7 @@ class TitleKeywordBased(Strategy):
         self.topn = topn  # Top N related words
         self.noise_scale = noise_scale  # Noise scale factor
         self.desc = "Keywords about "+self.name
-        self.literal = literal
+        self.literal = literal or []
 
         # NOTE: the word2vec model is loaded lazily in the `model` property below.
         # Loading it here meant every Django process (each uwsgi worker, celery
@@ -40,7 +38,7 @@ class TitleKeywordBased(Strategy):
         # called gensim's api.info() over the network, which raised
         # JSONDecodeError and killed startup when the box was offline.
     def __str__(self):
-        info_str = f"TitleKeywordBased Instance:\n"
+        info_str = "TitleKeywordBased Instance:\n"
         info_str += f"  Name: {self.name}\n"
         info_str += f"  Keywords: {self.keywords}\n"
         info_str += f"  Literal: {self.literal}\n"
@@ -97,7 +95,6 @@ class TitleKeywordBased(Strategy):
     def calculate_boost_weights(self):
         # Find similar words to the specified keywords using the shared model
         related_words = defaultdict(float)  # Initialize a defaultdict to store word weights
-        bad_keywords= []
         for keyword in self.keywords:
             try:
                 #put the exact word in

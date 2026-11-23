@@ -73,9 +73,18 @@ class YouTubeItem:
             "ta_channel": "channel_active",
             "ta_playlist": "playlist_active",
         }
+        # an unmapped index used to interpolate the string "None" into the
+        # painless script, so ES answered with an opaque compile error instead of
+        # naming the index that has no deactivate flag
+        if self.index_name not in key_match:
+            raise ValueError(
+                f"no deactivate flag known for index {self.index_name!r}"
+            )
         path = f"{self.index_name}/_update/{self.youtube_id}?refresh=true"
         data = {
-            "script": f"ctx._source.{key_match.get(self.index_name)} = false"
+            # nosec B608 - index_name is whitelisted by the check above and
+            # youtube_id is a video/channel/playlist id from the index itself
+            "script": f"ctx._source.{key_match[self.index_name]} = false"
         }
         _, _ = ElasticWrap(path).post(data)
 

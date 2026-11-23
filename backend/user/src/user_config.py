@@ -9,6 +9,9 @@ from typing import TypedDict
 from common.src.es_connect import ElasticWrap
 
 
+DEFAULT_PAGE_SIZE = 25
+
+
 class UserConfigType(TypedDict, total=False):
     """describes the user configuration"""
 
@@ -40,7 +43,7 @@ class UserConfig:
 
     _DEFAULT_USER_SETTINGS = UserConfigType(
         stylesheet="dark.css",
-        page_size=25,
+        page_size=DEFAULT_PAGE_SIZE,
         sort_by="published",
         sort_order="desc",
         view_style_home="grid",
