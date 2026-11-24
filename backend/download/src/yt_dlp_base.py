@@ -4,6 +4,8 @@ functionality:
 - handle yt-dlp errors
 """
 
+import logging
+
 from datetime import datetime
 from http import cookiejar
 from io import StringIO
@@ -16,6 +18,8 @@ from common.src.helper import deep_merge, rand_sleep
 from common.src.ta_redis import RedisArchivist
 from django.conf import settings
 from yt_dlp.networking.exceptions import RequestError
+
+logger = logging.getLogger(__name__)
 
 
 class YtWrap:
@@ -53,7 +57,7 @@ class YtWrap:
 
         if getattr(settings, "DEBUG", False):
             del self.obs["quiet"]
-            print(self.obs)
+            logger.info(self.obs)
 
     def _add_cookie(self):
         """add cookie if enabled"""
@@ -102,11 +106,11 @@ class YtWrap:
                 # video from YouTube a second time.
                 info = ydl.extract_info(url, download=True)
             except yt_dlp.utils.DownloadError as err:
-                print(f"{url}: failed to download with message {err}")
+                logger.error(f"{url}: failed to download with message {err}")
                 if "Temporary failure in name resolution" in str(err):
                     raise ConnectionError("lost the internet, abort!") from err
                 if any(m in str(err) for m in self.BOT_MESSAGES):
-                    print(self.BOT_ERROR_LOG)
+                    logger.error(self.BOT_ERROR_LOG)
                     rand_sleep(self.config)
                     raise ConnectionError(self.BOT_ERROR_LOG) from err
 
@@ -128,7 +132,7 @@ class YtWrap:
             yt_dlp.utils.DownloadError,
             UnicodeDecodeError,
         ) as err:
-            print(f"{url}: failed to fetch text: {err}")
+            logger.warning(f"{url}: failed to fetch text: {err}")
             return None, str(err)
 
         self._validate_cookie()
@@ -144,20 +148,20 @@ class YtWrap:
             try:
                 response = ydl.extract_info(url)
             except cookiejar.LoadError as err:
-                print(f"cookie file is invalid: {err}")
+                logger.warning(f"cookie file is invalid: {err}")
                 return None, str(err)
             except yt_dlp.utils.ExtractorError as err:
-                print(f"{url}: failed to extract: {err}, continue...")
+                logger.warning(f"{url}: failed to extract: {err}, continue...")
                 return None, str(err)
             except yt_dlp.utils.DownloadError as err:
                 if "This channel does not have a" in str(err):
                     return None, None
 
-                print(f"{url}: failed to get info from youtube: {err}")
+                logger.error(f"{url}: failed to get info from youtube: {err}")
                 if "Temporary failure in name resolution" in str(err):
                     raise ConnectionError("lost the internet, abort!") from err
                 if any(m in str(err) for m in self.BOT_MESSAGES):
-                    print(self.BOT_ERROR_LOG)
+                    logger.error(self.BOT_ERROR_LOG)
                     rand_sleep(self.config)
                     raise ConnectionError(self.BOT_ERROR_LOG) from err
 
@@ -185,7 +189,7 @@ class YtWrap:
 
         old_cookie = RedisArchivist().get_message_str(cookie_key)
         if new_cookie and old_cookie != new_cookie:
-            print(f"refreshed stored {cookie_key}")
+            logger.info(f"refreshed stored {cookie_key}")
             RedisArchivist().set_message(
                 cookie_key, new_cookie, expire=expire, save=True
             )
@@ -212,7 +216,7 @@ class CookieHandler:
         RedisArchivist().set_message("cookie", cookie_clean, save=True)
         AppConfig().update_config({"downloads": {"cookie_import": True}})
         self.config["downloads"]["cookie_import"] = True
-        print("[cookie]: activated and stored in Redis")
+        logger.info("[cookie]: activated and stored in Redis")
 
     @staticmethod
     def revoke():
@@ -220,16 +224,16 @@ class CookieHandler:
         RedisArchivist().del_message("cookie")
         RedisArchivist().del_message("cookie:valid")
         AppConfig().update_config({"downloads": {"cookie_import": False}})
-        print("[cookie]: revoked")
+        logger.info("[cookie]: revoked")
 
     def validate(self) -> bool:
         """validate cookie using the liked videos playlist"""
         validation = RedisArchivist().get_message_dict("cookie:valid")
         if validation:
-            print("[cookie]: used cached cookie validation")
+            logger.info("[cookie]: used cached cookie validation")
             return True
 
-        print("[cookie] validating cookie")
+        logger.info("[cookie] validating cookie")
         obs_request = {
             "skip_download": True,
             "extract_flat": True,
@@ -254,9 +258,9 @@ class CookieHandler:
             RedisArchivist().set_message(
                 "message:download", mess_dict, expire=4
             )
-            print("[cookie]: validation failed, exiting...")
+            logger.warning("[cookie]: validation failed, exiting...")
 
-        print(f"[cookie]: validation success: {bool(response)}")
+        logger.info(f"[cookie]: validation success: {bool(response)}")
         return bool(response)
 
     @staticmethod

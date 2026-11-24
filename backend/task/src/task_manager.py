@@ -4,8 +4,12 @@ functionality:
 - handle threads and locks
 """
 
+import logging
+
 from common.src.ta_redis import TaskRedis
 from task.celery import app as celery_app
+
+logger = logging.getLogger(__name__)
 
 
 class TaskManager:
@@ -100,10 +104,10 @@ class TaskCommand:
         send stop signal to task_id,
         needs to be implemented in task to take effect
         """
-        print(f"[task][{task_id}]: received STOP signal.")
+        logger.info(f"[task][{task_id}]: received STOP signal.")
         TaskRedis().set_command(task_id, "STOP")
 
     def kill(self, task_id):
         """send kill signal to task_id"""
-        print(f"[task][{task_id}]: received KILL signal.")
+        logger.info(f"[task][{task_id}]: received KILL signal.")
         celery_app.control.revoke(task_id, terminate=True)

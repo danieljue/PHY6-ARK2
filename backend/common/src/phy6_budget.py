@@ -24,10 +24,14 @@ rebuilding the image:
   PHY6_WARN_TB        log a warning below this            (default 1.5)
 """
 
+import logging
+
 import os
 import shutil
 
 from common.src.env_settings import EnvironmentSettings
+
+logger = logging.getLogger(__name__)
 
 TB = 1024**4
 
@@ -40,7 +44,7 @@ def _float_env(name, default):
     try:
         return float(raw)
     except (TypeError, ValueError):
-        print(f"[budget] ignoring unparseable {name}={raw!r}, using {default}")
+        logger.info(f"[budget] ignoring unparseable {name}={raw!r}, using {default}")
         return default
 
 
@@ -92,14 +96,14 @@ def can_download(context="download"):
     """
     state = budget_state()
     if not state["ok"]:
-        print(
+        logger.info(
             f"[budget] {context}: REFUSING - {state['free_tb']} TB free "
             f"({state['free_pct']}% of {state['total_tb']} TB), "
             f"floor {state['min_free_tb']} TB / {state['min_free_pct']}%"
         )
         return False
     if state["free_tb"] < state["warn_tb"]:
-        print(
+        logger.info(
             f"[budget] {context}: WARNING - {state['free_tb']} TB free, "
             f"floor {state['min_free_tb']} TB"
         )

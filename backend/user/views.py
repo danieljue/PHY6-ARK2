@@ -1,5 +1,7 @@
 """all user api views"""
 
+import logging
+
 from common.serializers import ErrorResponseSerializer
 from common.views import ApiBaseView
 from django.contrib.auth import authenticate, login, logout
@@ -16,6 +18,8 @@ from user.serializers import (
     UserMeConfigSerializer,
 )
 from user.src.user_config import UserConfig
+
+logger = logging.getLogger(__name__)
 
 
 class UserAccountView(ApiBaseView):
@@ -106,7 +110,7 @@ class LoginApiView(APIView):
         else:
             request.session.set_expiry(self.SEC_IN_DAY * 2)
 
-        print(f"expire session in {request.session.get_expiry_age()} secs")
+        logger.info(f"expire session in {request.session.get_expiry_age()} secs")
 
         login(request, user)  # Creates a session for the user
         return Response(status=204)

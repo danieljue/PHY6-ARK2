@@ -5,10 +5,14 @@ functionality:
 - interact with celery tasks results
 """
 
+import logging
+
 import json
 
 import redis
 from common.src.env_settings import EnvironmentSettings
+
+logger = logging.getLogger(__name__)
 
 
 class RedisBase:
@@ -222,12 +226,12 @@ class TaskRedis(RedisBase):
     def set_command(self, task_id: str, command: str) -> None:
         """set task command"""
         if command not in self.COMMANDS:
-            print(f"{command} not in valid commands {self.COMMANDS}")
+            logger.info(f"{command} not in valid commands {self.COMMANDS}")
             raise ValueError
 
         message = self.get_single(task_id)
         if not message:
-            print(f"{task_id} not found")
+            logger.warning(f"{task_id} not found")
             raise KeyError
 
         message.update({"command": command})

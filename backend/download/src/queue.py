@@ -4,6 +4,8 @@ Functionality:
 - linked with ta_dowload index
 """
 
+import logging
+
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -27,6 +29,8 @@ from download.src.thumbnails import ThumbManager
 from playlist.src.index import YoutubePlaylist
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo
+
+logger = logging.getLogger(__name__)
 
 
 class PendingIndex:
@@ -175,7 +179,7 @@ class PendingList(PendingIndex):
         if not self.force and (
             url in self.missing_videos or url in self.to_skip
         ):
-            print(f"{url}: skipped adding already indexed video to download.")
+            logger.warning(f"{url}: skipped adding already indexed video to download.")
             return None
 
         pending_rows = self.all_pending if isinstance(self.all_pending, list) else []
@@ -183,10 +187,10 @@ class PendingList(PendingIndex):
         pending_ids = {i["youtube_id"] for i in pending_rows}
         ignored_ids = {i["youtube_id"] for i in ignored_rows}
         if url in pending_ids:
-            print(f"{url}: already in the download queue, not adding again.")
+            logger.info(f"{url}: already in the download queue, not adding again.")
             return None
         if self.force and url in ignored_ids:
-            print(f"{url}: force add skipped, video is marked ignore.")
+            logger.warning(f"{url}: force add skipped, video is marked ignore.")
             return None
 
         to_add = self._parse_video(url, vid_type)
@@ -211,13 +215,13 @@ class PendingList(PendingIndex):
             query_filter=vid_type,
         )
         if not video_results:
-            print(f"{url}: no videos to add from channel, skipping")
+            logger.warning(f"{url}: no videos to add from channel, skipping")
             return
 
         channel_handler = YoutubeChannel(url)
         channel_handler.build_json(upload=False)
         if not channel_handler.json_data:
-            print(f"{url}: channel metadata extraction failed, skipping")
+            logger.warning(f"{url}: channel metadata extraction failed, skipping")
             return
 
         total = len(video_results)
@@ -272,7 +276,7 @@ class PendingList(PendingIndex):
         playlist = YoutubePlaylist(url)
         playlist.update_playlist()
         if not playlist.youtube_meta:
-            print(f"{url}: playlist metadata extraction failed, skipping")
+            logger.warning(f"{url}: playlist metadata extraction failed, skipping")
             return
 
         video_results = playlist.youtube_meta["entries"]
@@ -317,7 +321,7 @@ class PendingList(PendingIndex):
         video.get_from_youtube()
 
         if not video.youtube_meta:
-            print(f"{url}: video metadata extraction failed, skipping")
+            logger.warning(f"{url}: video metadata extraction failed, skipping")
             if self.task:
                 self.task.send_progress(
                     message_lines=[
@@ -330,7 +334,7 @@ class PendingList(PendingIndex):
 
         expected_keys = {"id", "title", "channel", "channel_id"}
         if not set(video.youtube_meta.keys()).issuperset(expected_keys):
-            print(f"{url}: video metadata extraction incomplete, skipping")
+            logger.warning(f"{url}: video metadata extraction incomplete, skipping")
             if self.task:
                 self.task.send_progress(
                     message_lines=[
@@ -362,11 +366,11 @@ class PendingList(PendingIndex):
         """parse entry"""
         if video_data.get("id") != youtube_id:
             # skip premium videos with different id or redirects
-            print(f"{youtube_id}: skipping redirect, id not matching")
+            logger.warning(f"{youtube_id}: skipping redirect, id not matching")
             return None
 
         if video_data.get("live_status") in ["is_upcoming", "is_live"]:
-            print(f"{youtube_id}: skip is_upcoming or is_live")
+            logger.warning(f"{youtube_id}: skip is_upcoming or is_live")
             return None
 
         to_add = {
@@ -385,7 +389,7 @@ class PendingList(PendingIndex):
         serializer = DownloadItemSerializer(data=to_add)
         is_valid = serializer.is_valid()
         if not is_valid:
-            print(f"{youtube_id}: serializer failed: {serializer.errors}")
+            logger.warning(f"{youtube_id}: serializer failed: {serializer.errors}")
             self._notify_fail(403, youtube_id)
             return None
 
@@ -443,7 +447,7 @@ class PendingList(PendingIndex):
                 upload_date_time = datetime.strptime(upload_date, "%Y%m%d")
             except ValueError:
                 youtube_id = video_data["id"]
-                print(f"{youtube_id}: published date extraction failed.")
+                logger.error(f"{youtube_id}: published date extraction failed.")
                 return None
 
             tz = ZoneInfo(EnvironmentSettings.TZ)
@@ -512,7 +516,7 @@ class PendingList(PendingIndex):
             query_str, ndjson=True
         )
         if status_code not in [200, 201]:
-            print(response)
+            logger.info(response)
             self._notify_fail(status_code)
         elif response.get("errors", False):
             failed_video_ids = []
@@ -538,7 +542,7 @@ class PendingList(PendingIndex):
                             {"terms": {"youtube_id": new_ids[start:start + 1000]}}
                         )
                 except Exception as exc:  # pylint: disable=broad-except
-                    print(f"[download] rule apply on add failed: {exc}")
+                    logger.error(f"[download] rule apply on add failed: {exc}")
 
         return len(self.missing_videos)
 

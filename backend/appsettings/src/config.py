@@ -4,6 +4,8 @@ Functionality:
 - load config variables into redis
 """
 
+import logging
+
 from random import randint
 from time import sleep
 from typing import Literal, TypedDict
@@ -13,6 +15,8 @@ from appsettings.src.snapshot import ElasticSnapshot
 from common.src.es_connect import ElasticWrap
 from common.src.ta_redis import RedisArchivist
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 
 class SubscriptionsConfigType(TypedDict):
@@ -130,7 +134,7 @@ class AppConfig:
 
         response, status_code = ElasticWrap(self.ES_PATH).post(new_config)
         if not status_code == 200:
-            print(response)
+            logger.info(response)
 
         self.config = new_config
         self.post_process_updated(data)
@@ -206,7 +210,7 @@ class AppConfig:
 
         response, status_code = ElasticWrap(self.ES_PATH).post(self.config)
         if not status_code == 200:
-            print(response)
+            logger.info(response)
 
         return cleared
 
@@ -225,7 +229,7 @@ class ReleaseVersion:
 
     def check(self) -> None:
         """check version"""
-        print(f"[{self.local_version}]: look for updates")
+        logger.info(f"[{self.local_version}]: look for updates")
         self.get_remote_version()
         new_version = self._has_update()
         if new_version:
@@ -235,7 +239,7 @@ class ReleaseVersion:
                 "is_breaking": self.is_breaking,
             }
             RedisArchivist().set_message(self.NEW_KEY, message)
-            print(f"[{self.local_version}]: found new version {new_version}")
+            logger.info(f"[{self.local_version}]: found new version {new_version}")
 
     def get_local_version(self) -> str:
         """read version from local"""

@@ -1,5 +1,9 @@
 """Generate deploy/ops/backlog-budget.html from the verified channel ledger CSV."""
+
+import logging
 import csv, json, io, os, sys
+
+logger = logging.getLogger(__name__)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "data", "backlog_channels.csv")
@@ -196,5 +200,5 @@ render();
 """
 html = HTML.replace("__DATA__", data)
 open(OUT, "w", encoding="utf-8", newline="\n").write(html)
-print("wrote", OUT, len(html), "bytes; channels:", len(rows),
+logger.info("wrote", OUT, len(html), "bytes; channels:", len(rows),
       "; total GB:", round(sum(r['g'] for r in rows), 1))

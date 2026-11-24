@@ -60,6 +60,15 @@ class Command(BaseCommand):
                             help="continue from the last sort key recorded in the state file")
         parser.add_argument("--verbose-every", type=int, default=5000)
 
+    def say(self, message: str) -> None:
+        """Write a progress line to the command's stdout, flushed immediately.
+
+        The export runs for hours inside a container; a block-buffered stdout
+        would hide progress until the buffer filled.
+        """
+        self.stdout.write(message)
+        self.stdout.flush()
+
     def handle(self, *args, **options):
         self.media_root = options["media_root"]
         self.dry_run = options["dry_run"]
@@ -77,9 +86,9 @@ class Command(BaseCommand):
             )
             for k, v in counts.items():
                 grand[k] += v
-            print(f"[{index}] {counts}", flush=True)
+            self.say(f"[{index}] {counts}")
 
-        print(f"[done] {grand}", flush=True)
+        self.say(f"[done] {grand}")
 
     # ------------------------------------------------------------------ internals
     def export_index(self, index: str, limit: int, resume: bool, verbose_every: int) -> dict:
@@ -90,7 +99,7 @@ class Command(BaseCommand):
         state = self.load_state(index)
         if resume and state.get("last_sort"):
             search_after = [state["last_sort"]]
-            print(f"[{index}] resuming after {search_after}", flush=True)
+            self.say(f"[{index}] resuming after {search_after}")
 
         seen = 0
         started = time.time()
@@ -106,7 +115,7 @@ class Command(BaseCommand):
 
             data, status = ElasticWrap(f"{index}/_search").post(body)
             if status != 200:
-                print(f"[{index}] ES error {status}: {str(data)[:300]}", flush=True)
+                self.say(f"[{index}] ES error {status}: {str(data)[:300]}")
                 counts["errors"] += 1
                 break
             hits = data.get("hits", {}).get("hits", [])
@@ -124,12 +133,14 @@ class Command(BaseCommand):
                         self.write_doc(target, serialize(doc, index), counts)
                     except OSError as exc:
                         counts["errors"] += 1
-                        print(f"[{index}] write failed {target}: {exc}", flush=True)
+                        self.say(f"[{index}] write failed {target}: {exc}")
 
                 if verbose_every and seen % verbose_every == 0:
                     rate = seen / max(time.time() - started, 1)
-                    print(f"[{index}] {seen} docs, {rate:.0f}/s, "
-                          f"written={counts['written']} skipped={counts['skipped']}", flush=True)
+                    self.say(
+                        f"[{index}] {seen} docs, {rate:.0f}/s, "
+                        f"written={counts['written']} skipped={counts['skipped']}"
+                    )
 
                 if limit and seen >= limit:
                     break
@@ -138,7 +149,7 @@ class Command(BaseCommand):
             self.save_state(index, {"last_sort": search_after[0], "seen": seen, **counts})
 
             if limit and seen >= limit:
-                print(f"[{index}] limit {limit} reached", flush=True)
+                self.say(f"[{index}] limit {limit} reached")
                 break
             if len(hits) < PAGE:
                 break
@@ -175,7 +186,7 @@ class Command(BaseCommand):
 
     def write_doc(self, path: str, blob: bytes, counts: dict) -> None:
         if self.dry_run:
-            print(f"[dry-run] would write {path} ({len(blob)} B)", flush=True)
+            self.say(f"[dry-run] would write {path} ({len(blob)} B)")
             counts["written"] += 1
             return
 

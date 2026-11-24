@@ -5,6 +5,8 @@ Functionality:
 - Retrieve comments from ES
 """
 
+import logging
+
 from datetime import datetime
 
 from appsettings.src.config import AppConfig
@@ -12,6 +14,8 @@ from common.src.es_connect import ElasticWrap
 from download.src.evasion import throttle_evade
 from common.src.ta_redis import RedisQueue
 from download.src.yt_dlp_base import YtWrap
+
+logger = logging.getLogger(__name__)
 
 
 class Comments:
@@ -27,7 +31,7 @@ class Comments:
 
     def build_json(self, upload: bool = False):
         """build json document for es"""
-        print(f"{self.youtube_id}: get comments")
+        logger.info(f"{self.youtube_id}: get comments")
         self.check_config()
         if not self.is_activated:
             return
@@ -109,7 +113,7 @@ class Comments:
         """parse metadata from comment for indexing"""
         if not comment.get("text"):
             # comment text can be empty
-            print(f"{self.youtube_id}: Failed to extract text, {comment}")
+            logger.warning(f"{self.youtube_id}: Failed to extract text, {comment}")
             return False
 
         time_text_datetime = datetime.utcfromtimestamp(comment["timestamp"])
@@ -144,7 +148,7 @@ class Comments:
 
     def upload_comments(self):
         """upload comments to es"""
-        print(f"{self.youtube_id}: upload comments")
+        logger.info(f"{self.youtube_id}: upload comments")
         _, _ = ElasticWrap(self.es_path).put(self.json_data)
 
         vid_path = f"ta_video/_update/{self.youtube_id}"
@@ -155,14 +159,14 @@ class Comments:
 
     def delete_comments(self):
         """delete comments from es"""
-        print(f"{self.youtube_id}: delete comments")
+        logger.info(f"{self.youtube_id}: delete comments")
         _, _ = ElasticWrap(self.es_path).delete(refresh=True)
 
     def get_es_comments(self):
         """get comments from ES"""
         response, statuscode = ElasticWrap(self.es_path).get()
         if statuscode == 404:
-            print(f"comments: not found {self.youtube_id}")
+            logger.warning(f"comments: not found {self.youtube_id}")
             return False
 
         return response.get("_source")

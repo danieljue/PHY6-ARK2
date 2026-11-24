@@ -9,6 +9,8 @@ Run inside the ta container:
     python manage.py shell -c "exec(open('/tmp/backfill.py').read()); run(mode='comments')"
 """
 
+import logging
+
 import json
 import os
 import time
@@ -18,6 +20,8 @@ from common.src.es_connect import ElasticWrap
 from video.src.comments import Comments
 from video.src.index import YoutubeVideo
 
+logger = logging.getLogger(__name__)
+
 LOG_PATH = "/tmp/backfill_supplements.log"
 STATE_PATH = "/tmp/backfill_supplements_state.json"
 
@@ -25,7 +29,7 @@ STATE_PATH = "/tmp/backfill_supplements_state.json"
 def log(msg):
     """append to log file and stdout"""
     line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
-    print(line, flush=True)
+    logger.info(line)
     with open(LOG_PATH, "a", encoding="utf-8") as handle:
         handle.write(line + "\n")
 

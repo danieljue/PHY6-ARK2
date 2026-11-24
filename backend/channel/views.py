@@ -1,5 +1,7 @@
 """all channel API views"""
 
+import logging
+
 from channel.serializers import (
     ChannelAggSerializer,
     ChannelListQuerySerializer,
@@ -21,6 +23,8 @@ from drf_spectacular.utils import (
 )
 from rest_framework.response import Response
 from task.tasks import index_channel_playlists, subscribe_to
+
+logger = logging.getLogger(__name__)
 
 
 class ChannelApiListView(ApiBaseView):
@@ -70,7 +74,7 @@ class ChannelApiListView(ApiBaseView):
             to_add = data["data"]
         except KeyError:
             message = "missing expected data key"
-            print(message)
+            logger.info(message)
             return Response({"message": message}, status=400)
 
         pending = []
@@ -90,7 +94,7 @@ class ChannelApiListView(ApiBaseView):
     @staticmethod
     def _unsubscribe(channel_id: str):
         """unsubscribe"""
-        print(f"[{channel_id}] unsubscribe from channel")
+        logger.info(f"[{channel_id}] unsubscribe from channel")
         YoutubeChannel(channel_id).change_subscribe(new_subscribe_state=False)
 
 

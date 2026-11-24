@@ -8,7 +8,7 @@ directly without expansion, for vocabulary the model handles badly (acronyms,
 product names).
 """
 
-from download.src.related_terms_strategy import TitleKeywordBased
+from download.src.strategies.keyword import TitleKeywordBased
 
 
 class TopicStrategy(TitleKeywordBased):

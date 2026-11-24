@@ -5,6 +5,8 @@ Functionality:
 - Process import media files
 """
 
+import logging
+
 import json
 import os
 import re
@@ -21,6 +23,8 @@ from video.src.comments import Comments
 from video.src.index import YoutubeVideo
 from video.src.meta_embed import IndexFromEmbed
 from yt_dlp.utils import ISO639Utils
+
+logger = logging.getLogger(__name__)
 
 
 class ImportFolderScanner:
@@ -99,7 +103,7 @@ class ImportFolderScanner:
 
             if base_name != last_base:
                 if last_base:
-                    print(f"manual import: {current_video}")
+                    logger.info(f"manual import: {current_video}")
                     self.to_import.append(current_video)
 
                 current_video = self._get_template()
@@ -111,7 +115,7 @@ class ImportFolderScanner:
                 current_video[key] = file_path
 
         if current_video.get("media"):
-            print(f"manual import: {current_video}")
+            logger.info(f"manual import: {current_video}")
             self.to_import.append(current_video)
 
     def _detect_base_name(self, file_path):
@@ -140,7 +144,7 @@ class ImportFolderScanner:
         config = AppConfig().config
         for idx, current_video in enumerate(self.to_import):
             if not current_video["media"]:
-                print(f"{current_video}: no matching media file found.")
+                logger.info(f"{current_video}: no matching media file found.")
                 raise ValueError
 
             if self.task:
@@ -152,7 +156,7 @@ class ImportFolderScanner:
             self._get_subtitles(current_video)
             self._convert_video(current_video)
 
-            print(f"manual import: {current_video}")
+            logger.info(f"manual import: {current_video}")
             ManualImport(
                 current_video,
                 config,
@@ -206,7 +210,7 @@ class ImportFolderScanner:
             youtube_id = file_name_search.group(1)
             return youtube_id
 
-        print(f"id extraction failed from filename: {file_name}")
+        logger.warning(f"id extraction failed from filename: {file_name}")
 
         return False
 
@@ -318,7 +322,7 @@ class ImportFolderScanner:
         base_path, ext = os.path.splitext(media_path)
 
         if ext == ".webm":
-            print(f"{media_path}: subtitle extract from webm not supported")
+            logger.info(f"{media_path}: subtitle extract from webm not supported")
             return
 
         for idx, stream in enumerate(streams["streams"]):
@@ -470,7 +474,7 @@ class ManualImport:
 
         if not video.json_data:
             message = f"[{video_id}]: no video remote data extracted"
-            print(message)
+            logger.info(message)
 
             raise ValueError(message)
 

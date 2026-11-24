@@ -3,6 +3,8 @@ functionality:
 - generic base class to inherit from for video, channel and playlist
 """
 
+import logging
+
 import math
 
 from appsettings.src.config import AppConfig
@@ -10,6 +12,8 @@ from common.src.es_connect import ElasticWrap
 from download.src.yt_dlp_base import YtWrap
 from rest_framework.exceptions import ValidationError
 from user.src.user_config import UserConfig
+
+logger = logging.getLogger(__name__)
 
 
 class YouTubeItem:
@@ -37,7 +41,7 @@ class YouTubeItem:
 
     def get_from_youtube(self, obs_overwrite: dict | None = None):
         """use yt-dlp to get meta data from youtube"""
-        print(f"{self.youtube_id}: get metadata from youtube")
+        logger.info(f"{self.youtube_id}: get metadata from youtube")
         obs_request = self.yt_obs.copy()
         if self.config["downloads"]["extractor_lang"]:
             langs = self.config["downloads"]["extractor_lang"]
@@ -56,7 +60,7 @@ class YouTubeItem:
 
     def get_from_es(self, print_error: bool = True) -> None:
         """get indexed data from elastic search"""
-        print(f"{self.youtube_id}: get metadata from es")
+        logger.info(f"{self.youtube_id}: get metadata from es")
         resp, _ = ElasticWrap(f"{self.es_path}").get(print_error=print_error)
         source = resp.get("_source")
         self.json_data = source
@@ -67,7 +71,7 @@ class YouTubeItem:
 
     def deactivate(self):
         """deactivate document in es"""
-        print(f"{self.youtube_id}: deactivate document")
+        logger.info(f"{self.youtube_id}: deactivate document")
         key_match = {
             "ta_video": "active",
             "ta_channel": "channel_active",
@@ -90,7 +94,7 @@ class YouTubeItem:
 
     def del_in_es(self):
         """delete item from elastic search"""
-        print(f"{self.youtube_id}: delete from es")
+        logger.info(f"{self.youtube_id}: delete from es")
         _, _ = ElasticWrap(self.es_path).delete(refresh=True)
 
 

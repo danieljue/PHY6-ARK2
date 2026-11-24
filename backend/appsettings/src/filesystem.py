@@ -3,6 +3,8 @@ Functionality:
 - scan the filesystem to delete or index
 """
 
+import logging
+
 import os
 
 from appsettings.src.config import AppConfig
@@ -13,6 +15,8 @@ from download.src.queue_interact import PendingInteract
 from video.src.comments import Comments
 from video.src.index import YoutubeVideo, index_new_video
 from video.src.meta_embed import IndexFromEmbed
+
+logger = logging.getLogger(__name__)
 
 
 class Scanner:
@@ -83,7 +87,7 @@ class Scanner:
     def delete(self) -> None:
         """delete videos from index"""
         if not self.to_delete:
-            print("[scanner] nothing to delete")
+            logger.info("[scanner] nothing to delete")
             return
 
         if self.task:
@@ -97,7 +101,7 @@ class Scanner:
     def index(self) -> None:
         """index new"""
         if not self.to_index:
-            print("[scanner] nothing to index")
+            logger.info("[scanner] nothing to index")
             return
 
         total = len(self.to_index)
@@ -164,7 +168,7 @@ class Scanner:
             return
 
         message = f"[scanner] Failed to index {youtube_id}, no metadata"
-        print(f"[scanner] {message}")
+        logger.info(f"[scanner] {message}")
         self.task.send_progress(
             message_lines=[message, "Continue..."],
             level="error",

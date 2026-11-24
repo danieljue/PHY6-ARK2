@@ -5,12 +5,16 @@ functionality:
 - re-fetch only the missing supplement, never media or documents
 """
 
+import logging
+
 import time
 
 from common.src.es_connect import ElasticWrap
 from common.src.ta_redis import RedisBase
 from video.src.comments import Comments
 from video.src.index import YoutubeVideo
+
+logger = logging.getLogger(__name__)
 
 # last attempt per video id, short cooldown: a gap may just be a transient 429
 COOLDOWN_KEY = "phy6:supplement_cooldown"
@@ -152,7 +156,7 @@ def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
         try:
             gaps = find_gaps(kind, limit=limit)
         except Exception as exc:  # pylint: disable=broad-except
-            print(f"[supplement_sweep] {kind} gap query error: {exc}", flush=True)
+            logger.error(f"[supplement_sweep] {kind} gap query error: {exc}")
             summary["results"].append(
                 {"kind": kind, "yt_id": None, "result": f"error ({exc})"}
             )
@@ -165,7 +169,7 @@ def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
                     result = fix_comments(yt_id)
             except Exception as exc:  # pylint: disable=broad-except
                 result = f"error ({exc})"
-            print(f"[supplement_sweep] {kind} {yt_id}: {result}", flush=True)
+            logger.info(f"[supplement_sweep] {kind} {yt_id}: {result}")
             summary["results"].append(
                 {"kind": kind, "yt_id": yt_id, "result": result}
             )

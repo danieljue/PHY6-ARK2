@@ -6,6 +6,8 @@ functionality:
 - move to archive
 """
 
+import logging
+
 import os
 import shutil
 from datetime import datetime
@@ -32,6 +34,8 @@ from playlist.src.index import YoutubePlaylist
 from video.src.comments import CommentList, Comments
 from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo, index_new_video
+
+logger = logging.getLogger(__name__)
 
 
 _STRATEGY_MANAGER = None
@@ -85,7 +89,7 @@ class VideoDownloader(DownloaderBase):
         except ValueError as exc:
             # Sustained climb in the penalty trend: stop rather than keep
             # hammering. The rest of the queue stays queued for the next run.
-            print(f"[download] {exc} - pausing this run, queue is preserved")
+            logger.info(f"[download] {exc} - pausing this run, queue is preserved")
             if self.task:
                 self.task.send_progress(
                     ["Throttling", "Request penalties climbing - pausing this run"]
@@ -101,7 +105,7 @@ class VideoDownloader(DownloaderBase):
             # the floor stops here and leaves the queue intact - the opposite of the
             # stock behaviour, which keeps pulling until the disk or yt-dlp gives out.
             if not can_download("run_queue"):
-                print("[budget] stopping run before the next video; queue untouched")
+                logger.info("[budget] stopping run before the next video; queue untouched")
                 self._reset_auto()
                 break
 
@@ -116,7 +120,7 @@ class VideoDownloader(DownloaderBase):
 
             youtube_id = video_data["youtube_id"]
             channel_id = video_data["channel_id"]
-            print(f"{youtube_id}: Downloading video")
+            logger.info(f"{youtube_id}: Downloading video")
             self._notify(video_data, "Validate download format")
 
             success, yt_info = self._dl_single_vid(youtube_id, channel_id)
@@ -135,7 +139,7 @@ class VideoDownloader(DownloaderBase):
             except Exception as exc:  # pylint: disable=broad-except
                 # Never lose a downloaded file over an unexpected info shape:
                 # fall back to the old behaviour of re-extracting metadata.
-                print(
+                logger.info(
                     f"[download] reusing download metadata failed for {youtube_id}: {exc}"
                 )
                 vid_dict = index_new_video(youtube_id, video_type=video_type)
@@ -151,7 +155,7 @@ class VideoDownloader(DownloaderBase):
             try:
                 write_video_sidecar(vid_dict)
             except OSError as exc:
-                print(f"[download] sidecar write failed for {youtube_id}: {exc}")
+                logger.error(f"[download] sidecar write failed for {youtube_id}: {exc}")
             # PHY6: fetch comments in the SAME pass as the media. Stock TA only
             # pulls comments from DownloadPostProcess, which runs after the whole
             # queue drains - on a subscription-fed archive that never happens (the
@@ -161,7 +165,7 @@ class VideoDownloader(DownloaderBase):
                 try:
                     Comments(youtube_id, config=self.config).build_json(upload=True)
                 except Exception as exc:  # pylint: disable=broad-except
-                    print(f"[download] comment fetch failed for {youtube_id}: {exc}")
+                    logger.error(f"[download] comment fetch failed for {youtube_id}: {exc}")
             downloaded += 1
 
         # post processing
@@ -199,7 +203,7 @@ class VideoDownloader(DownloaderBase):
         try:
             video, message = PriorityQueue().get_next(auto_only)
         except Exception as exc:  # pylint: disable=broad-except
-            print(f"[download] priority tier skipped: {exc}")
+            logger.warning(f"[download] priority tier skipped: {exc}")
             video = False
         if video:
             return video
@@ -207,7 +211,7 @@ class VideoDownloader(DownloaderBase):
         video, message = _strategy().get_strategy().get_next(auto_only)
         if not video:
             if message:
-                print(f"[download] strategy {message}")
+                logger.info(f"[download] strategy {message}")
             return False
         return video
 
@@ -349,9 +353,9 @@ class VideoDownloader(DownloaderBase):
             "ta_download/_update_by_query", data, "[download] reset auto start"
         )
         if updated:
-            print(f"[download] reset auto start on {updated} videos.")
+            logger.info(f"[download] reset auto start on {updated} videos.")
         if partial:
-            print("[download] WARNING: some queue rows keep auto_start=true")
+            logger.warning("[download] WARNING: some queue rows keep auto_start=true")
 
 
 class DownloadPostProcess(DownloaderBase):
@@ -374,7 +378,7 @@ class DownloadPostProcess(DownloaderBase):
         if not autodelete_days:
             return
 
-        print(f"auto delete older than {autodelete_days} days")
+        logger.info(f"auto delete older than {autodelete_days} days")
         now_lte = str(self.now - autodelete_days * 24 * 60 * 60)
         channel_overwrite = "channel.channel_overwrites.autodelete_days"
         data = {
@@ -401,7 +405,7 @@ class DownloadPostProcess(DownloaderBase):
                 if autodelete_days is None:
                     continue
 
-                print(f"{channel_id}: delete older than {autodelete_days}d")
+                logger.info(f"{channel_id}: delete older than {autodelete_days}d")
                 now_lte = str(self.now - autodelete_days * 24 * 60 * 60)
                 must_list = [
                     {"range": {"player.watched_date": {"lte": now_lte}}},
@@ -423,10 +427,10 @@ class DownloadPostProcess(DownloaderBase):
 
         for video in to_delete:
             youtube_id = video["youtube_id"]
-            print(f"{youtube_id}: auto delete video")
+            logger.info(f"{youtube_id}: auto delete video")
             YoutubeVideo(youtube_id).delete_media_file()
 
-        print("add deleted to ignore list")
+        logger.info("add deleted to ignore list")
 
         parsed_ids: list[ParsedURLType] = []
 
@@ -464,7 +468,7 @@ class DownloadPostProcess(DownloaderBase):
                     f"{playlist_id}: skip failed playlist import",
                     str(err),
                 ]
-                print(message)
+                logger.info(message)
                 if self.task:
                     self.task.send_progress(message)
 
@@ -510,7 +514,7 @@ class DownloadPostProcess(DownloaderBase):
             channel = YoutubeChannel(channel_id)
             channel.get_from_es()
             if not channel.json_data:
-                print(f"{channel_id}: skip failed channel import")
+                logger.warning(f"{channel_id}: skip failed channel import")
                 continue
 
             overwrites = channel.get_overwrites()
@@ -545,7 +549,7 @@ class DownloadPostProcess(DownloaderBase):
             playlist = YoutubePlaylist(playlist_id)
             playlist.get_from_es()
             if not playlist.json_data:
-                print(f"{playlist_id}: skip failed playlist import")
+                logger.warning(f"{playlist_id}: skip failed playlist import")
                 continue
 
             playlist.add_vids_to_playlist()

@@ -3,6 +3,8 @@ Loose collection of helper functions
 - don't import AppConfig class here to avoid circular imports
 """
 
+import logging
+
 import json
 import os
 import random
@@ -15,6 +17,8 @@ from urllib.parse import urlparse
 
 import requests
 from common.src.es_connect import IndexPaginate
+
+logger = logging.getLogger(__name__)
 
 
 def ignore_filelist(filelist: list[str]) -> list[str]:
@@ -150,7 +154,7 @@ def deep_merge(target: dict, source: dict) -> None:
 
 def clear_dl_cache(cache_dir: str) -> int:
     """clear leftover files from dl cache"""
-    print("clear download cache")
+    logger.info("clear download cache")
     download_cache_dir = os.path.join(cache_dir, "download")
     leftover_files = ignore_filelist(os.listdir(download_cache_dir))
     for cached in leftover_files:

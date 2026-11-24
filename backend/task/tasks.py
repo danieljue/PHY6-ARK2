@@ -6,6 +6,8 @@ Functionality:
 - handle task locking
 """
 
+import logging
+
 import random
 from time import sleep
 
@@ -30,6 +32,8 @@ from task.src.task_config import TASK_CONFIG
 from task.src.task_manager import TaskManager
 from video.src.meta_embed import MetadataEmbed
 
+logger = logging.getLogger(__name__)
+
 
 class BaseTask(Task):
     """base class to inherit each class from"""
@@ -38,28 +42,28 @@ class BaseTask(Task):
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
         """callback for task failure"""
-        print(f"{task_id} Failed callback")
+        logger.warning(f"{task_id} Failed callback")
         message, key = self._build_message(level="error")
         message.update({"messages": [f"Task failed: {exc}"]})
         RedisArchivist().set_message(key, message, expire=20)
 
     def on_success(self, retval, task_id, args, kwargs):
         """callback task completed"""
-        print(f"{task_id} success callback")
+        logger.info(f"{task_id} success callback")
         message, key = self._build_message()
         message.update({"messages": ["Task completed"]})
         RedisArchivist().set_message(key, message, expire=5)
 
     def before_start(self, task_id, args, kwargs):
         """callback before initiating task"""
-        print(f"{self.name} create callback")
+        logger.info(f"{self.name} create callback")
         message, key = self._build_message()
         message.update({"messages": ["New task received."]})
         RedisArchivist().set_message(key, message)
 
     def after_return(self, status, retval, task_id, args, kwargs, einfo):
         """callback after task returns"""
-        print(f"{task_id} return callback")
+        logger.info(f"{task_id} return callback")
         task_title = TASK_CONFIG.get(self.name).get("title")
         Notifications(self.name).send(task_id, task_title)
 
@@ -88,7 +92,7 @@ class BaseTask(Task):
 
         delay = random.randint(0, window)
         if delay:
-            print(f"[task][{self.name}] scheduled start jitter: {delay}s")
+            logger.info(f"[task][{self.name}] scheduled start jitter: {delay}s")
             sleep(delay)
         return delay
 
@@ -131,7 +135,7 @@ def update_subscribed(self):
     """look for missing videos and add to pending"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] rescan already running")
+        logger.info(f"[task][{self.name}] rescan already running")
         self.send_progress(["Rescan already in progress."])
         return None
 
@@ -160,7 +164,7 @@ def download_pending(self, auto_only=False):
     """download latest pending videos"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] download queue already running")
+        logger.info(f"[task][{self.name}] download queue already running")
         self.send_progress(["Download Queue is already running."])
         return None
 
@@ -178,7 +182,7 @@ def download_pending(self, auto_only=False):
         downloaded, failed = downloader.run_queue(auto_only=auto_only)
 
         if failed and not self.is_stopped():
-            print(f"[task][{self.name}] Videos failed, retry.")
+            logger.warning(f"[task][{self.name}] Videos failed, retry.")
             self.send_progress(["Videos failed, retry."])
             raise self.retry()
 
@@ -230,13 +234,13 @@ def check_reindex(self, data=False, extract_videos=False):
     """run the reindex main command"""
     if data:
         # started from frontend through API
-        print(f"[task][{self.name}] reindex {data}")
+        logger.info(f"[task][{self.name}] reindex {data}")
         self.send_progress(["Add items to the reindex Queue."])
         ReindexManual(extract_videos=extract_videos).extract_data(data)
 
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] reindex queue is already running")
+        logger.info(f"[task][{self.name}] reindex queue is already running")
         self.send_progress(["Reindex Queue is already running."])
         return
 
@@ -245,7 +249,7 @@ def check_reindex(self, data=False, extract_videos=False):
     if not data:
         # started from scheduler
         populate = ReindexPopulate()
-        print(f"[task][{self.name}] reindex outdated documents")
+        logger.info(f"[task][{self.name}] reindex outdated documents")
         self.send_progress(["Add recent documents to the reindex Queue."])
         populate.get_interval()
         populate.add_recent()
@@ -263,7 +267,7 @@ def manual_import(self, ignore_error, prefer_local):
     """called from settings page, to go through import folder"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] manual import is already running")
+        logger.info(f"[task][{self.name}] manual import is already running")
         self.send_progress(["Manual import is already running."])
         return
 
@@ -278,7 +282,7 @@ def run_backup(self, reason="auto"):
     """called from settings page, dump backup to zip file"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] backup is already running")
+        logger.info(f"[task][{self.name}] backup is already running")
         self.send_progress(["Backup is already running."])
         return
 
@@ -291,7 +295,7 @@ def run_restore_backup(self, filename):
     """called from settings page, dump backup to zip file"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] restore is already running")
+        logger.info(f"[task][{self.name}] restore is already running")
         self.send_progress(["Restore is already running."])
         return None
 
@@ -299,7 +303,7 @@ def run_restore_backup(self, filename):
     self.send_progress(["Reset your Index"])
     ElasticIndexWrap().reset()
     ElasticBackup(task=self).restore(filename)
-    print("index restore finished")
+    logger.info("index restore finished")
 
     return f"backup restore completed: {filename}"
 
@@ -309,7 +313,7 @@ def rescan_filesystem(self, ignore_error, prefer_local):
     """check the media folder for mismatches"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] filesystem rescan already running")
+        logger.info(f"[task][{self.name}] filesystem rescan already running")
         self.send_progress(["Filesystem Rescan is already running."])
         return
 
@@ -327,7 +331,7 @@ def thumbnail_check(self):
     """validate thumbnails"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] thumbnail check is already running")
+        logger.info(f"[task][{self.name}] thumbnail check is already running")
         self.send_progress(["Thumbnail check is already running."])
         return
 
@@ -343,7 +347,7 @@ def re_sync_metadata(self):
     """resync metadata to media files"""
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] metadata re-embed is already running")
+        logger.info(f"[task][{self.name}] metadata re-embed is already running")
         self.send_progress(["Metadata re-embed is already running."])
         return
 
@@ -380,7 +384,7 @@ def supplement_sweep(self, limit: int = 20, pause: int = 5):
 
     manager = TaskManager()
     if manager.is_pending(self):
-        print(f"[task][{self.name}] supplement sweep is already running")
+        logger.info(f"[task][{self.name}] supplement sweep is already running")
         return
     manager.init(self)
     self.send_progress(["Checking for missing subtitles and comments."])

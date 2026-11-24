@@ -1,5 +1,7 @@
 """all download API views"""
 
+import logging
+
 import re
 
 from common.serializers import (
@@ -34,6 +36,8 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.tasks import download_pending, extrac_dl
 from user.src.user_config import DEFAULT_PAGE_SIZE, UserConfig
+
+logger = logging.getLogger(__name__)
 
 # --- queue search -----------------------------------------------------------
 # The queue search box used to run {"match_phrase_prefix": {"title": q}}. That
@@ -280,12 +284,12 @@ class DownloadApiListView(ApiBaseView):
         auto_start = validated_query.get("autostart")
         flat = validated_query.get("flat", False)
         force = validated_query.get("force", False)
-        print(f"auto_start: {auto_start}, flat: {flat}, force: {force}")
+        logger.info(f"auto_start: {auto_start}, flat: {flat}, force: {force}")
         to_add = validated_data["data"]
 
         pending = [i["youtube_id"] for i in to_add if i["status"] == "pending"]
         url_str = " ".join(pending)
-        print(f"url_str: {url_str}")
+        logger.info(f"url_str: {url_str}")
         task = extrac_dl.delay(
             url_str, auto_start=auto_start, flat=flat, force=force
         )
@@ -357,7 +361,7 @@ class DownloadApiListView(ApiBaseView):
         if vid_type:
             message += f" - filter by vid_type: {vid_type}"
 
-        print(message)
+        logger.info(message)
         PendingInteract(status=query_filter).delete_bulk(
             channel_id=channel, vid_type=vid_type
         )
@@ -433,7 +437,7 @@ class DownloadApiView(ApiBaseView):
             )
             return Response(error.data, status=404)
 
-        print(f"{video_id}: change status to {item_status}")
+        logger.info(f"{video_id}: change status to {item_status}")
         PendingInteract(video_id, item_status).update_status()
         if item_status == "priority":
             download_pending.delay(auto_only=True)
@@ -453,7 +457,7 @@ class DownloadApiView(ApiBaseView):
     def delete(request, video_id):
         # pylint: disable=unused-argument
         """delete single video from queue"""
-        print(f"{video_id}: delete from queue")
+        logger.info(f"{video_id}: delete from queue")
         PendingInteract(video_id).delete_item()
 
         return Response(status=204)

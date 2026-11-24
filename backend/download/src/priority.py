@@ -17,12 +17,16 @@ The download loop asks this tier first and falls back to the strategy untouched,
 so an archive with nothing bumped behaves exactly as before.
 """
 
+import logging
+
 import json
 import re
 import time
 import uuid
 
 from common.src.es_connect import ElasticWrap, update_by_query
+
+logger = logging.getLogger(__name__)
 
 PRIORITY_FIELD = "dl_priority"
 QUEUE_INDEX = "ta_download"
@@ -78,11 +82,11 @@ def ensure_mapping() -> bool:
             print_error=False
         )
     except Exception as exc:  # pylint: disable=broad-except
-        print(f"[priority] mapping read failed: {exc}")
+        logger.error(f"[priority] mapping read failed: {exc}")
         return False
 
     if status != 200 or not isinstance(response, dict):
-        print(f"[priority] mapping read failed: status {status}")
+        logger.warning(f"[priority] mapping read failed: status {status}")
         return False
 
     for node in response.values():
@@ -101,10 +105,10 @@ def ensure_mapping() -> bool:
             {"properties": {PRIORITY_FIELD: {"type": "long"}}}
         )
     except ValueError as exc:
-        print(f"[priority] mapping update failed: {exc}")
+        logger.error(f"[priority] mapping update failed: {exc}")
         return False
     if status != 200:
-        print(f"[priority] mapping update failed: status {status}")
+        logger.warning(f"[priority] mapping update failed: status {status}")
         return False
     _MAPPING_OK = True
     return True
@@ -214,7 +218,7 @@ class PriorityQueue:
         }
         response, status = ElasticWrap(f"{QUEUE_INDEX}/_search").post(data)
         if status != 200:
-            print(f"[priority] queue query failed: {str(response)[:200]}")
+            logger.warning(f"[priority] queue query failed: {str(response)[:200]}")
             return False, "priority query failed"
         hits = response.get("hits", {}).get("hits", [])
         if not hits:
@@ -278,7 +282,7 @@ class PriorityBump:
         lines = []
         for idx, youtube_id in enumerate(youtube_ids):
             if not _ID_OK.match(str(youtube_id)):
-                print(f"[priority] refusing malformed id {youtube_id!r}")
+                logger.warning(f"[priority] refusing malformed id {youtube_id!r}")
                 continue
             stamp = base + (len(youtube_ids) - idx)
             lines.append(
@@ -292,13 +296,13 @@ class PriorityBump:
             body, ndjson=True
         )
         if status != 200:
-            print(f"[priority] bulk bump failed: {str(response)[:300]}")
+            logger.warning(f"[priority] bulk bump failed: {str(response)[:300]}")
             return 0
         items = response.get("items", []) if isinstance(response, dict) else []
         errors = [i for i in items if i.get("update", {}).get("error")]
         self.updated = len(items) - len(errors)
         if errors:
-            print(f"[priority] {len(errors)} bulk bump errors, first: {errors[0]}")
+            logger.warning(f"[priority] {len(errors)} bulk bump errors, first: {errors[0]}")
         return self.updated
 
     def by_query(self, query: dict, value=None, download_now=True) -> int:
@@ -343,7 +347,7 @@ class QueueRules:
         try:
             _, status = ElasticWrap(RULE_INDEX).get(print_error=False)
         except Exception as exc:  # pylint: disable=broad-except
-            print(f"[rule] index check failed: {exc}")
+            logger.error(f"[rule] index check failed: {exc}")
             return
         if status == 200:
             return
@@ -363,7 +367,7 @@ class QueueRules:
                 }
             )
         except ValueError as exc:
-            print(f"[rule] index create failed: {exc}")
+            logger.error(f"[rule] index create failed: {exc}")
 
     def list_rules(self) -> list:
         """all rules, highest priority first"""
@@ -375,7 +379,7 @@ class QueueRules:
         response, status = ElasticWrap(f"{RULE_INDEX}/_search").post(data)
         if status != 200 or not isinstance(response, dict):
             if status != 404:  # 404 just means no rule has been created yet
-                print(f"[rule] list failed: {str(response)[:200]}")
+                logger.warning(f"[rule] list failed: {str(response)[:200]}")
             return []
         rules = []
         for hit in response.get("hits", {}).get("hits", []):

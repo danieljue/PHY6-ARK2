@@ -4,6 +4,8 @@ functionality:
 - index and update in es
 """
 
+import logging
+
 import os
 from datetime import datetime
 
@@ -15,6 +17,8 @@ from common.src.index_generic import YouTubeItem
 from download.src.thumbnails import ThumbManager
 from download.src.yt_dlp_base import YtWrap
 from video.src.constants import VideoTypeEnum
+
+logger = logging.getLogger(__name__)
 
 
 class YoutubeChannel(YouTubeItem):
@@ -136,7 +140,7 @@ class YoutubeChannel(YouTubeItem):
 
     def _video_fallback(self, fallback):
         """use video metadata as fallback"""
-        print(f"{self.youtube_id}: fallback to video metadata")
+        logger.info(f"{self.youtube_id}: fallback to video metadata")
         self.json_data = {
             "channel_active": False,
             "channel_last_refresh": int(datetime.now().timestamp()),
@@ -173,7 +177,7 @@ class YoutubeChannel(YouTubeItem):
             update_path, data, f"{self.youtube_id}: sync channel to videos"
         )
         if partial:
-            print(f"{self.youtube_id}: channel sync to videos only partly applied")
+            logger.info(f"{self.youtube_id}: channel sync to videos only partly applied")
 
     def change_subscribe(self, new_subscribe_state: bool):
         """change subscribe status"""
@@ -187,7 +191,7 @@ class YoutubeChannel(YouTubeItem):
 
     def delete_channel(self):
         """delete channel and all videos"""
-        print(f"{self.youtube_id}: delete channel")
+        logger.info(f"{self.youtube_id}: delete channel")
         self.get_from_es()
         if not self.json_data:
             raise FileNotFoundError
@@ -196,13 +200,13 @@ class YoutubeChannel(YouTubeItem):
 
     def index_channel_playlists(self):
         """add all playlists of channel to index"""
-        print(f"{self.youtube_id}: index all playlists")
+        logger.info(f"{self.youtube_id}: index all playlists")
         self.get_from_es()
         channel_name = self.json_data["channel_name"]
         self.task.send_progress([f"{channel_name}: Looking for Playlists"])
         self.get_all_playlists()
         if not self.all_playlists:
-            print(f"{self.youtube_id}: no playlists found.")
+            logger.info(f"{self.youtube_id}: no playlists found.")
             return
 
         total = len(self.all_playlists)
@@ -211,7 +215,7 @@ class YoutubeChannel(YouTubeItem):
                 self._notify_single_playlist(idx, total)
 
             self._index_single_playlist(playlist)
-            print("add playlist: " + playlist[1])
+            logger.info("add playlist: " + playlist[1])
             rand_sleep(self.config)
 
     def get_all_playlists(self):
@@ -250,7 +254,7 @@ class YoutubeChannel(YouTubeItem):
                 f"{self.youtube_id}: skip failed playlist import",
                 str(err),
             ]
-            print(message)
+            logger.info(message)
             if self.task:
                 self.task.send_progress(message)
 
@@ -307,7 +311,7 @@ class ChannelDelete(YouTubeItem):
     def delete(self):
         """delete channel and all videos"""
         folder_path = self._get_folder_path()
-        print(f"{self.youtube_id}: delete all media files")
+        logger.info(f"{self.youtube_id}: delete all media files")
         try:
             all_videos = os.listdir(folder_path)
             for video in all_videos:
@@ -315,11 +319,11 @@ class ChannelDelete(YouTubeItem):
                 os.remove(video_path)
             os.rmdir(folder_path)
         except FileNotFoundError:
-            print(f"no videos found for {folder_path}")
+            logger.info(f"no videos found for {folder_path}")
 
-        print(f"{self.youtube_id}: delete indexed playlists")
+        logger.info(f"{self.youtube_id}: delete indexed playlists")
         self._delete_playlists()
-        print(f"{self.youtube_id}: delete indexed videos")
+        logger.info(f"{self.youtube_id}: delete indexed videos")
         self._delete_es_videos()
         self._delete_es_comments()
         self._delete_es_subtitles()

@@ -15,6 +15,8 @@ from rest_framework.authentication import (
 )
 from rest_framework.views import APIView
 
+logger = logging.getLogger(__name__)
+
 DRF_LOGGER = logging.getLogger("django.security.csrf")
 
 
@@ -87,7 +89,7 @@ class ApiBaseView(APIView):
                 response, match_video_user_progress=progress_match
             ).process()
         except KeyError:
-            print(f"item not found: {document_id}")
+            logger.warning(f"item not found: {document_id}")
 
         self.status_code = status_code
 

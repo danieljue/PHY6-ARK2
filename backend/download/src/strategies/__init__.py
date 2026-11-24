@@ -12,6 +12,7 @@ Layout:
     media_type - streams / shorts / videos first
     duration   - channel rarity and clip length
     random     - random score per queue fetch
+    keyword    - TitleKeywordBased, the word2vec ordering
     topics     - keyword topics for the word2vec strategies
     registry   - StrategyManager (dl_order -> instance) and MetaRandom
 """

@@ -5,6 +5,8 @@ functionality:
 - backup and restore metadata
 """
 
+import logging
+
 from enum import Enum, auto
 
 from common.src.es_connect import ElasticWrap
@@ -12,6 +14,8 @@ from common.src.helper import get_mapping
 from deepdiff import DeepDiff
 from deepdiff.model import DiffLevel
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 
 class MappingAction(Enum):
@@ -114,11 +118,11 @@ class ElasticIndex:
             if key == "number_of_replicas":
                 continue
             if key not in now_set.keys():
-                print(key, value)
+                logger.info(key, value)
                 return True
 
             if not value == now_set[key]:
-                print(key, value)
+                logger.info(key, value)
                 return True
 
         return False
@@ -134,9 +138,9 @@ class ElasticIndex:
             view="tree",
         )
         if diff:
-            print(f"[{self.index_namespace}] detected mapping change")
+            logger.info(f"[{self.index_namespace}] detected mapping change")
             if settings.DEBUG:
-                print(f"[{self.index_namespace}] mapping change: {diff}")
+                logger.info(f"[{self.index_namespace}] mapping change: {diff}")
 
         return diff
 
@@ -197,7 +201,7 @@ class ElasticIndex:
 
     def rebuild_index(self, removed_fields: set[str]):
         """rebuild with new mapping"""
-        print(f"[{self.index_namespace}] applying new mappings to index")
+        logger.info(f"[{self.index_namespace}] applying new mappings to index")
         current_version = self.get_current_version()
 
         new_version = current_version + 1 if current_version else 2
@@ -213,10 +217,10 @@ class ElasticIndex:
         if by_version is not None:
             path += f"_v{by_version}"
 
-        print(f"[{path}] delete index")
+        logger.info(f"[{path}] delete index")
         response, status_code = ElasticWrap(path).delete()
         if status_code not in [200, 201]:
-            print(f"{status_code}: {response}")
+            logger.info(f"{status_code}: {response}")
             raise ValueError("index delete failed")
 
     def create_blank(self, new_version: int | None = None):
@@ -234,13 +238,13 @@ class ElasticIndex:
                 # no indexing for config
                 data["mappings"]["dynamic"] = False
 
-        print(f"[{path}] create new blank index")
+        logger.info(f"[{path}] create new blank index")
         if settings.DEBUG:
-            print(f"[{path}] creat new blank index with data: {data}")
+            logger.info(f"[{path}] creat new blank index with data: {data}")
 
         response, status_code = ElasticWrap(path).put(data)
         if status_code not in [200, 201]:
-            print(f"{status_code}: {response}")
+            logger.info(f"{status_code}: {response}")
             raise ValueError(f"create blank index {path} failed")
 
     def reindex(self, new_version: int, removed_fields: set[str]):
@@ -259,17 +263,17 @@ class ElasticIndex:
         if removed_fields:
             msg += f", remove unexpected fields: {removed_fields}"
 
-        print(msg)
+        logger.info(msg)
 
         if settings.DEBUG:
-            print(f"send data: {data}")
+            logger.info(f"send data: {data}")
 
         path = "_reindex?refresh=true"
         # a whole index can take minutes on this cluster; ElasticWrap's default
         # 60s would abort a legitimate reindex with a socket timeout
         response, status_code = ElasticWrap(path).post(data=data, timeout=1800)
         if status_code not in [200, 201]:
-            print(f"{status_code}: {response}")
+            logger.info(f"{status_code}: {response}")
             raise ValueError("reindex failed failed")
 
     def create_alias(self, new_version: int):
@@ -293,13 +297,13 @@ class ElasticIndex:
         if index_old:
             message += f", remove old alias {index_old}"
 
-        print(f"[{self.index_namespace}] {message}")
+        logger.info(f"[{self.index_namespace}] {message}")
         if settings.DEBUG:
-            print(f"create alias with data: {data}")
+            logger.info(f"create alias with data: {data}")
 
         response, status_code = ElasticWrap("_aliases").post(data=data)
         if status_code not in [200, 201]:
-            print(f"{status_code}: {response}")
+            logger.info(f"{status_code}: {response}")
             raise ValueError("alias update failed")
 
     def mapping_update(self):
@@ -310,13 +314,13 @@ class ElasticIndex:
             path += f"_v{current_version}"
 
         data = {"properties": self.expected_map}
-        print(f"[{path}] update mapping")
+        logger.info(f"[{path}] update mapping")
         if settings.DEBUG:
-            print(f"[{path}] update mapping with data: {data}")
+            logger.info(f"[{path}] update mapping with data: {data}")
 
         response, status_code = ElasticWrap(f"{path}/_mapping").put(data)
         if status_code not in [200, 201]:
-            print(f"{status_code}: {response}")
+            logger.info(f"{status_code}: {response}")
             raise ValueError(f"create blank index {path} failed")
 
 
@@ -346,12 +350,12 @@ class ElasticIndexWrap:
                 handler.mapping_update()
 
             if removed_fields:
-                print(
+                logger.info(
                     f"[ta_{index_name}] skip removing unexpected fields:"
                     + f" {removed_fields}"
                 )
             else:
-                print(f"[ta_{index_name}] index status is as expected.")
+                logger.info(f"[ta_{index_name}] index status is as expected.")
 
     def reset(self):
         """reset all indexes to blank"""
@@ -362,7 +366,7 @@ class ElasticIndexWrap:
         """delete all indexes"""
         for index in self.index_config:
             index_name, _, _ = self._config_split(index)
-            print(f"[ta_{index_name}] reset elastic index")
+            logger.info(f"[ta_{index_name}] reset elastic index")
             handler = ElasticIndex(index_name)
             if not handler.exists:
                 continue
@@ -372,7 +376,7 @@ class ElasticIndexWrap:
 
     def create_all_blank(self):
         """create all blank indexes"""
-        print("create all new indexes in elastic from template")
+        logger.info("create all new indexes in elastic from template")
         for index in self.index_config:
             index_name, expected_map, expected_set = self._config_split(index)
             handler = ElasticIndex(index_name, expected_map, expected_set)
@@ -401,7 +405,7 @@ class ElasticIndexWrap:
             config = AppConfig().config
         except ValueError:
             # create defaults in ES if config not found
-            print("AppConfig not found, creating defaults...")
+            logger.warning("AppConfig not found, creating defaults...")
             handler = AppConfig.__new__(AppConfig)
             handler.sync_defaults()
             config = AppConfig.CONFIG_DEFAULTS

@@ -1,5 +1,7 @@
 """all app settings API views"""
 
+import logging
+
 from appsettings.serializers import (
     AppConfigSerializer,
     BackupFileSerializer,
@@ -29,6 +31,8 @@ from rest_framework.authtoken.models import Token
 from rest_framework.response import Response
 from task.src.task_manager import TaskCommand
 from task.tasks import run_restore_backup
+
+logger = logging.getLogger(__name__)
 
 
 class BackupApiListView(ApiBaseView):
@@ -245,12 +249,12 @@ class CookieView(ApiBaseView):
         cookie = validated_data.get("cookie")
         if not cookie:
             message = "missing cookie key in request data"
-            print(message)
+            logger.info(message)
             error = ErrorResponseSerializer({"error": message})
             return Response(error.data, status=400)
 
         if settings.DEBUG:
-            print(f"[cookie] preview:\n\n{cookie[:300]}")
+            logger.info(f"[cookie] preview:\n\n{cookie[:300]}")
 
         config = AppConfig().config
         handler = CookieHandler(config)
@@ -258,7 +262,7 @@ class CookieView(ApiBaseView):
         validated = handler.validate()
         if not validated:
             message = "[cookie]: import failed, not valid"
-            print(message)
+            logger.info(message)
             error = ErrorResponseSerializer({"error": message})
             handler.revoke()
             return Response(error.data, status=400)
@@ -478,6 +482,6 @@ class TokenView(ApiBaseView):
     )
     def delete(request):
         """delete your API token, new will get created on next get"""
-        print("revoke API token")
+        logger.info("revoke API token")
         request.user.auth_token.delete()
         return Response(status=204)

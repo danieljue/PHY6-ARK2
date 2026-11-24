@@ -4,6 +4,8 @@ functionality:
 - index and update in es
 """
 
+import logging
+
 import json
 import os
 from datetime import datetime
@@ -23,6 +25,8 @@ from video.src.comments import Comments
 from video.src.constants import VideoTypeEnum
 from video.src.media_streams import MediaStreamExtractor
 from video.src.subtitle import YoutubeSubtitle
+
+logger = logging.getLogger(__name__)
 
 
 class SponsorBlock:
@@ -67,17 +71,17 @@ class SponsorBlock:
             "videoID": youtube_id,
             "category": categories,
         }
-        print(f"{youtube_id}: get sponsorblock timestamps")
+        logger.info(f"{youtube_id}: get sponsorblock timestamps")
         try:
             response = requests.get(
                 url, headers=headers, params=params, timeout=10
             )
         except (requests.ReadTimeout, requests.ConnectionError) as err:
-            print(f"{youtube_id}: sponsorblock API error: {str(err)}")
+            logger.error(f"{youtube_id}: sponsorblock API error: {str(err)}")
             return False
 
         if not response.ok:
-            print(f"{youtube_id}: sponsorblock failed: {response.status_code}")
+            logger.warning(f"{youtube_id}: sponsorblock failed: {response.status_code}")
             if response.status_code == 503:
                 return False
 
@@ -125,8 +129,8 @@ class SponsorBlock:
             "userAgent": self.user_agent,
         }
         url = f"{self.API}/skipSegments?videoID={youtube_id}"
-        print(f"post: {data}")
-        print(f"to: {url}")
+        logger.info(f"post: {data}")
+        logger.info(f"to: {url}")
 
         return {"success": True}, 200
 
@@ -139,8 +143,8 @@ class SponsorBlock:
             "type": vote,
         }
         url = f"{self.API}/api/voteOnSponsorTime"
-        print(f"post: {data}")
-        print(f"to: {url}")
+        logger.info(f"post: {data}")
+        logger.info(f"to: {url}")
 
         return {"success": True}, 200
 
@@ -351,7 +355,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
 
     def delete_media_file(self):
         """delete video file, meta data"""
-        print(f"{self.youtube_id}: delete video")
+        logger.info(f"{self.youtube_id}: delete video")
         self.get_from_es()
         if not self.json_data:
             raise FileNotFoundError
@@ -362,7 +366,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         try:
             os.remove(file_path)
         except FileNotFoundError:
-            print(f"{self.youtube_id}: failed {media_url}, continue.")
+            logger.warning(f"{self.youtube_id}: failed {media_url}, continue.")
 
         self.del_in_playlists()
         self.del_in_es()
@@ -376,7 +380,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             return
 
         for playlist_id in all_playlists:
-            print(f"{playlist_id}: delete video {self.youtube_id}")
+            logger.info(f"{playlist_id}: delete video {self.youtube_id}")
             playlist = ta_playlist.YoutubePlaylist(playlist_id)
             playlist.get_from_es()
             entries = playlist.json_data["playlist_entries"]
@@ -391,7 +395,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
 
     def delete_subtitles(self, subtitles=False):
         """delete indexed subtitles"""
-        print(f"{self.youtube_id}: delete subtitles")
+        logger.info(f"{self.youtube_id}: delete subtitles")
         YoutubeSubtitle(self).delete(subtitles=subtitles)
 
     def delete_comments(self):
@@ -405,10 +409,10 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         """get optional stats from returnyoutubedislikeapi.com"""
         # pylint: disable=broad-except
         try:
-            print(f"{self.youtube_id}: get ryd stats")
+            logger.info(f"{self.youtube_id}: get ryd stats")
             result = ryd_client.get(self.youtube_id)
         except Exception as err:
-            print(f"{self.youtube_id}: failed to query ryd api {err}")
+            logger.error(f"{self.youtube_id}: failed to query ryd api {err}")
             return
 
         if result["status"] == 404:
@@ -434,7 +438,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             return
 
         if not self.youtube_meta:
-            print(f"{self.youtube_id}: skip subtitle check without metadata")
+            logger.warning(f"{self.youtube_id}: skip subtitle check without metadata")
             return
 
         handler = YoutubeSubtitle(self)
@@ -468,7 +472,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             self.get_from_es()
 
         if not self.json_data:
-            print(f"{self.youtube_id}: skip embed, video not indexed")
+            logger.warning(f"{self.youtube_id}: skip embed, video not indexed")
             return
 
         if self.config["downloads"].get("add_metadata"):
@@ -476,16 +480,16 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
                 self._embed_text_data()
                 self._embed_artwork()
             except MP4MetadataError as err:
-                print(f"{self.youtube_id}: embed failed: '{str(err)}'")
+                logger.error(f"{self.youtube_id}: embed failed: '{str(err)}'")
 
     def _embed_text_data(self):
         """embed text metadata"""
-        print(f"{self.youtube_id}: embed metadata")
+        logger.info(f"{self.youtube_id}: embed metadata")
         video_base = EnvironmentSettings.MEDIA_DIR
         media_url = self.json_data.get("media_url")
         file_path = os.path.join(video_base, media_url)
         if not os.path.exists(file_path):
-            print(f"{self.youtube_id}: skip embed, file not found")
+            logger.warning(f"{self.youtube_id}: skip embed, file not found")
             return
 
         title = self.json_data["title"]
@@ -535,7 +539,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
 
     def _embed_artwork(self):
         """embed artwork"""
-        print(f"{self.youtube_id}: embed artwork")
+        logger.info(f"{self.youtube_id}: embed artwork")
         ThumbManager(self.youtube_id).embed_video_art(self.json_data)
 
 

@@ -10,8 +10,8 @@ Two writers feed it:
   * Django (this process) via the `file` handler in settings.LOGGING
   * the Celery worker via the `after_setup_logger` signal below - the worker
     hijacks the root logger, so Django's LOGGING never reaches it on its own
-    (celery also routes each task's stdout through its logger, which is why
-    plain print() lines show up here too)
+    (celery also routes a task's stdout through its logger, which is how a
+    third-party library that still prints lands in this file)
 
 Nothing here writes outside LOG_FILE, and the view exposes no path parameter.
 
@@ -24,6 +24,7 @@ is already logged into TubeArchivist.
 
 import logging
 import os
+import sys
 from collections import deque
 from logging.handlers import RotatingFileHandler
 
@@ -56,7 +57,8 @@ def attach_file_handler(logger):
     try:
         handler = get_file_handler()
     except OSError as err:  # read-only cache, full disk, etc. - never fatal
-        print(f"log file disabled: {err}")
+        # the file handler is what failed, so this cannot go through logging
+        sys.stderr.write(f"log file disabled: {err}\n")
         return
     handler._phy6_file = True  # pylint: disable=protected-access
     logger.addHandler(handler)

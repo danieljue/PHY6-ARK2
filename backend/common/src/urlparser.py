@@ -4,12 +4,16 @@ Functionality:
 - identify vid_type if possible
 """
 
+import logging
+
 from typing import Literal, NotRequired, TypedDict
 from urllib.parse import parse_qs, urlparse
 
 from common.src.ta_redis import RedisArchivist
 from download.src.yt_dlp_base import YtWrap
 from video.src.constants import VideoTypeEnum
+
+logger = logging.getLogger(__name__)
 
 
 class ParsedURLType(TypedDict):
@@ -154,7 +158,7 @@ class Parser:
 
             return channel_id
 
-        print(f"failed to extract channel id from {url}")
+        logger.warning(f"failed to extract channel id from {url}")
         raise ValueError
 
     @staticmethod

@@ -1,5 +1,7 @@
 """all task API views"""
 
+import logging
+
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -22,6 +24,8 @@ from task.src.config_schedule import CrontabValidator, ScheduleBuilder
 from task.src.notify import Notifications, get_all_notifications
 from task.src.task_config import TASK_CONFIG
 from task.src.task_manager import TaskCommand, TaskManager
+
+logger = logging.getLogger(__name__)
 
 
 class TaskListView(ApiBaseView):
@@ -255,7 +259,7 @@ class ScheduleView(ApiBaseView):
         if schedule_config:
             message += f" with config {schedule_config}"
 
-        print(message)
+        logger.info(message)
 
         serializer = CustomPeriodicTaskSerializer(task)
         return Response(serializer.data)

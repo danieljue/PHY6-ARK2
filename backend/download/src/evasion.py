@@ -5,6 +5,8 @@ Copied out of the 0.4.5 tree with the imports adapted to the 0.6.0 package layou
 the sleeps it performs are the point, not the noise.
 """
 
+import logging
+
 
 def print(*args, **kwargs):  # noqa: A001
     """silence the fork's debug output"""
@@ -15,10 +17,12 @@ from time import sleep
 import math 
 from appsettings.src.config import AppConfig
 
+logger = logging.getLogger(__name__)
+
 
 def throttle_evade(desc=None,min=1,max=3):
     random_sleep_amount = random.uniform(min,max)
-    print(f"{desc}: {random_sleep_amount}")
+    logger.info(f"{desc}: {random_sleep_amount}")
     sleep(random_sleep_amount)
 
 #
@@ -40,7 +44,7 @@ class Evader():
         config_sleep_time = AppConfig().config["downloads"].get("sleep_interval")
         if self.base_sleep_time != config_sleep_time:
             # reset
-            print(f"Updating Base Sleep Time to {config_sleep_time}")
+            logger.info(f"Updating Base Sleep Time to {config_sleep_time}")
             self.base_sleep_time = config_sleep_time
             self.consecutive_positive_trends = 0
             self.current_penalty =0
@@ -91,9 +95,9 @@ class Evader():
         trend_indicator, average_derivative = self.check_trend()
 
         if trend_indicator and self.consecutive_positive_trends >= self.trend_threshold:
-            print(f"Warning: There is a significant trend of increasing penalties. Current penalty: {self.current_penalty}. Average derivative: {average_derivative:.2f}")
+            logger.warning(f"Warning: There is a significant trend of increasing penalties. Current penalty: {self.current_penalty}. Average derivative: {average_derivative:.2f}")
             raise ValueError(f"{self.name}: {error_to_report}")
 
         sleep_time = self.penalty_time()
-        print(f"Current P:{self.current_penalty}, Avg Penalty Derivative: {average_derivative}.  Sleeping for {sleep_time} in video.py index_new_video")
+        logger.info(f"Current P:{self.current_penalty}, Avg Penalty Derivative: {average_derivative}.  Sleeping for {sleep_time} in video.py index_new_video")
         sleep(sleep_time)

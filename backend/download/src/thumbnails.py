@@ -4,6 +4,8 @@ functionality:
 - check for missing thumbnails
 """
 
+import logging
+
 import os
 from typing import Literal
 
@@ -14,6 +16,8 @@ from download.src.evasion import throttle_evade
 from common.src.helper import is_missing
 from mutagen.mp4 import MP4, MP4Cover
 from PIL import Image, ImageFile, UnidentifiedImageError
+
+logger = logging.getLogger(__name__)
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
@@ -48,7 +52,7 @@ class ThumbManagerBase:
                         return self.get_fallback()
 
                     except (UnidentifiedImageError, OSError):
-                        print(f"failed to open thumbnail: {url}")
+                        logger.error(f"failed to open thumbnail: {url}")
                         return self.get_fallback()
 
                 if response.status_code == 404:
@@ -68,7 +72,7 @@ class ThumbManagerBase:
 
     def get_fallback(self):
         """get fallback thumbnail if not available"""
-        print(f"{self.item_id}: failed to extract thumbnail, use fallback")
+        logger.warning(f"{self.item_id}: failed to extract thumbnail, use fallback")
         if self.fallback:
             img_raw = Image.open(self.fallback)
             return img_raw
@@ -105,7 +109,7 @@ class ThumbManager(ThumbManagerBase):
 
     def download(self, url):
         """download thumbnail"""
-        print(f"{self.item_id}: download {self.item_type} thumbnail")
+        logger.info(f"{self.item_id}: download {self.item_type} thumbnail")
         if self.item_type == "video":
             self.download_video_thumb(url)
         elif self.item_type == "channel":
@@ -115,7 +119,7 @@ class ThumbManager(ThumbManagerBase):
 
     def delete(self):
         """delete thumbnail file"""
-        print(f"{self.item_id}: delete {self.item_type} thumbnail")
+        logger.info(f"{self.item_id}: delete {self.item_type} thumbnail")
         if self.item_type == "video":
             self.delete_video_thumb()
         elif self.item_type == "channel":
@@ -239,7 +243,7 @@ class ThumbManager(ThumbManagerBase):
         """embed video artwork"""
         file_path = os.path.join(self.MEDIA_DIR, json_data["media_url"])
         if not os.path.exists(file_path):
-            print(f"{self.item_id}: skip art embed, file not found")
+            logger.warning(f"{self.item_id}: skip art embed, file not found")
             return
 
         video = MP4(file_path)
@@ -321,7 +325,7 @@ class ValidatorCallback:
 
     def run(self):
         """run the task for page"""
-        print(f"{self.index_name}: validate artwork")
+        logger.info(f"{self.index_name}: validate artwork")
         if self.index_name in ["ta_video", "ta_download"]:
             self._validate_videos()
         elif self.index_name == "ta_channel":
@@ -435,7 +439,7 @@ class ThumbValidator:
                     f"[thumbs][video][{video_folder}] "
                     + f"delete {len(to_delete)} unused thumbnails"
                 )
-                print(message)
+                logger.info(message)
                 if self.task:
                     self.task.send_progress([message])
 
@@ -471,7 +475,7 @@ class ThumbValidator:
                 "[thumbs][channel] "
                 + f"delete {len(to_delete)} unused channel art"
             )
-            print(message)
+            logger.info(message)
             if self.task:
                 self.task.send_progress([message])
 
@@ -490,7 +494,7 @@ class ThumbValidator:
                 "[thumbs][playlist] "
                 + f"delete {len(to_delete)} unused playlist art"
             )
-            print(message)
+            logger.info(message)
             if self.task:
                 self.task.send_progress([message])
 

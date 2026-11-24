@@ -4,12 +4,16 @@ Functionality:
 - encapsulate persistence of application properties
 """
 
+import logging
+
 from os import environ, path
+
+logger = logging.getLogger(__name__)
 
 try:
     from dotenv import load_dotenv
 
-    print("loading local dotenv")
+    logger.info("loading local dotenv")
     load_dotenv(".env")
 except ModuleNotFoundError:
     pass
@@ -27,12 +31,12 @@ def get_password_from_file(env_var_name) -> str:
         return str(env_var_name_val)
 
     if env_var_path_val is None:
-        print(f"either {env_var_name} or {env_var_file} must be set")
+        logger.info(f"either {env_var_name} or {env_var_file} must be set")
         return ""
 
     is_path = path.isfile(env_var_path_val)
     if not is_path:
-        print(f"{env_var_path_val} is not a path")
+        logger.info(f"{env_var_path_val} is not a path")
         return ""
 
     with open(env_var_path_val, "r", encoding="utf-8") as f:
@@ -90,7 +94,7 @@ class EnvironmentSettings:
 
     def print_generic(self):
         """print generic env vars"""
-        print(f"""
+        logger.info(f"""
             TZ: {self.TZ}
             DISABLE_STATIC_AUTH: {self.DISABLE_STATIC_AUTH}
             TA_PORT: {self.TA_PORT}
@@ -99,20 +103,20 @@ class EnvironmentSettings:
 
     def print_paths(self):
         """debug paths set"""
-        print(f"""
+        logger.info(f"""
             MEDIA_DIR: {self.MEDIA_DIR}
             APP_DIR: {self.APP_DIR}
             CACHE_DIR: {self.CACHE_DIR}""")
 
     def print_redis_conf(self):
         """debug redis conf paths"""
-        print(f"""
+        logger.info(f"""
             REDIS_CON: {self.REDIS_CON}
             REDIS_NAME_SPACE: {self.REDIS_NAME_SPACE}""")
 
     def print_es_paths(self):
         """debug es conf"""
-        print(f"""
+        logger.info(f"""
             ES_URL: {self.ES_URL}
             ES_PASS: *****
             ES_USER: {self.ES_USER}

@@ -9,12 +9,16 @@ thread that blocks forever while still looking idle. Callers with legitimately
 long operations (reindex, snapshot) pass their own larger value.
 """
 
+import logging
+
 import json
 from typing import Any
 
 import requests
 import urllib3
 from common.src.env_settings import EnvironmentSettings
+
+logger = logging.getLogger(__name__)
 
 
 class ElasticWrap:
@@ -53,7 +57,7 @@ class ElasticWrap:
         response = requests.get(self.url, timeout=timeout, **kwargs)
 
         if print_error and not response.ok:
-            print(response.text)
+            logger.warning(response.text)
 
         return response.json(), response.status_code
 
@@ -94,7 +98,7 @@ class ElasticWrap:
         response = requests.post(self.url, timeout=timeout, **kwargs)
 
         if not response.ok:
-            print(response.text)
+            logger.warning(response.text)
 
         return response.json(), response.status_code
 
@@ -121,8 +125,8 @@ class ElasticWrap:
         response = requests.put(url, timeout=timeout, **kwargs)
 
         if not response.ok:
-            print(response.text)
-            print(data)
+            logger.warning(response.text)
+            logger.warning(data)
             raise ValueError("failed to add item to index")
 
         return response.json(), response.status_code
@@ -149,7 +153,7 @@ class ElasticWrap:
         response = requests.delete(url, timeout=timeout, **kwargs)
 
         if print_error and not response.ok:
-            print(response.text)
+            logger.warning(response.text)
 
         return response.json(), response.status_code
 
@@ -164,13 +168,13 @@ def update_by_query(path: str, data: dict, label: str, timeout: int = 300) -> tu
     """
     response, status = ElasticWrap(path).post(data, timeout=timeout)
     if status != 200 or not isinstance(response, dict):
-        print(f"[{label}] update_by_query failed: status {status} {str(response)[:300]}")
+        logger.warning(f"[{label}] update_by_query failed: status {status} {str(response)[:300]}")
         return 0, False
 
     failures = response.get("failures") or []
     partial = bool(response.get("timed_out")) or bool(failures)
     if partial:
-        print(
+        logger.info(
             f"[{label}] PARTIAL update: timed_out={response.get('timed_out')} "
             f"failures={len(failures)} updated={response.get('updated', 0)}"
         )
@@ -252,7 +256,7 @@ class IndexPaginate:
                 ).run()
 
             if self.kwargs.get("task"):
-                print(f"{self.index_name}: processing page {counter}")
+                logger.info(f"{self.index_name}: processing page {counter}")
                 self._notify(len(all_results))
 
             counter += 1

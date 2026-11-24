@@ -4,6 +4,8 @@ functionality:
 - index and update in es
 """
 
+import logging
+
 import json
 from datetime import datetime
 
@@ -11,6 +13,8 @@ from common.src.es_connect import ElasticWrap, IndexPaginate, update_by_query
 from common.src.index_generic import YouTubeItem
 from download.src.thumbnails import ThumbManager
 from video.src import index as ta_video
+
+logger = logging.getLogger(__name__)
 
 
 class YoutubePlaylist(YouTubeItem):
@@ -67,7 +71,7 @@ class YoutubePlaylist(YouTubeItem):
         try:
             playlist_thumbnail = self.youtube_meta["thumbnails"][-1]["url"]
         except IndexError:
-            print(f"{self.youtube_id}: thumbnail extraction failed")
+            logger.error(f"{self.youtube_id}: thumbnail extraction failed")
             playlist_thumbnail = False
 
         if not self.youtube_meta.get("channel_id"):
@@ -199,7 +203,7 @@ class YoutubePlaylist(YouTubeItem):
                 path, query, f"{self.youtube_id}: remove {video_id} from playlist"
             )
             if not partial:
-                print(f"{self.youtube_id}: removed {video_id} from playlist")
+                logger.info(f"{self.youtube_id}: removed {video_id} from playlist")
 
     def match_local(self):
         """match local videos as indexed"""
@@ -344,7 +348,7 @@ class YoutubePlaylist(YouTubeItem):
 
     def delete_videos_playlist(self):
         """delete playlist with all videos"""
-        print(f"{self.youtube_id}: delete playlist")
+        logger.info(f"{self.youtube_id}: delete playlist")
         self.get_from_es()
         all_youtube_id = [
             i["youtube_id"]

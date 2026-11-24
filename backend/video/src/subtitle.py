@@ -5,6 +5,8 @@ functionality:
 - index dubtitles
 """
 
+import logging
+
 import json
 import os
 import re
@@ -18,6 +20,8 @@ from common.src.es_connect import ElasticWrap, IndexPaginate
 from download.src.evasion import throttle_evade
 from download.src.yt_dlp_base import YtWrap
 from yt_dlp.utils import orderedSet_from_options
+
+logger = logging.getLogger(__name__)
 
 
 class SubtitleCue(TypedDict):
@@ -73,7 +77,7 @@ class YoutubeSubtitle:
 
     def _get_all_subtitles(self, source):
         """get video subtitles or automatic captions"""
-        print(f"{self.video.youtube_id}: get {source} subtitles")
+        logger.info(f"{self.video.youtube_id}: get {source} subtitles")
         youtube_meta_keys = {"user": "subtitles", "auto": "automatic_captions"}
         if not (youtube_meta_key := youtube_meta_keys.get(source, None)):
             raise ValueError(f"unknown subtitles source: {source}")
@@ -94,7 +98,7 @@ class YoutubeSubtitle:
 
             subtitle_json3 = [i for i in all_formats if i["ext"] == "json3"]
             if not subtitle_json3:
-                print(f"{self.video.youtube_id}-{lang}: json3 not processed")
+                logger.info(f"{self.video.youtube_id}-{lang}: json3 not processed")
                 continue
 
             subtitle = subtitle_json3[0]
@@ -122,7 +126,7 @@ class YoutubeSubtitle:
             native = candidates.pop(lang)
             if base in candidates:
                 if "tlang=" in candidates[base]["url"]:
-                    print(
+                    logger.info(
                         f"{base} is a translated track, using native {lang} instead"
                     )
                     candidates[base].update(
@@ -130,7 +134,7 @@ class YoutubeSubtitle:
                     )
                 continue
             native["lang"] = base
-            print(f"registering native {lang} track as {base}")
+            logger.info(f"registering native {lang} track as {base}")
             candidates[base] = native
 
         return candidates
@@ -152,7 +156,7 @@ class YoutubeSubtitle:
     def download_subtitles(self, relevant_subtitles):
         """download subtitle files to archive"""
         subtitle_list = ", ".join(map(itemgetter("lang"), relevant_subtitles))
-        print(
+        logger.info(
             f"{self.video.youtube_id}: downloading subtitles: {subtitle_list}"
         )
         videos_base = EnvironmentSettings.MEDIA_DIR
@@ -209,17 +213,17 @@ class YoutubeSubtitle:
             response, err = YtWrap({}, config=self.video.config).fetch_text(url)
             if response:
                 if attempt:
-                    print(
+                    logger.info(
                         f"{subtitle_key}: subtitle fetch ok after "
                         f"{attempt} retries"
                     )
                 return response
-            print(
+            logger.info(
                 f"{subtitle_key}: subtitle fetch failed "
                 f"(attempt {attempt + 1}): {err}"
             )
 
-        print(
+        logger.info(
             f"{subtitle_key}: failed to fetch subtitle after "
             f"{len(self.RETRY_DELAYS) + 1} attempts: {err}"
         )
@@ -272,7 +276,7 @@ class YoutubeSubtitle:
             try:
                 os.remove(file_path)
             except FileNotFoundError:
-                print(f"{youtube_id}: {file_path} failed to delete")
+                logger.error(f"{youtube_id}: {file_path} failed to delete")
         # delete from index
         path = "ta_subtitle/_delete_by_query?refresh=true"
         data = {"query": {"term": {"youtube_id": {"value": youtube_id}}}}
@@ -301,7 +305,7 @@ class SubtitleParser:
         for idx, event in enumerate(all_events):
             if "dDurationMs" not in event or "segs" not in event:
                 # some events won't have a duration or segs
-                print(f"skipping subtitle event without content: {event}")
+                logger.warning(f"skipping subtitle event without content: {event}")
                 continue
 
             cue = SubtitleCue(
@@ -328,7 +332,7 @@ class SubtitleParser:
                 last = flatten[-1]
                 if "dDurationMs" not in last or "segs" not in last:
                     # some events won't have a duration or segs
-                    print(f"skipping subtitle event without content: {event}")
+                    logger.warning(f"skipping subtitle event without content: {event}")
                     continue
 
                 last_end = last["tStartMs"] + last["dDurationMs"]

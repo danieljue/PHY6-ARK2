@@ -3,11 +3,15 @@ functionality:
 - handle watched state for videos, channels and playlists
 """
 
+import logging
+
 from datetime import datetime
 
 from common.src.es_connect import ElasticWrap
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import Parser
+
+logger = logging.getLogger(__name__)
 
 
 class WatchState:
@@ -22,7 +26,7 @@ class WatchState:
 
     def change(self):
         """change watched state of item(s)"""
-        print(f"{self.youtube_id}: change watched state to {self.is_watched}")
+        logger.info(f"{self.youtube_id}: change watched state to {self.is_watched}")
         url_type = self._dedect_type()
         if url_type == "video":
             self.change_vid_state()
@@ -55,7 +59,7 @@ class WatchState:
         key = f"{self.user_id}:progress:{self.youtube_id}"
         RedisArchivist().del_message(key)
         if status_code != 200:
-            print(response)
+            logger.info(response)
             raise ValueError("failed to mark video as watched")
 
     def reset_channel_progress(self):

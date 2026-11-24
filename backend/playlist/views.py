@@ -1,5 +1,7 @@
 """all playlist API views"""
 
+import logging
+
 import uuid
 
 from common.serializers import (
@@ -23,6 +25,8 @@ from playlist.src.query_building import QueryBuilder
 from rest_framework.response import Response
 from task.tasks import subscribe_to
 from user.src.user_config import UserConfig
+
+logger = logging.getLogger(__name__)
 
 
 class PlaylistApiListView(ApiBaseView):
@@ -276,7 +280,7 @@ class PlaylistApiView(ApiBaseView):
     )
     def delete(self, request, playlist_id):
         """delete playlist"""
-        print(f"{playlist_id}: delete playlist")
+        logger.info(f"{playlist_id}: delete playlist")
 
         query_serializer = PlaylistDeleteQuerySerializer(
             data=request.query_params

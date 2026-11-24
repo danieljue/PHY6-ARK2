@@ -4,9 +4,13 @@ Functionality:
 - encapsulate persistence of user properties
 """
 
+import logging
+
 from typing import TypedDict
 
 from common.src.es_connect import ElasticWrap
+
+logger = logging.getLogger(__name__)
 
 
 DEFAULT_PAGE_SIZE = 25
@@ -91,7 +95,7 @@ class UserConfig:
         if status < 200 or status > 299:
             raise ValueError(f"Failed storing user value {status}: {response}")
 
-        print(f"User {self._user_id} value '{key}' change: to {value}")
+        logger.info(f"User {self._user_id} value '{key}' change: to {value}")
 
     def get_config(self) -> UserConfigType:
         """get config from ES or load from the application defaults"""
@@ -115,14 +119,14 @@ class UserConfig:
             raise ValueError(f"Failed storing user value {status}: {response}")
 
         for key, value in to_update.items():
-            print(f"User {self._user_id} value '{key}' change: to {value}")
+            logger.info(f"User {self._user_id} value '{key}' change: to {value}")
 
     def sync_defaults(self):
         """set initial defaults on 404"""
         response, _ = ElasticWrap(self.es_url).post(
             {"config": self._DEFAULT_USER_SETTINGS}
         )
-        print(f"set default config for user {self._user_id}: {response}")
+        logger.info(f"set default config for user {self._user_id}: {response}")
 
     def sync_new_defaults(self, config):
         """sync new defaults"""

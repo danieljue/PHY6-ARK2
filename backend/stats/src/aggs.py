@@ -1,9 +1,13 @@
 """aggregations"""
 
+import logging
+
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
 from common.src.helper import get_duration_str
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 
 class AggBase:
@@ -17,7 +21,7 @@ class AggBase:
         """make get call"""
         response, _ = ElasticWrap(self.path).get(self.data)
         if settings.DEBUG:
-            print(
+            logger.info(
                 f"[agg][{self.name}] took {response.get('took')} ms to process"
             )
 
