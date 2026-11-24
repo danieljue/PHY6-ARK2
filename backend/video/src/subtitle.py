@@ -17,6 +17,7 @@ from typing import TypedDict
 
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.quarantine import quarantine_media_file
 from download.src.evasion import throttle_evade
 from download.src.yt_dlp_base import YtWrap
 from yt_dlp.utils import orderedSet_from_options
@@ -274,10 +275,11 @@ class YoutubeSubtitle:
 
         for file_name in files:
             file_path = os.path.join(videos_base, file_name)
-            try:
-                os.remove(file_path)
-            except FileNotFoundError:
-                logger.error(f"{youtube_id}: {file_path} failed to delete")
+            # Quarantine, not unlink: a subtitle is the only transcript we have for a
+            # video that may no longer exist anywhere. Renaming keeps it recoverable
+            # next to the video it belongs to.
+            if not quarantine_media_file(file_path):
+                logger.error(f"{youtube_id}: {file_path} failed to quarantine")
         # delete from index
         path = "ta_subtitle/_delete_by_query?refresh=true"
         data = {"query": {"term": {"youtube_id": {"value": youtube_id}}}}

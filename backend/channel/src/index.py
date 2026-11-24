@@ -14,6 +14,7 @@ from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate, update_by_query
 from common.src.helper import rand_sleep
 from common.src.index_generic import YouTubeItem
+from common.src.quarantine import quarantine_folder_media
 from download.src.thumbnails import ThumbManager
 from download.src.yt_dlp_base import YtWrap
 from video.src.constants import VideoTypeEnum
@@ -309,17 +310,28 @@ class ChannelDelete(YouTubeItem):
         self.json_data = json_data
 
     def delete(self):
-        """delete channel and all videos"""
+        """delete a channel: media files are QUARANTINED, never unlinked
+
+        This used to os.remove() every file in the channel folder - an unrecoverable
+        mass delete of media that may exist nowhere else. Video files are now renamed
+        to <id>.mp4.deleted; sidecars and thumbnails stay put as recovery metadata.
+        """
         folder_path = self._get_folder_path()
-        logger.info(f"{self.youtube_id}: delete all media files")
+        logger.info(f"{self.youtube_id}: quarantine all media files")
+        quarantined = quarantine_folder_media(folder_path)
+        if quarantined:
+            logger.info(
+                f"{self.youtube_id}: quarantined {quarantined} media files in {folder_path}"
+            )
+        else:
+            logger.info(f"no media files found for {folder_path}")
+
+        # Only removes the folder when it is genuinely empty (it normally is not: the
+        # quarantined files and sidecars are still there).
         try:
-            all_videos = os.listdir(folder_path)
-            for video in all_videos:
-                video_path = os.path.join(folder_path, video)
-                os.remove(video_path)
             os.rmdir(folder_path)
-        except FileNotFoundError:
-            logger.info(f"no videos found for {folder_path}")
+        except OSError:
+            pass
 
         logger.info(f"{self.youtube_id}: delete indexed playlists")
         self._delete_playlists()

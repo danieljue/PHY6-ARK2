@@ -21,6 +21,67 @@ from task.models import CustomPeriodicTask
 logger = logging.getLogger(__name__)
 
 
+def validate_backup_zip(file_path: str, label: str = "") -> int:
+    """Count the documents in a backup zip; raise if it cannot restore.
+
+    Pure on purpose (no cluster, no instance): run_restore_backup deletes every index
+    before the archive is opened, so this check stands between a truncated file and a
+    blank archive. Unit-tested in test_backup_validate.py.
+    """
+    label = label or os.path.basename(file_path)
+    if not os.path.isfile(file_path):
+        raise ValueError(f"backup {label} does not exist at {file_path}")
+
+    documents = 0
+    try:
+        with zipfile.ZipFile(file_path, "r") as zip_f:
+            corrupt = zip_f.testzip()
+            if corrupt is not None:
+                raise ValueError(f"backup {label} is corrupt (bad member: {corrupt})")
+            for name in zip_f.namelist():
+                if not name.endswith(".json"):
+                    continue
+                with zip_f.open(name) as member:
+                    # _bulk ndjson is PAIRS: an action line ({"index": {...}}) followed
+                    # by its document line. Only every other line carries "index", so
+                    # validation has to track the alternation - not look for the key on
+                    # every line.
+                    expect_action = True
+                    for line in member:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            entry = json.loads(line)
+                        except ValueError as err:
+                            raise ValueError(
+                                f"backup {label}: {name} is not valid ndjson ({err})"
+                            ) from err
+                        if expect_action:
+                            if "index" not in entry:
+                                raise ValueError(
+                                    f"backup {label}: {name} has a line where an index "
+                                    "action was expected"
+                                )
+                            expect_action = False
+                        else:
+                            expect_action = True
+                            documents += 1
+                    if not expect_action:
+                        raise ValueError(
+                            f"backup {label}: {name} ends with an action line and no "
+                            "document - the archive is truncated"
+                        )
+    except zipfile.BadZipFile as err:
+        raise ValueError(f"backup {label} is not a zip file ({err})") from err
+
+    if documents == 0:
+        raise ValueError(
+            f"backup {label} contains no documents - refusing to reset the index"
+        )
+    return documents
+
+
 class ElasticBackup:
     """dump index to nd-json files for later bulk import"""
 
@@ -106,14 +167,30 @@ class ElasticBackup:
             os.remove(backup_file)
 
     def post_bulk_restore(self, file_name):
-        """send bulk to es"""
+        """send bulk to es, and fail loudly when per-item writes are rejected"""
         with open(file_name, "r", encoding="utf-8") as f:
             data = f.read()
 
         if not data.strip():
             return
 
-        _, _ = ElasticWrap("_bulk").post(data=data, ndjson=True)
+        response, status = ElasticWrap("_bulk").post(data=data, ndjson=True)
+        if status != 200:
+            raise ValueError(f"bulk restore failed with http {status}")
+        # ES answers 200 and still rejects documents: {"errors": true, "items": [...]}.
+        # The old code bound the response to `_, _` and threw it away, so a restore that
+        # wrote nothing reported "backup restore completed".
+        if isinstance(response, dict) and response.get("errors"):
+            items = response.get("items") or []
+            failed = [
+                item["index"]["error"]
+                for item in items
+                if isinstance(item.get("index"), dict) and item["index"].get("error")
+            ]
+            raise ValueError(
+                f"bulk restore rejected {len(failed)} of {len(items)} documents: "
+                f"{failed[0] if failed else 'unknown'}"
+            )
 
     def get_all_backup_files(self):
         """build all available backup files for view"""
@@ -158,10 +235,20 @@ class ElasticBackup:
 
         return data
 
+    def validate(self, filename) -> int:
+        """Count restorable documents in a backup zip; raise if it cannot restore.
+
+        Call this BEFORE ElasticIndexWrap().reset() - reset deletes every index, so a
+        truncated or empty archive must be refused while the live data still exists.
+        The logic lives in validate_backup_zip() so it is testable without a cluster.
+        """
+        return validate_backup_zip(os.path.join(self.BACKUP_DIR, filename), filename)
+
     def restore(self, filename):
         """
         restore from backup zip file
         call reset from ElasticIndexWrap first to start blank
+        Validate with .validate() before calling this: it erases everything.
         """
         zip_content = self._unpack_zip_backup(filename)
         zip_content.sort()

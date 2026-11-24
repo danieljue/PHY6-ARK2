@@ -15,6 +15,7 @@ from channel.src import index as ta_channel
 from common.src.env_settings import EnvironmentSettings
 from common.src.helper import get_duration_sec, get_duration_str, randomizor
 from common.src.index_generic import YouTubeItem
+from common.src.quarantine import quarantine_media_file
 from django.conf import settings
 from download.src.thumbnails import ThumbManager
 from mutagen.mp4 import MP4, MP4MetadataError
@@ -27,7 +28,6 @@ from video.src.media_streams import MediaStreamExtractor
 from video.src.subtitle import YoutubeSubtitle
 
 logger = logging.getLogger(__name__)
-
 
 class SponsorBlock:
     """handle sponsor block integration"""
@@ -354,7 +354,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         )
 
     def delete_media_file(self):
-        """delete video file, meta data"""
+        """quarantine the video file, then delete its metadata"""
         logger.info(f"{self.youtube_id}: delete video")
         self.get_from_es()
         if not self.json_data:
@@ -362,11 +362,17 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
 
         video_base = EnvironmentSettings.MEDIA_DIR
         media_url = self.json_data.get("media_url")
-        file_path = os.path.join(video_base, media_url)
-        try:
-            os.remove(file_path)
-        except FileNotFoundError:
-            logger.warning(f"{self.youtube_id}: failed {media_url}, continue.")
+        file_path = os.path.join(video_base, media_url) if media_url else ""
+        quarantined = quarantine_media_file(file_path)
+        if quarantined:
+            logger.info(f"{self.youtube_id}: quarantined {quarantined}")
+        else:
+            # The file was never there (already purged, or a ghost document). Deleting
+            # the metadata is still correct - the scanner guard is what stops a mount
+            # failure from turning this into a mass deletion.
+            logger.warning(
+                f"{self.youtube_id}: no media file at {media_url}, deleting metadata only"
+            )
 
         self.del_in_playlists()
         self.del_in_es()

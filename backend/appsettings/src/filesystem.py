@@ -18,6 +18,43 @@ from video.src.meta_embed import IndexFromEmbed
 
 logger = logging.getLogger(__name__)
 
+#: Never act on a delete set larger than this share of the index, in percent.
+#: WHY: a missing or mistyped bind-mount source does not raise on Docker/NAS setups -
+#: the container gets an EMPTY /youtube - so `indexed - downloaded` becomes the entire
+#: library and every video document gets deleted with refresh=true. Refusing a scan is
+#: always cheaper than rebuilding 237k documents and 10M subtitle fragments.
+#: Raise it deliberately (PHY6_SCAN_MAX_DELETE_PCT=100) for a genuine mass removal.
+MAX_DELETE_PCT = float(os.environ.get("PHY6_SCAN_MAX_DELETE_PCT", "20"))
+
+
+def check_delete_set(
+    downloaded: int, indexed: int, max_pct: float = MAX_DELETE_PCT
+) -> int:
+    """Return the delete-set percentage, or raise when it cannot be right.
+
+    Pure on purpose: this is the guard that stands between one UI click and a wiped
+    index, so it is unit-tested without a cluster (test_filesystem_guard.py).
+    """
+    if indexed <= 0:
+        return 0
+    to_delete = indexed - downloaded
+    if to_delete <= 0:
+        return 0
+    if downloaded <= 0:
+        raise ValueError(
+            f"refusing to rescan: the media directory looks empty while {indexed} "
+            "videos are indexed. A missing bind mount reads as an empty folder - "
+            "check the mount before rescanning. Nothing was deleted."
+        )
+    pct = 100.0 * to_delete / indexed
+    if pct > max_pct:
+        raise ValueError(
+            f"refusing to rescan: it would delete {to_delete} of {indexed} indexed "
+            f"videos ({pct:.1f}%), above the {max_pct:g}% safety limit. If that is "
+            "genuinely intended, set PHY6_SCAN_MAX_DELETE_PCT=100. Nothing was deleted."
+        )
+    return int(pct)
+
 
 class Scanner:
     """scan index and filesystem"""
@@ -43,11 +80,26 @@ class Scanner:
         indexed = self._get_indexed()
         self.to_index = downloaded - indexed
         self.to_delete = indexed - downloaded
+        check_delete_set(len(downloaded), len(indexed))
+        logger.info(
+            "[scanner] %s downloaded, %s indexed, %s to index, %s to delete",
+            len(downloaded),
+            len(indexed),
+            len(self.to_index),
+            len(self.to_delete),
+        )
 
     def _get_downloaded(self) -> set[tuple[str, str]]:
         """get downloaded ids"""
         if self.task:
             self.task.send_progress(["Scan your filesystem for videos."])
+
+        # An absent directory is a mount problem, not an empty library. Say so, rather
+        # than returning an empty set that the delete guard then has to guess about.
+        if not os.path.isdir(self.VIDEOS):
+            raise ValueError(
+                f"media directory {self.VIDEOS} does not exist - refusing to scan"
+            )
 
         downloaded: set = set()
         channels = ignore_filelist(os.listdir(self.VIDEOS))

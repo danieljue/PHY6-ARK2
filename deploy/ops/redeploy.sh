@@ -232,16 +232,21 @@ verify_live() {
     CODE=$(docker exec "$CT" curl -sS -m 15 -o /dev/null -w '%{http_code}' http://localhost:8000/api/health/ 2>/dev/null)
     if [ "$CODE" = 200 ]; then ok "api /health/ = 200"; else bad "api /health/ = ${CODE:-no answer}"; FAIL=1; fi
 
-    EG=$(docker exec "$CT" curl -sS -m 20 https://api.ipify.org 2>/dev/null | tr -d '\r\n ')
-    if [ -z "$EG" ]; then
-        bad "egress: no answer (inconclusive - tunnel or IP service down)"
-        FAIL=1
-    elif [ -f "$HOME_IP_FILE" ] && [ "$EG" = "$(cat "$HOME_IP_FILE")" ]; then
-        bad "EGRESS LEAK: archive is leaving from the home IP ($EG)"
-        FAIL=1
-    else
-        ok "egress $EG (not the home IP)"
-    fi
+    # Egress is checked on BOTH tiers. The web container is what the user sees, but
+    # the worker is what talks to YouTube: a worker that lost its VPN namespace would
+    # scrape from the home IP while a web-only probe reported ok.
+    for TIER in "$CT_WORKER" "$CT"; do
+        EG=$(docker exec "$TIER" curl -sS -m 20 https://api.ipify.org 2>/dev/null | tr -d '\r\n ')
+        if [ -z "$EG" ]; then
+            bad "egress ($TIER): no answer (inconclusive - tunnel or IP service down)"
+            FAIL=1
+        elif [ -f "$HOME_IP_FILE" ] && [ "$EG" = "$(cat "$HOME_IP_FILE")" ]; then
+            bad "EGRESS LEAK ($TIER): leaving from the home IP ($EG)"
+            FAIL=1
+        else
+            ok "egress ($TIER) $EG (not the home IP)"
+        fi
+    done
 
     POT=$(docker exec "$CT" curl -sS -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4416/ping 2>/dev/null)
     if [ "$POT" = 200 ]; then ok "po-token provider = 200"; else bad "po-token provider = ${POT:-no answer}"; FAIL=1; fi

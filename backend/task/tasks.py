@@ -300,12 +300,19 @@ def run_restore_backup(self, filename):
         return None
 
     manager.init(self)
-    self.send_progress(["Reset your Index"])
+    # Validate BEFORE reset. reset() deletes all seven indexes; if it ran first, a
+    # truncated or empty archive left the cluster blank with a success message. The
+    # count is logged so a restore that quietly restores far less than expected is
+    # visible in task history.
+    backup = ElasticBackup(task=self)
+    documents = backup.validate(filename)
+    logger.info(f"restore {filename}: {documents} documents validated")
+    self.send_progress([f"Reset your Index ({documents} documents in {filename})"])
     ElasticIndexWrap().reset()
-    ElasticBackup(task=self).restore(filename)
+    backup.restore(filename)
     logger.info("index restore finished")
 
-    return f"backup restore completed: {filename}"
+    return f"backup restore completed: {filename} ({documents} documents)"
 
 
 @shared_task(bind=True, name="rescan_filesystem", base=BaseTask)
