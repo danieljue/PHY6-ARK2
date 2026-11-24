@@ -19,6 +19,7 @@ import deleteCookie from '../api/actions/deleteCookie';
 import validateCookie from '../api/actions/validateCookie';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import MembershipAppsettings from '../components/MembershipAppsettings';
+import SettingsField, { type SettingsFieldProps } from '../components/SettingsField';
 
 type SettingsApplicationReponses = {
   snapshots?: SnapshotListType;
@@ -153,6 +154,61 @@ const SettingsApplication = () => {
     setRefresh(true);
   };
 
+  // The section's shape in one place: a new subscription setting is a row here,
+  // not another twelve lines of JSX.
+  const subscriptionFields: SettingsFieldProps[] = [
+    {
+      label: 'Videos page size',
+      name: 'subscriptions.channel_size',
+      type: 'number',
+      value: videoPageSize,
+      oldValue: appSettingsConfig?.subscriptions.channel_size ?? null,
+      setValue: setVideoPageSize,
+      onUpdate: handleUpdateConfig,
+    },
+    {
+      label: 'Live Streams page size',
+      name: 'subscriptions.live_channel_size',
+      type: 'number',
+      value: livePageSize,
+      oldValue: appSettingsConfig?.subscriptions.live_channel_size ?? null,
+      setValue: setLivePageSize,
+      onUpdate: handleUpdateConfig,
+    },
+    {
+      label: 'Shorts page size',
+      name: 'subscriptions.shorts_channel_size',
+      type: 'number',
+      value: shortPageSize,
+      oldValue: appSettingsConfig?.subscriptions.shorts_channel_size ?? null,
+      setValue: setShortPageSize,
+      onUpdate: handleUpdateConfig,
+    },
+    {
+      label: 'Playlist page size',
+      name: 'subscriptions.playlist_size',
+      type: 'number',
+      value: playlistPageSize,
+      oldValue: appSettingsConfig?.subscriptions.playlist_size ?? null,
+      setValue: setPlaylistPageSize,
+      onUpdate: handleUpdateConfig,
+    },
+    {
+      label: 'Autostart download subscriptions',
+      name: 'subscriptions.auto_start',
+      type: 'toggle',
+      value: isAutostart,
+      onUpdate: handleUpdateConfig,
+    },
+    {
+      label: 'Fast add',
+      name: 'subscriptions.extract_flat',
+      type: 'toggle',
+      value: isExtractFlat,
+      onUpdate: handleUpdateConfig,
+    },
+  ];
+
   const handleCookieUpdate = async () => {
     await updateCookie(cookieFormData);
     setCookieFormData('');
@@ -215,78 +271,9 @@ const SettingsApplication = () => {
                   </ul>
                 </div>
               )}
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Videos page size</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="subscriptions.channel_size"
-                  value={videoPageSize}
-                  setValue={setVideoPageSize}
-                  oldValue={appSettingsConfig?.subscriptions.channel_size}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Live Streams page size</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="subscriptions.live_channel_size"
-                  value={livePageSize}
-                  setValue={setLivePageSize}
-                  oldValue={appSettingsConfig?.subscriptions.live_channel_size}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Shorts page size</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="subscriptions.shorts_channel_size"
-                  value={shortPageSize}
-                  setValue={setShortPageSize}
-                  oldValue={appSettingsConfig?.subscriptions.shorts_channel_size}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Playlist page size</p>
-                </div>
-                <InputConfig
-                  type="number"
-                  name="subscriptions.playlist_size"
-                  value={playlistPageSize}
-                  setValue={setPlaylistPageSize}
-                  oldValue={appSettingsConfig?.subscriptions.playlist_size}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Autostart download subscriptions</p>
-                </div>
-                <ToggleConfig
-                  name="subscriptions.auto_start"
-                  value={isAutostart}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
-              <div className="settings-box-wrapper">
-                <div>
-                  <p>Fast add</p>
-                </div>
-                <ToggleConfig
-                  name="subscriptions.extract_flat"
-                  value={isExtractFlat}
-                  updateCallback={handleUpdateConfig}
-                />
-              </div>
+              {subscriptionFields.map(field => (
+                <SettingsField key={field.name} {...field} onUpdate={handleUpdateConfig} />
+              ))}
             </div>
             <div className="info-box-item">
               <h2 id="downloads">Downloads</h2>

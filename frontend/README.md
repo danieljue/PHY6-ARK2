@@ -50,6 +50,31 @@ does not load inside the test process. Two habits keep them useful:
   changes; it never owns URL state. That is what makes the page testable and the
   row reusable.
 
+## Settings pages
+
+A settings page is a long flat list of rows, so the row shape lives once:
+`components/SettingsField.tsx` renders the `settings-box-wrapper`, the label, and
+either an `InputConfig` (number / text) or a `ToggleConfig`, with props
+discriminated on `type` so a number field cannot be handed a string setter.
+
+A section is a table of descriptors and one `map`:
+
+```tsx
+const subscriptionFields: SettingsFieldProps[] = [
+  { label: 'Videos page size', name: 'subscriptions.channel_size', type: 'number',
+    value: videoPageSize, oldValue: config?.subscriptions.channel_size ?? null,
+    setValue: setVideoPageSize, onUpdate: handleUpdateConfig },
+  ...
+];
+
+{subscriptionFields.map(field => <SettingsField key={field.name} {...field} />)}
+```
+
+Adding a setting is then one state, one descriptor row, and its backend key - not
+another twelve-line block of JSX. `SettingsApplication.tsx` has its Subscription
+Scan section migrated; the other sections still carry the inline rows and are
+worth converting the same way when they are next touched.
+
 ## The downloads page
 
 `pages/Download.tsx` owns the queue's URL search params, the fetch and the

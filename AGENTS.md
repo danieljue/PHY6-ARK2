@@ -103,7 +103,9 @@ model handles badly (acronyms, product names).
 
 **Add a config setting.** `backend/appsettings/src/config.py` (the dataclass and the default dict),
 `backend/appsettings/serializers.py` (validation), then read it where it is used. Settings are stored as a
-single document in `ta_config`; unknown keys are rejected by `ValidateUnknownFieldsMixin`.
+single document in `ta_config`; unknown keys are rejected by `ValidateUnknownFieldsMixin`. On the frontend,
+add a descriptor row to the section's table rendered through `components/SettingsField.tsx` (see
+`frontend/README.md`) rather than another inline block of JSX.
 
 **Add an API endpoint.** A view in the app's `views.py` built on `common.views_base.ApiBaseView`, routed
 from the app's `urls.py`, which `config/urls.py` includes under `/api/<app>/`. Serializers live in the
