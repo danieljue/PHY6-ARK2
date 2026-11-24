@@ -7,7 +7,7 @@ SemiLongest/SemiShortest order by video duration.
 
 import logging
 
-from download.src.strategies.base import Strategy
+from download.src.strategies.base import Strategy, _hits
 from common.src.es_connect import ElasticWrap, IndexPaginate
 
 logger = logging.getLogger(__name__)

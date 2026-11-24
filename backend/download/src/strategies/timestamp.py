@@ -7,7 +7,7 @@ or newest-first. Sorting direction is spelled out in each class name.
 
 import logging
 
-from download.src.strategies.base import Strategy
+from download.src.strategies.base import Strategy, _hits
 from common.src.es_connect import ElasticWrap, IndexPaginate
 
 logger = logging.getLogger(__name__)
