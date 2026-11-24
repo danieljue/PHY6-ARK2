@@ -58,11 +58,10 @@ class DownloadListQuerySerializer(
     page = serializers.IntegerField(required=False)
     q = serializers.CharField(required=False, help_text="Search Query")
     error = serializers.BooleanField(required=False, allow_null=True)
-    # The queue used to have exactly one order, hardcoded in the view, so the
-    # only way to find the newest thing a channel posted was to scroll.  The
-    # whitelist below is closed on purpose: every value maps to a concrete
-    # ``sort`` clause in views.QUEUE_SORTS and anything else is a 400 instead
-    # of an ES error.
+    # The whitelist below is closed on purpose: every value maps to a concrete
+    # ``sort`` clause in views.QUEUE_SORTS, so an unknown value is a 400 instead
+    # of an ES error. Each order answers a real question - what was added last,
+    # what a channel published last, what the strategy will take next.
     sort = serializers.ChoiceField(
         choices=[
             "queue",

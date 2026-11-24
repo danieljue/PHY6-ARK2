@@ -200,7 +200,8 @@ class YoutubeSubtitle:
 
         return indexed
 
-    # PHY6: timedtext 429s used to lose a transcript outright - retry with backoff
+    # timedtext answers 429 under load; back off and retry rather than drop the
+    # transcript
     RETRY_DELAYS = (10, 30, 90)
 
     def _make_request(self, url: str, lang: str | None) -> str | None:

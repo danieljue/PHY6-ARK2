@@ -1,11 +1,11 @@
 """
 PHY6 explicit queue priority.
 
-The queue used to have exactly one lever: `status: pending|ignore`, and the
-download order came entirely from the selected strategy (`downloads.dl_order`).
-That cannot express "run these twenty next" without throwing the rest away.
+The queue has two levers: `status: pending|ignore`, and the integer
+`dl_priority`, which outranks the order chosen by `downloads.dl_order`. Status
+alone cannot express "run these twenty next" without throwing the rest away.
 
-This adds one integer field, `dl_priority`, which outranks every strategy:
+`dl_priority` values mean:
 
 - 0 / missing  -> no opinion, the strategy decides as it always did
 - small ints   -> assigned by keyword rules (e.g. welding = 300), so matching

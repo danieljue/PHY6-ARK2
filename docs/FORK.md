@@ -136,6 +136,56 @@ so a long run stops at the floor and leaves the queue at `status=pending` — it
 below it must log `[budget] … REFUSING` and leave `ta_download` counts unchanged. If items start showing
 up as `ignore` after a low-disk run, the stop path was replaced by something destructive.
 
+## 8. One download strategy package, one registry
+
+**Files:** `backend/download/src/strategies/` - `base.py` (the `Strategy` ABC and ES hit unwrapping),
+`fifo.py`, `timestamp.py`, `published.py`, `media_type.py`, `duration.py`, `random.py`, `keyword.py`,
+`topics.py`, `registry.py`.
+
+Ordering used to be one 973-line `strategy.py` that discovered its own strategies by reflecting over
+`inspect.getmembers(sys.modules[__name__])` and carried the 26 keyword topics inline. Every strategy now
+lives in the module that matches its family, and `registry.py::STRATEGY_CLASSES` is the only list:
+adding an ordering rule is a class plus one tuple entry, adding a topic is one entry in
+`topics.py::TOPICS`.
+
+**Why:** the reflection made the set of strategies impossible to see without running the code, and the
+file had grown to a size where a change to one strategy meant reading all of them. `downloads.dl_order`
+stores a strategy name, so the registry is also the contract: an unknown or absent name falls back to
+upstream FIFO instead of raising (covered by `backend/download/tests/test_src/test_strategies.py`).
+
+**Two traps:**
+
+1. **MetaRandom must not delegate to itself.** It rolls a delegate per `get_next` call; a delegate that
+   could be MetaRandom would report a strategy that did no ordering. It is excluded from its own pool and
+   is constructed last, after the registry is complete.
+2. **`strategies/__init__.py` must not be part of an import cycle.** `keyword.py` therefore imports only
+   `strategies.base`, and `topics.py` imports `strategies.keyword`; anything that imports the package from
+   inside the package re-creates the cycle that made `import download.src.strategies.keyword` fail
+   depending on import order.
+
+**Regression signature:** `pytest backend/download/tests/test_src/test_strategies.py` - 42 strategies from
+15 classes + 26 topics + MetaRandom. A picker offering fewer, or `dl_order` raising instead of falling
+back, means the registry was bypassed.
+
+## 9. Logs at a level, not prints
+
+**Files:** every backend module (`logger = logging.getLogger(__name__)`), `backend/common/logs.py`,
+`backend/config/settings.py` (`LOGGING`, root level `INFO`).
+
+The service layer logged by calling `print()`: 277 calls across 42 modules, with no level, no module
+name and no timestamps, which is why `docker logs` was unreadable and why the log file needed its own
+filter. Every one is now a `logger.info/warning/error` with the level chosen by what the line reports -
+failure text is `warning`, text inside an `except` is `error`, non-fatal skips are `warning`, payload
+dumps are `warning` when attached to a non-ok response and `debug` otherwise.
+
+`print()` remains correct in exactly two places, and both are deliberate: standalone scripts under
+`deploy/ops/`, where stdout *is* the interface, and `common/logs.py`'s one line reporting that the log
+file itself is unwritable (it cannot go through the handler that just failed).
+
+**Regression signature:** `grep -rn "^\s*print(" backend --include="*.py" | grep -v management/commands`
+returns nothing but `common/logs.py`. Lines in `/cache/logs/ta.log` carry `asctime levelname name`; a line
+without them came from a library, not from this codebase.
+
 ## Deliberately not changed
 
 - **Subtitle fetching** was considered for consolidation (fetch `.vtt` inside the same yt-dlp session)

@@ -110,8 +110,9 @@ class ElasticWrap:
     ) -> tuple[dict, Any]:
         """put data to es"""
 
-        # never rewrite self.url: refresh used to append to it in place, so any
-        # caller that reused one wrapper silently accumulated "?refresh=true".
+        # self.url is this wrapper's base path. Rebinding it here instead of
+        # appending in place keeps a reused wrapper from accumulating
+        # "?refresh=true" on every call.
         url = f"{self.url}/?refresh=true" if refresh else self.url
 
         kwargs: dict[str, Any] = {

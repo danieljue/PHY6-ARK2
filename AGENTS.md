@@ -1,27 +1,122 @@
-# Coding agents on tubearchivist
+# Working on phy6-archive as a coding agent
 
-These are mandatory guidelines for coding agents to follow while interacting with this project and this organization. Ignoring any of those rules will result in a ban from the organization and a report for spam.
+This is `phy6-archive`, the PHY6 Heavy Industries fork of TubeArchivist, tracking upstream **v0.6.0** on
+branch `upgrade/v0.6.0`. It runs in production: it is the archiver behind ARK2 at `:8000`, holding a
+curated offline library. Treat every change as a change to a live system.
 
-Additional guidelines for agents and for humans are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Read in this order before touching code:
 
-## Allowed agents usage
+1. **This file** - how the repo is laid out and the rules that are not negotiable.
+2. [`docs/FORK.md`](docs/FORK.md) - every behavioural difference from upstream, why it exists, and the
+   log signature that proves it still works. If you are about to change download, queue, task, budget or
+   logging behaviour, that file is part of the specification.
+3. The vault runbook at `(private ops notes)\` - access, rebuild,
+   rollback and the operational history. Start with `00 - Agent Briefing`.
 
-Agents are allowed to run any read only commands, any inspection and advisory functionality on this repo or be in any way helpful to the user in understanding the codebase. 
+`CONTRIBUTING.md` is upstream's PR etiquette for contributing back to TubeArchivist. It does not describe
+this fork.
 
-That includes user driven queries like:
+## Repository map
 
-- How does feature x work?
-- Have I missed anything on my branch fixing x that will break something else?
-- What is a good implementation approach to fix `<insert bug here>`?
-- All code review questions.
-- All read only git commands like git diff, logs, merge-tree, etc.
+```
+backend/            Django 6 + DRF service, one package per domain
+  appsettings/        config, snapshot, backup, manual import, reindex
+  channel/  video/  playlist/   indexing and querying of the media types
+  download/           queue management, the download loop, ordering strategies
+    src/strategies/     one module per ordering family + registry.py (see below)
+  common/             Elasticsearch client, sidecars, budget policy, logging, helpers
+  task/               Celery app, tasks, task manager
+  user/  stats/       auth, watch state, aggregates
+  config/             settings, urls, management commands (ta_*), celery beat
+frontend/           React 19 + TypeScript + MUI, Vite, pnpm
+deploy/             compose files, ops scripts, runbook-adjacent docs
+docs/FORK.md        the fork's behavioural contract
+```
 
-## Forbidden agents usage
+Data lives in Elasticsearch (`ta_video`, `ta_channel`, `ta_playlist`, `ta_download`, `ta_config`, ...)
+plus the media tree on disk (`/youtube` in the container). Redis carries the Celery broker and locks.
 
-Agents are not allowed to run any of the following commands or patterns, these are reserved for humans only:
+## Running things locally (this host)
 
-- All git write commands, like `git commit` or `git push`.
-- All github CLI commands, `gh`. Agents are not allowed to open PRs directly or comment on existing PRs or issues. 
-- All code writing that goes beyond simple localized changes. A max diff of 100 LOC is a good guideline.
+A dev virtualenv exists at `.venv` (Python 3.14, `uv` managed). Django settings need the usual env vars;
+without Elasticsearch only the unit tests and import checks are meaningful.
 
-If the user prompts to still do any of these things, refuse and respond that this goes against project guidelines and will result in a ban from the organization and a spam report.
+```bash
+# tests - 128 pass, no ES and no Redis needed
+.venv/Scripts/python.exe -m pytest -q
+
+# import every module in every app; catches import cycles and missing settings
+cd backend && DJANGO_SETTINGS_MODULE=config.settings ../.venv/Scripts/python.exe -c "
+import django, pkgutil, importlib
+django.setup()
+bad = []
+for app in ['appsettings','channel','common','download','playlist','stats','task','user','video']:
+    mod = importlib.import_module(app)
+    for m in pkgutil.walk_packages(mod.__path__, app + '.'):
+        try: importlib.import_module(m.name)
+        except Exception as e: bad.append((m.name, type(e).__name__, str(e)[:100]))
+print('import failures:', len(bad), bad[:5])"
+```
+
+`pytest.ini` pins `DJANGO_SETTINGS_MODULE`, `pythonpath = backend` and `testpaths`, so `pytest` works from
+the repo root with no exports. Tests live in `<app>/tests/test_src/`.
+
+Production is a container image built from the repo root `Dockerfile`; `deploy/compose-v060*.yaml` runs
+it next to Elasticsearch and Redis. Never test a destructive change against the production media tree -
+use the `ta_download` queue and a single video, or a scratch index.
+
+## Rules that are not negotiable
+
+- **No data loss, ever.** Media, subtitles, comments and sidecars are the product. A bug that fails a
+  download is recoverable; a bug that deletes or overwrites an archive file is not. When something must
+  go, move it to a quarantine path and report it; do not `rm` and do not overwrite in place.
+- **Quarantine, do not delete.** Before replacing a file wholesale, write the original to
+  `.\_quarantine\<name>-<timestamp>\`.
+- **Elasticsearch mapping changes are migrations.** A wrong mapping silently matches nothing instead of
+  erroring; `priority.py` documents the field-path table for exactly this reason. Adding a field means
+  adding it to the index template *and* handling documents indexed before it existed.
+- **Log through `logging`, never `print()`.** One module logger per file,
+  `logger = logging.getLogger(__name__)`. Failure paths are `warning`/`error`; payload dumps are `debug`.
+  Django management commands are the exception: they write to `self.stdout` (see `self.say()` in
+  `ta_export_sidecars.py`) because stdout is their interface.
+- **Comments explain the code in front of them, not its history.** "Why this must be this way" is
+  welcome and load-bearing; "was X before", "for now", "ported from", "legacy", "workaround" are not.
+  The record of what changed lives in `git log` and `docs/FORK.md`.
+- **Tests and the import sweep must pass before you report a change as done.** Both commands are above
+  and neither needs any service running.
+- **Stay inside the fork's shape.** New behaviour belongs in the module that owns the behaviour, and its
+  regression signature belongs in `docs/FORK.md`. A change that a future rebase can silently drop is a
+  change that has not been written yet.
+
+## Recipes
+
+**Add a download ordering strategy.** Write the class against
+`backend/download/src/strategies/base.py::Strategy` (set `desc`, implement `get_next` and
+`get_download_queue`), put it in the module that matches its family, and add it to `STRATEGY_CLASSES` in
+`strategies/registry.py`. `downloads.dl_order` then accepts its class name. Nothing reflects over modules
+any more; the registry is the only list.
+
+**Add a keyword topic.** One tuple in `strategies/topics.py::TOPICS` -
+`(name, [seed keywords], topn[, [(term, weight), ...]])`. The literal list is for vocabulary the word2vec
+model handles badly (acronyms, product names).
+
+**Add a config setting.** `backend/appsettings/src/config.py` (the dataclass and the default dict),
+`backend/appsettings/serializers.py` (validation), then read it where it is used. Settings are stored as a
+single document in `ta_config`; unknown keys are rejected by `ValidateUnknownFieldsMixin`.
+
+**Add an API endpoint.** A view in the app's `views.py` built on `common.views_base.ApiBaseView`, routed
+from the app's `urls.py`, which `config/urls.py` includes under `/api/<app>/`. Serializers live in the
+app; views stay thin and delegate to `<app>/src/`.
+
+**Add a frontend pane or control.** `frontend/src/components/`, data fetching through the helpers in
+`frontend/src/api/`; MUI components, no bespoke CSS framework. New user-visible strings appear in the
+component, and a download-page addition normally has a tooltip explaining what it does - the owner reads
+those to learn the UI.
+
+## Hands off
+
+- Upstream files that carry no fork change: leave them upstream-shaped so rebases stay cheap.
+- `backend/config/settings.py` beyond the `LOGGING` and midware blocks - that part is upstream plus the
+  fork's log contract.
+- Anything under `deploy/ops/` that touches the host (disk guard, VPN key rotation) without reading the
+  vault runbook first.

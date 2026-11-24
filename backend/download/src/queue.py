@@ -48,9 +48,9 @@ class PendingIndex:
     def get_download(self):
         """get the download queue, ordered by the configured strategy
 
-        Upstream sorts strictly by timestamp; the PHY6 fork adds a strategy layer
-        (channel-aware, time-based, type-based, length-based, keyword/word2vec).
-        The strategy returns the same three lists this class used to build itself.
+        The strategy owns the order (channel-aware, time-based, type-based,
+        length-based, keyword/word2vec) and returns the rows already split into
+        (to_skip, pending, ignored).
         """
         from download.src.strategies import StrategyManager
 

@@ -75,10 +75,9 @@ class VideoDownloader(DownloaderBase):
         super().__init__(task)
         self.obs = False
         self._build_obs()
-        # PHY6: escalating randomized throttling. The fork's Evader was ported
-        # to 0.6.0 but never instantiated, so `sleep_interval` never applied to
-        # the media loop. It paces between videos and backs off harder when
-        # downloads start failing, which is the signal that matters.
+        # PHY6: escalating randomized throttling between videos. The interval
+        # grows while downloads fail and decays on success; a fixed
+        # sleep_interval ignores that signal entirely.
         self.evader = Evader("download")
 
     def _evade(self) -> bool:

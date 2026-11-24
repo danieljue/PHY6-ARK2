@@ -77,9 +77,8 @@ class YouTubeItem:
             "ta_channel": "channel_active",
             "ta_playlist": "playlist_active",
         }
-        # an unmapped index used to interpolate the string "None" into the
-        # painless script, so ES answered with an opaque compile error instead of
-        # naming the index that has no deactivate flag
+        # ES answers an unknown flag with an opaque painless compile error, so an
+        # index with no deactivate flag is rejected here, by name.
         if self.index_name not in key_match:
             raise ValueError(
                 f"no deactivate flag known for index {self.index_name!r}"

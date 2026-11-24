@@ -15,7 +15,7 @@ Supersedes the implicit flow documented in `download-flow.html`.
 | F4 | ⇒ **The search box does not scope the bulk buttons.** Search "turbo", press "download now", and you nominate the *entire* pending set | F2 + F3 |
 | F5 | Nomination already exists as an operation: `status: priority` → `status=pending, auto_start=true, message=null` | `queue_interact.py:56-61` |
 | F6 | …and immediately fires `download_pending.delay(auto_only=True)` | `views.py:168-169` |
-| F7 | `auto_only=True` ⇒ ES `must: auto_start == true`, so a sweep can only see nominations | `download/src/strategy.py:119-120` (+6 more) |
+| F7 | `auto_only=True` ⇒ ES `must: auto_start == true`, so a sweep can only see nominations | `download/src/strategies/duration.py` `RareStrategy.get_next` (+6 more strategies) |
 | F8 | Downloading one video **writes a channel document** and may fetch channel metadata | `video/src/index.py:285-289` (`build_json(upload=True)`) |
 | F9 | No RSS/feed code exists anywhere in the backend | `grep -rn 'videos.xml\|feedparser'` → 0 |
 | F10 | Post-process sweeps playlists + touched channels after every run, unconditionally | `yt_dlp_handler.py:157, 418-493` |

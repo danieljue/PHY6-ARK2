@@ -295,7 +295,7 @@ def main():
     # Which rows on this page were ALREADY flagged auto_start before the test
     # touches anything? A bump sets auto_start, so the restore step below must
     # not blindly clear it or it will silently un-queue a download the operator
-    # had already ordered. Nothing in this file used to ask this question.
+    # had already ordered.
     pre_auto = {i.get("youtube_id") for i in page_rows if i.get("auto_start") is True}
     check(
         "list serves a first page",

@@ -40,10 +40,9 @@ from user.src.user_config import DEFAULT_PAGE_SIZE, UserConfig
 logger = logging.getLogger(__name__)
 
 # --- queue search -----------------------------------------------------------
-# The queue search box used to run {"match_phrase_prefix": {"title": q}}. That
-# is why searching a channel name found nothing even with thousands of that
-# channel's videos sitting in the queue: ``channel_name`` was never searched.
-# Four forms, in the order people reach for them:
+# Searching a channel name must find that channel's queued videos, so the search
+# box is never a title-only prefix match. Four forms, in the order people reach
+# for them:
 #
 #   andy ward          -> title OR channel name, every word, any order
 #   channel:andy ward  -> channel name only
