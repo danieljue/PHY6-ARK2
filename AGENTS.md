@@ -10,7 +10,10 @@ Read in this order before touching code:
 2. [`docs/FORK.md`](docs/FORK.md) - every behavioural difference from upstream, why it exists, and the
    log signature that proves it still works. If you are about to change download, queue, task, budget or
    logging behaviour, that file is part of the specification.
-3. The vault runbook at `(private ops notes)\` - access, rebuild,
+3. [`docs/HANDOFF.md`](docs/HANDOFF.md) - what is done, what is still a mess, and the traps
+   that cost time last time. It is the work queue; keep it current when you change something
+   structural.
+4. The vault runbook at `(private ops notes)\` - access, rebuild,
    rollback and the operational history. Start with `00 - Agent Briefing`.
 
 `CONTRIBUTING.md` is upstream's PR etiquette for contributing back to TubeArchivist. It does not describe
