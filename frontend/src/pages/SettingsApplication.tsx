@@ -681,22 +681,22 @@ const SettingsApplication = () => {
                     }}
                   >
                     <option value="">upstream fifo (default)</option>
-                        <option value="RareStrategy">rare</option>
-                        <option value="CommonStrategy">common</option>
-                        <option value="TimestampDescASDesc">timestamp desc asdesc</option>
-                        <option value="TimestampAscASDesc">timestamp asc asdesc</option>
-                        <option value="TimestampDescASAsc">timestamp desc asasc</option>
-                        <option value="TimestampAscASAsc">timestamp asc asasc</option>
-                        <option value="RandomStrategy">random</option>
-                        <option value="SemiLongestStrategy">semi longest</option>
-                        <option value="SemiShortestStrategy">semi shortest</option>
-                        <option value="StreamsStrategy">streams</option>
-                        <option value="ShortsStrategy">shorts</option>
-                        <option value="VideosStrategy">videos</option>
-                        <option value="PublishedAscending">published ascending</option>
-                        <option value="PublishedDescending">published descending</option>
-                        <option value="MetaRandom">meta random</option>
-                        <option value="UpstreamFifo">upstream fifo</option>
+                    <option value="RareStrategy">rare</option>
+                    <option value="CommonStrategy">common</option>
+                    <option value="TimestampDescASDesc">timestamp desc asdesc</option>
+                    <option value="TimestampAscASDesc">timestamp asc asdesc</option>
+                    <option value="TimestampDescASAsc">timestamp desc asasc</option>
+                    <option value="TimestampAscASAsc">timestamp asc asasc</option>
+                    <option value="RandomStrategy">random</option>
+                    <option value="SemiLongestStrategy">semi longest</option>
+                    <option value="SemiShortestStrategy">semi shortest</option>
+                    <option value="StreamsStrategy">streams</option>
+                    <option value="ShortsStrategy">shorts</option>
+                    <option value="VideosStrategy">videos</option>
+                    <option value="PublishedAscending">published ascending</option>
+                    <option value="PublishedDescending">published descending</option>
+                    <option value="MetaRandom">meta random</option>
+                    <option value="UpstreamFifo">upstream fifo</option>
                   </select>
                 </div>
               </div>

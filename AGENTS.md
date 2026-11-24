@@ -83,7 +83,8 @@ use the `ta_download` queue and a single video, or a scratch index.
   welcome and load-bearing; "was X before", "for now", "ported from", "legacy", "workaround" are not.
   The record of what changed lives in `git log` and `docs/FORK.md`.
 - **Tests and the import sweep must pass before you report a change as done.** Both commands are above
-  and neither needs any service running.
+  and neither needs any service running. For `frontend/`, the gates are `npm test`, `npx tsc --noEmit`,
+  `npm run lint`, `npm run format:check` and `npm run build:deploy`; see `frontend/README.md`.
 - **Stay inside the fork's shape.** New behaviour belongs in the module that owns the behaviour, and its
   regression signature belongs in `docs/FORK.md`. A change that a future rebase can silently drop is a
   change that has not been written yet.
@@ -109,9 +110,11 @@ from the app's `urls.py`, which `config/urls.py` includes under `/api/<app>/`. S
 app; views stay thin and delegate to `<app>/src/`.
 
 **Add a frontend pane or control.** `frontend/src/components/`, data fetching through the helpers in
-`frontend/src/api/`; MUI components, no bespoke CSS framework. New user-visible strings appear in the
-component, and a download-page addition normally has a tooltip explaining what it does - the owner reads
-those to learn the UI.
+`frontend/src/api/`, MUI components, no bespoke CSS framework. Keep presentational pieces controlled
+(values in, `(key, value)` callbacks out) and put copy tables in `configuration/constants/`, the way
+`QueueSearchPanel.tsx` and `QueueSorts.ts` do it - that is what makes a page testable. New user-visible
+strings appear in the component, and a download-page addition normally has a tooltip explaining what it
+does: the owner reads those to learn the UI.
 
 ## Hands off
 

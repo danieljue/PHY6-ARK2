@@ -1,18 +1,64 @@
-# Tubearchivist Frontend React
+# Tubearchivist frontend
 
-# Folder structure
+React 19 + TypeScript + MUI, built with Vite. Upstream's structure, with the
+PHY6 fork's queue controls on the downloads page.
+
+## Folder structure
 
 ```
 src ┐
     ├───api
-    │   ├───action    // Functions that do write (POST,DELETE) calls to the backend
-    │   └───loader    // Functions that do read-only (GET,HEAD) calls to the backend
-    ├───components    // React components to be used in pages
-    ├───configuration // Application configuration.
-    │   ├───colours   // Css loader for themes
-    │   ├───constants // global constants that have no good place
-    │   └───routes    // Routes definitions used in Links and react-router-dom configuration
-    ├───functions     // Useful functions and hooks
-    ├───pages         // React components that define a page/route
-    └───stores        // zustand stores
+    │   ├───actions   // write calls (POST, PUT, DELETE) to the backend
+    │   └───loader    // read calls (GET) to the backend
+    ├───components    // React components used by pages
+    ├───configuration // application configuration
+    │   ├───colours   // css loader for themes
+    │   ├───constants // global constants and UI copy tables
+    │   └───routes    // route definitions for Links and react-router-dom
+    ├───functions     // helpers and hooks
+    ├───pages         // one component per route
+    ├───stores        // zustand stores
+    └───test          // vitest setup (jsdom + jest-dom matchers)
 ```
+
+## Gates
+
+All five run without a backend; run them before reporting a change as done.
+
+```bash
+npm test              # vitest: unit and component tests, jsdom, ~4 s
+npx tsc --noEmit      # type check (the build also does this)
+npm run lint          # eslint
+npm run format:check  # prettier, config in .prettierrc
+npm run build:deploy  # vite production bundle
+```
+
+`npm run format` rewrites files to the prettier style; `format:check` is the gate.
+`npm run dev` serves the app against the backend URL in
+`src/configuration/getApiUrl.ts`.
+
+## Tests
+
+Tests live next to the code as `<name>.test.ts(x)` and run in jsdom through
+`vitest.config.ts`, kept separate from `vite.config.ts` so the typechecker plugin
+does not load inside the test process. Two habits keep them useful:
+
+- **Test behaviour through the DOM**, not internals: render, interact with
+  `@testing-library/user-event`, assert on what an operator can see.
+- **Keep presentational components controlled.** The queue's search and filter row
+  (`components/QueueSearchPanel.tsx`) takes values and reports `(key, value)`
+  changes; it never owns URL state. That is what makes the page testable and the
+  row reusable.
+
+## The downloads page
+
+`pages/Download.tsx` owns the queue's URL search params, the fetch and the
+optimistic per-row status overrides. The purely presentational parts live beside
+it:
+
+- `components/QueueSearchPanel.tsx` — type / channel / error / search / sort row.
+- `components/SortHelpLine.tsx` — says whether the chosen order is the order the
+  downloader works in.
+- `configuration/constants/QueueSorts.ts` — the sort table, mirroring
+  `backend/download/views.py`; `QueueSorts.test.ts` fails if the two drift.
+- `configuration/constants/QueueUiTips.ts` — tooltip copy for every queue control.

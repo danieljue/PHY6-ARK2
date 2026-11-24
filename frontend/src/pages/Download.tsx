@@ -27,6 +27,10 @@ import updateDownloadQueueByFilter, {
   DownloadQueueStatus,
 } from '../api/actions/updateDownloadQueueByFilter';
 import moveQueuePageToTop from '../api/actions/moveQueuePageToTop';
+import QueueSearchPanel from '../components/QueueSearchPanel';
+import type { QueueParamKey } from '../components/QueueSearchPanel';
+import { QUEUE_SORT_LABELS } from '../configuration/constants/QueueSorts';
+import { QUEUE_UI_TIPS } from '../configuration/constants/QueueUiTips';
 
 type Download = {
   auto_start: boolean;
@@ -50,116 +54,6 @@ export type DownloadResponseType = {
   data?: Download[];
   config?: ConfigType;
   paginate?: PaginationType;
-};
-
-// Mirrors the whitelist in backend/download/views.py QUEUE_SORTS, split into
-// two controls so the date ordering the operator wants is one click away.
-const QUEUE_SORTS: { group: string; value: string; label: string }[] = [
-  { group: 'Queue', value: 'queue', label: 'queue order (auto first, oldest added)' },
-  {
-    group: 'Queue',
-    value: 'priority',
-    label: 'priority order (moved-to-top first)',
-  },
-  { group: 'Queue', value: 'added-newest', label: 'added to queue: newest first' },
-  { group: 'Queue', value: 'added-oldest', label: 'added to queue: oldest first' },
-  { group: 'Published', value: 'published-newest', label: 'published: newest first' },
-  { group: 'Published', value: 'published-oldest', label: 'published: oldest first' },
-  { group: 'Length', value: 'length-longest', label: 'length: longest first' },
-  { group: 'Length', value: 'length-shortest', label: 'length: shortest first' },
-  { group: 'Alphabetical', value: 'title', label: 'title A–Z' },
-  { group: 'Alphabetical', value: 'channel', label: 'channel A–Z' },
-];
-
-const QUEUE_SORT_LABELS: Record<string, string> = Object.fromEntries(
-  QUEUE_SORTS.map(sort => [sort.value, sort.label]),
-);
-
-// Help text for every queue control. Kept here rather than inline so the long
-// sentences do not fight prettier's print width, and so the wording an
-// operator is about to read lives in one auditable place.
-type SortHelp = { live: boolean; help: string };
-
-const QUEUE_SORT_HELP: Record<string, SortHelp> = {
-  queue: {
-    live: true,
-    help: 'the raw queue: auto-start rows first, then oldest added. The downloader works this list top-down unless a row carries a priority bump.',
-  },
-  priority: {
-    live: true,
-    help: 'exactly what the downloader does next: rows with an explicit bump first (Move page N to top, keyword rules), then auto-start rows (Download Now), then oldest added.',
-  },
-  'added-newest': {
-    live: false,
-    help: 'newest queue entries at the top — use it to check what a fresh scan or subscription just added.',
-  },
-  'added-oldest': {
-    live: false,
-    help: 'oldest queue entries at the top — what has been waiting longest.',
-  },
-  'published-newest': {
-    live: false,
-    help: 'newest YouTube publish date first — the view for "what did this channel post lately?".',
-  },
-  'published-oldest': {
-    live: false,
-    help: 'oldest YouTube publish date first — catch a channel up from the beginning.',
-  },
-  'length-longest': {
-    live: false,
-    help: 'longest videos first (rows with no reported length last) — pick something for a long download window.',
-  },
-  'length-shortest': {
-    live: false,
-    help: 'shortest videos first (rows with no reported length last) — clear the quick wins.',
-  },
-  title: { live: false, help: 'alphabetical by video title.' },
-  channel: { live: false, help: 'grouped alphabetically by channel name.' },
-};
-
-const QUEUE_UI_TIPS = {
-  vidType:
-    'Narrow by video type: Videos = normal uploads, Streams = live and live-archive saves, Shorts = anything under 3 minutes. Every bulk action below obeys this filter.',
-  channel:
-    'Show only the rows belonging to one channel. The number in brackets is how many queue rows that channel has, so you can see which backlog you are about to act on.',
-  error:
-    'A failed download keeps its error message and is skipped by the downloader until that message is cleared. Filter to "has error" to review them, then use Clear Errors.',
-  search:
-    'Searches titles and channel names as you type. Start a word with channel:, title: or id: to search only that field, e.g. channel:welding',
-  sort: 'Changes the order of this list. Only queue order and priority order describe what the downloader will do — the rest are views over the same rows.',
-  sortHelp:
-    'Live order = this is also the order the downloader works in. View only = the queue itself is untouched; you are looking at the same rows in another order.',
-  addToQueue:
-    'Set every matching row back to pending so the downloader picks it up again. Nothing is deleted.',
-  ignore:
-    'Set every matching row to ignored: it stays in the list but the downloader will not touch it. Switch the status filter to "ignored" to find them again.',
-  downloadNow:
-    'Start downloading every row matching the filters above, not just this page. Each row goes back to pending, gets auto-start so it is eligible for this run, and has its error message cleared — then a download run is fired immediately that only touches these rows. It stamps no priority bump, so it does not reorder the queue: use Move page N to top for that.',
-  movePage: (pageSize: number, page: number) =>
-    `Stamp only the ${pageSize} rows on page ${page} with a priority bump, so they beat every keyword rule and come out at the top of priority order. Other pages keep their place.`,
-  clearErrors:
-    'Clear the stored error message on every matching row so the downloader will try them again. This does not re-queue the rows by itself.',
-  forget:
-    'Remove every matching row from the download queue. Nothing is deleted from YouTube and already-archived videos are untouched — this only drops the queue entries.',
-};
-
-// The one-line caption under the sort control: says out loud whether the
-// chosen order changes what gets downloaded or only what you are looking at.
-const SortHelpLine = ({ sortKey }: { sortKey: string }) => {
-  const help = QUEUE_SORT_HELP[sortKey];
-  if (!help) return null;
-  return (
-    <p
-      className="queue-sort-help"
-      title={QUEUE_UI_TIPS.sortHelp}
-      style={{ margin: '0 0 12px', fontSize: '0.85rem', opacity: 0.75 }}
-    >
-      <b>{help.live ? 'Live order' : 'View only'}</b>
-      {': '}
-      {help.help}
-      {help.live ? null : <i> (download order unchanged)</i>}
-    </p>
-  );
 };
 
 const Download = () => {
@@ -231,6 +125,19 @@ const Download = () => {
   const isGridView = viewStyle === ViewStylesEnum.Grid;
   const gridView = isGridView ? `boxed-${gridItems}` : '';
   const gridViewGrid = isGridView ? `grid-${gridItems}` : '';
+
+  // Every queue filter lives in the URL, so a reload or a shared link reproduces
+  // the view. The panel reports (key, value) and this is the only place that
+  // knows how those params are spelled.
+  const setQueueParam = (key: QueueParamKey, value: string | null) => {
+    const params = new URLSearchParams(searchParams);
+    if (value === null) {
+      params.delete(key);
+    } else {
+      params.set(key, value);
+    }
+    setSearchParams(params);
+  };
 
   const handleUserConfigUpdate = async (config: Partial<UserConfigType>) => {
     const updatedUserConfig = await updateUserConfig(config);
@@ -597,218 +504,113 @@ const Download = () => {
             </>
           )}
         </h3>
-        {/* Always open, never behind a disclosure: this panel holds the sort
-            order and the only way to search a channel, so hiding it makes both
-            invisible to anyone who does not know to look. */}
+        <QueueSearchPanel
+          vidType={vidTypeFilterFromUrl}
+          channel={channelFilterFromUrl}
+          error={errorFilterFromUrl}
+          sort={sortFromUrl}
+          searchInput={searchInput}
+          channelAggs={channelAggsList}
+          onParamChange={setQueueParam}
+          onSearchInputChange={setSearchInput}
+        />
+
         <div className="settings-group">
-          <h3>Search &amp; Filter</h3>
-          <select
-              name="vid_type_filter"
-              id="vid_type_filter"
-              title={QUEUE_UI_TIPS.vidType}
-              value={vidTypeFilterFromUrl || 'all'}
-              onChange={async event => {
-                const value = event.currentTarget.value;
-                const params = searchParams;
-                if (value !== 'all') {
-                  params.set('vid-type', value);
-                } else {
-                  params.delete('vid-type');
-                }
-                setSearchParams(params);
-              }}
-            >
-              <option value="all">all types</option>
-              <option value="videos">Videos</option>
-              <option value="streams">Streams</option>
-              <option value="shorts">Shorts</option>
-            </select>
-            {channelAggsList && channelAggsList.length > 1 && (
-              <select
-                name="channel_filter"
-                id="channel_filter"
-                title={QUEUE_UI_TIPS.channel}
-                value={channelFilterFromUrl || 'all'}
-                onChange={async event => {
-                  const value = event.currentTarget.value;
-
-                  const params = searchParams;
-                  if (value !== 'all') {
-                    params.set('channel', value);
-                  } else {
-                    params.delete('channel');
-                  }
-
-                  setSearchParams(params);
-                }}
-              >
-                <option value="all">all channels</option>
-                {channelAggsList.map(channel => {
-                  const [name, id] = channel.key;
-                  const count = channel.doc_count;
-
-                  return (
-                    <option key={id} value={id}>
-                      {name} ({count})
-                    </option>
-                  );
-                })}
-              </select>
+          <h3>Bulk actions</h3>
+          <p>
+            Applied filtered by status <i>'{showIgnoredFilter}'</i>
+            {vidTypeFilterFromUrl && (
+              <span>
+                {' '}
+                and by type: <i>'{vidTypeFilterFromUrl}'</i>
+              </span>
             )}
-            <select
-              name="error_filter"
-              id="error_filter"
-              title={QUEUE_UI_TIPS.error}
-              value={errorFilterFromUrl || 'all'}
-              onChange={async event => {
-                const value = event.currentTarget.value;
-                const params = searchParams;
-                if (value !== 'all') {
-                  params.set('error', value);
-                } else {
-                  params.delete('error');
-                }
-                setSearchParams(params);
-              }}
-            >
-              <option value="all">all error state</option>
-              <option value="true">has error</option>
-              <option value="false">has no error</option>
-            </select>
-            <input
-              type="text"
-              placeholder="Search title and channel — or channel:name, title:word, id:VIDEOID"
-              value={searchInput}
-              onChange={e => setSearchInput(e.target.value)}
-              title={QUEUE_UI_TIPS.search}
-              style={{ minWidth: '34ch' }}
-            />
-            {searchInput && <Button onClick={() => setSearchInput('')}>Clear</Button>}
-            {/* Sort sits next to the search box, not in a hidden panel:
-                "what did this channel post most recently" is an everyday
-                question about the queue. */}
-            <select
-              name="queue_sort"
-              id="queue_sort"
-              title={QUEUE_UI_TIPS.sort}
-              value={sortFromUrl}
-              onChange={event => {
-                const value = event.currentTarget.value;
-                const params = searchParams;
-                if (value !== 'queue') {
-                  params.set('sort', value);
-                } else {
-                  params.delete('sort');
-                }
-                setSearchParams(params);
-              }}
-            >
-              {QUEUE_SORTS.map(sort => (
-                <option key={sort.value} value={sort.value}>
-                  {sort.label}
-                </option>
-              ))}
-            </select>
-            <SortHelpLine sortKey={sortFromUrl} />
-
-            <h3>Bulk actions</h3>
-            <p>
-              Applied filtered by status <i>'{showIgnoredFilter}'</i>
-              {vidTypeFilterFromUrl && (
-                <span>
-                  {' '}
-                  and by type: <i>'{vidTypeFilterFromUrl}'</i>
-                </span>
-              )}
-              {channelFilterFromUrl && (
-                <span>
-                  {' '}
-                  and by channel: <i>'{channel_filter_name}'</i>
-                </span>
-              )}
-              {errorFilterFromUrl && (
-                <span>
-                  {' '}
-                  and by error state: <i>'{errorFilterFromUrl}'</i>
-                </span>
-              )}
-            </p>
-            <div>
-              {showIgnored ? (
-                <div className="button-box">
-                  <Button
-                    onClick={() => handleBulkStatusUpdate('pending')}
-                    title={QUEUE_UI_TIPS.addToQueue}
-                  >
-                    Add to Queue
-                  </Button>
-                </div>
-              ) : (
-                <div className="button-box">
-                  <Button
-                    onClick={() => handleBulkStatusUpdate('ignore')}
-                    title={QUEUE_UI_TIPS.ignore}
-                  >
-                    Ignore
-                  </Button>
-                  <Button
-                    onClick={() => handleBulkStatusUpdate('priority')}
-                    title={QUEUE_UI_TIPS.downloadNow}
-                  >
-                    Download Now
-                  </Button>
-                  <Button
-                    onClick={handleMovePageToTop}
-                    disabled={pageMovePending}
-                    title={QUEUE_UI_TIPS.movePage(
-                      userConfig.page_size,
-                      currentPage || 1,
-                    )}
-                  >
-                    {pageMovePending ? 'Moving…' : `Move page ${currentPage || 1} to top`}
-                  </Button>
-                  <Button
-                    onClick={() => handleBulkStatusUpdate('clear_error')}
-                    title={QUEUE_UI_TIPS.clearErrors}
-                  >
-                    Clear Errors
-                  </Button>
-                </div>
-              )}
-            </div>
-            {pageMoveNotice && (
-              <p className="queue-page-move-notice" role="status">
-                {pageMoveNotice}
-              </p>
+            {channelFilterFromUrl && (
+              <span>
+                {' '}
+                and by channel: <i>'{channel_filter_name}'</i>
+              </span>
             )}
-            <div className="button-box">
-              {showDeleteConfirm ? (
-                <>
-                  <Button
-                    className="danger-button"
-                    onClick={async () => {
-                      await deleteDownloadQueueByFilter(
-                        showIgnoredFilter,
-                        channelFilterFromUrl,
-                        vidTypeFilterFromUrl,
-                      );
-                      refreshDownloadQueue();
-                      setShowDeleteConfirm(false);
-                    }}
-                  >
-                    Confirm
-                  </Button>
-                  <Button onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
-                </>
-              ) : (
+            {errorFilterFromUrl && (
+              <span>
+                {' '}
+                and by error state: <i>'{errorFilterFromUrl}'</i>
+              </span>
+            )}
+          </p>
+          <div>
+            {showIgnored ? (
+              <div className="button-box">
                 <Button
-                  onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
-                  title={QUEUE_UI_TIPS.forget}
+                  onClick={() => handleBulkStatusUpdate('pending')}
+                  title={QUEUE_UI_TIPS.addToQueue}
                 >
-                  Forget
+                  Add to Queue
                 </Button>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="button-box">
+                <Button
+                  onClick={() => handleBulkStatusUpdate('ignore')}
+                  title={QUEUE_UI_TIPS.ignore}
+                >
+                  Ignore
+                </Button>
+                <Button
+                  onClick={() => handleBulkStatusUpdate('priority')}
+                  title={QUEUE_UI_TIPS.downloadNow}
+                >
+                  Download Now
+                </Button>
+                <Button
+                  onClick={handleMovePageToTop}
+                  disabled={pageMovePending}
+                  title={QUEUE_UI_TIPS.movePage(userConfig.page_size, currentPage || 1)}
+                >
+                  {pageMovePending ? 'Moving…' : `Move page ${currentPage || 1} to top`}
+                </Button>
+                <Button
+                  onClick={() => handleBulkStatusUpdate('clear_error')}
+                  title={QUEUE_UI_TIPS.clearErrors}
+                >
+                  Clear Errors
+                </Button>
+              </div>
+            )}
+          </div>
+          {pageMoveNotice && (
+            <p className="queue-page-move-notice" role="status">
+              {pageMoveNotice}
+            </p>
+          )}
+          <div className="button-box">
+            {showDeleteConfirm ? (
+              <>
+                <Button
+                  className="danger-button"
+                  onClick={async () => {
+                    await deleteDownloadQueueByFilter(
+                      showIgnoredFilter,
+                      channelFilterFromUrl,
+                      vidTypeFilterFromUrl,
+                    );
+                    refreshDownloadQueue();
+                    setShowDeleteConfirm(false);
+                  }}
+                >
+                  Confirm
+                </Button>
+                <Button onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
+              </>
+            ) : (
+              <Button
+                onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
+                title={QUEUE_UI_TIPS.forget}
+              >
+                Forget
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
