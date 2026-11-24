@@ -24,8 +24,10 @@ request rate for zero new data, and it is exactly the pattern that gets an IP ra
 **Upstream's `youtube_meta_overwrite` is not equivalent** — it overwrites fields but still performs the
 second fetch first.
 
-**Regression signature:** two `get metadata from youtube` log lines per video (one before
-`Downloading video`, one after). Correct signature: one before, and `get metadata from es` after.
+**Regression signature:** on the download path a correct run shows `Downloading video` → `get metadata from
+es`, and **no** `get metadata from youtube` line at all — the info dict came from the download itself.
+Upstream behaviour (the regression) adds a `get metadata from youtube` *after* `Downloading video`; two of
+them, or any youtube fetch after the media lands, means the reuse path was dropped.
 
 **Safety net:** the reuse path is wrapped in `try/except` with a fallback to re-extraction, so a broken
 info dict degrades to upstream behaviour rather than losing the video.
