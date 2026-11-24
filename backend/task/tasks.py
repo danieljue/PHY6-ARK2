@@ -59,6 +59,10 @@ class BaseTask(Task):
                     "exc_message": str(exc)[:2000],
                     "traceback": str(einfo)[-6000:],
                 },
+                # Celery stores a traceback passed as its own argument in the field the
+                # API/UI read as `traceback`; putting it only inside meta leaves that
+                # field null and buries the reason in `result`.
+                traceback=str(einfo)[-6000:],
             )
         except Exception as err:  # noqa: BLE001 - never mask the original failure
             logger.error(f"{task_id} could not store failure detail: {err}")
