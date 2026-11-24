@@ -92,6 +92,33 @@ noise() { grep -v 'Found orphan containers' || true; }
 OUTCOME=refused
 REASON="did not reach the deploy stage"
 _esc() { printf '%s' "$1" | tr -d '"\\' | tr '\n' ' ' | cut -c1-300; }
+
+# >>> resolve_image_sha
+# resolve_image_sha <image-ref> — a short commit for an image, or the short image id.
+#
+# WHY THIS EXISTS: the rollback anchor was named from the `org.phy6.commit` label
+# alone, so an image built outside redeploy.sh (plain `docker build`, no --label)
+# produced `phy6-archive:keep-unknown-20261120T172435Z`. An audit trail that says
+# "unknown" is worse than one that says "7cf002c2537f": the id can always be traced
+# back to a build, the word cannot. Never emit a placeholder.
+#
+# Order: our own label -> the OCI standard label (other builders set it) -> image id.
+resolve_image_sha() {
+    local ref=$1 sha
+    sha=$(docker inspect -f '{{index .Config.Labels "org.phy6.commit"}}' "$ref" 2>/dev/null || true)
+    case $sha in
+        '' | '<no value>'*) ;;                                   # fall through
+        *) printf '%s' "$sha"; return 0 ;;
+    esac
+    sha=$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref" 2>/dev/null || true)
+    case $sha in
+        '' | '<no value>'*) ;;
+        *) printf '%s' "$(printf '%s' "$sha" | cut -c1-12)"; return 0 ;;
+    esac
+    sha=$(docker inspect -f '{{.Id}}' "$ref" 2>/dev/null || true)
+    printf '%s' "$(printf '%s' "${sha#sha256:}" | cut -c1-12)"
+}
+# <<< resolve_image_sha
 audit() {
     # Rollbacks are audited too: "was the archive on 0.6.0 or on the old build last
     # Tuesday" is exactly the question a rollback raises, and a rollback that left
@@ -458,8 +485,7 @@ if [ "$MODE" = rollback ]; then
     # is the whole question, and the tag name is not the answer.
     AFTER_SHA=$(docker image inspect -f '{{index .Config.Labels "org.phy6.commit"}}' "$TARGET_ID" 2>/dev/null || echo '')
     case $AFTER_SHA in '<no value>'*) AFTER_SHA='' ;; esac
-    PREV_SHA=$(docker inspect -f '{{index .Config.Labels "org.phy6.commit"}}' "$CT" 2>/dev/null || echo '')
-    case $PREV_SHA in '<no value>'*) PREV_SHA='' ;; esac
+    PREV_SHA=$(resolve_image_sha "$CT")
 
     say "retagging $RB_REF as $TAG"
     docker tag "$TARGET_ID" "$TAG" || die "retag failed - nothing was restarted"
@@ -682,10 +708,9 @@ fi
 # whatever "$TAG" happens to point at: after any manual retag those differ, and
 # rolling back to the wrong one is how you roll forward into the same brick.
 LIVE_ID=$(docker inspect -f '{{.Image}}' "$CT" 2>/dev/null || echo '')
-PREV_SHA=$(docker inspect -f '{{index .Config.Labels "org.phy6.commit"}}' "$CT" 2>/dev/null || echo '')
-case $PREV_SHA in '<no value>'*) PREV_SHA='' ;; esac
+PREV_SHA=$(resolve_image_sha "$CT")
 if [ -n "$LIVE_ID" ]; then
-    ok "running now: ${PREV_SHA:-unknown-commit} ($LIVE_ID)"
+    ok "running now: $PREV_SHA ($LIVE_ID)"
     # Reuse an anchor that already points at this exact image instead of piling up
     # one dated tag per run: six deploys gave six identical keep-tags, which makes
     # 'docker images | grep keep-' useless exactly when you are reading it in a hurry.
@@ -695,7 +720,7 @@ if [ -n "$LIVE_ID" ]; then
     if [ -n "$KEEP_TAG" ]; then
         ok "rollback anchor already exists: $KEEP_TAG"
     else
-        KEEP_TAG="phy6-archive:keep-${PREV_SHA:-unknown}-$STAMP"
+        KEEP_TAG="phy6-archive:keep-$PREV_SHA-$STAMP"
         if docker tag "$LIVE_ID" "$KEEP_TAG" 2>/dev/null; then
             ok "pinned running image as $KEEP_TAG"
         else
