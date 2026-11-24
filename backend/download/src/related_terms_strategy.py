@@ -1,69 +1,84 @@
-"""Ported from the PHY6 0.4.5 fork to the 0.6.0 package layout.
+"""Keyword/word2vec download ordering.
 
-Download ordering strategies: the stock 0.6.0 queue is strict FIFO on timestamp.
-This adds channel-aware (rare/common), time-based, type-based (shorts/streams),
-length-based and keyword/word2vec strategies, selected by `downloads.dl_order`.
+A strategy built from seed keywords: every keyword is expanded to its nearest
+neighbours in a pre-trained word2vec space, neighbours are weighted by
+similarity, and the queue is ordered by Elasticsearch relevance over video
+titles. `literal` entries are scored directly, without expansion, for vocabulary
+the model handles badly (acronyms, product names).
+
+The vectors are baked into the image under gensim's data directory. Loading is
+lazy and reads the cache directly: gensim's own loader fetches a remote index on
+every call and fails without a route to the internet.
 """
 
-
-def print(*args, **kwargs):  # noqa: A001
-    """silence the 0.4.5 debug prints, which fired once per queued video"""
-    return None
-
+import logging
 import os
 import random
-from download.src.strategy import Strategy
-from common.src.es_connect import ElasticWrap, IndexPaginate
 from collections import defaultdict
+
+from common.src.es_connect import ElasticWrap, IndexPaginate
+
+from download.src.strategies.base import Strategy, _hits
+
+logger = logging.getLogger(__name__)
+
+# how many of the highest-weighted terms the boosting query is built from
+QUERY_TERM_LIMIT = 10
 
 
 class TitleKeywordBased(Strategy):
-    # Class-level attribute to store the shared Word2Vec model
+    """Order the queue by title relevance to a keyword neighbourhood.
+
+    `strategies.topics` supplies one instance per topic; instantiate directly
+    only for a one-off keyword set.
+    """
+
+    # shared across instances: the vectors are ~1.6 GB and load once per process
     word2vec_model = None
 
-    def __init__(self, name=None, keywords=None, model_name="word2vec-google-news-300", topn=5, noise_scale=0.9, literal=None):
+    def __init__(
+        self,
+        name=None,
+        keywords=None,
+        model_name="word2vec-google-news-300",
+        topn=5,
+        noise_scale=0.9,
+        literal=None,
+    ):
         self.keywords = keywords
         self.model_name = model_name
-        self.name = name #"_".join(keywords)
-        self.boost_weights = None  # Initialize boost_weights attribute
-        self.should_clauses = None # Initialize should clauses
-        self.topn = topn  # Top N related words
-        self.noise_scale = noise_scale  # Noise scale factor
-        self.desc = "Keywords about "+self.name
+        self.name = name
+        self.boost_weights = None
+        self.should_clauses = None
+        self.topn = topn
+        self.noise_scale = noise_scale
+        self.desc = "Keywords about " + str(self.name)
         self.literal = literal or []
 
-        # NOTE: the word2vec model is loaded lazily in the `model` property below.
-        # Loading it here meant every Django process (each uwsgi worker, celery
-        # worker and beat) pulled a 1.6 GB model at import time, and the loader
-        # called gensim's api.info() over the network, which raised
-        # JSONDecodeError and killed startup when the box was offline.
     def __str__(self):
-        info_str = "TitleKeywordBased Instance:\n"
-        info_str += f"  Name: {self.name}\n"
-        info_str += f"  Keywords: {self.keywords}\n"
-        info_str += f"  Literal: {self.literal}\n"
-        info_str += f"  Model Name: {self.model_name}\n"
-        info_str += f"  TopN: {self.topn}\n"
-        info_str += f"  Noise Scale: {self.noise_scale}\n"
-        return info_str
-    
+        return (
+            "TitleKeywordBased Instance:\n"
+            f"  Name: {self.name}\n"
+            f"  Keywords: {self.keywords}\n"
+            f"  Literal: {self.literal}\n"
+            f"  Model Name: {self.model_name}\n"
+            f"  TopN: {self.topn}\n"
+            f"  Noise Scale: {self.noise_scale}\n"
+        )
+
     @property
     def model(self):
-        """shared, lazily loaded word2vec model"""
+        """The shared vectors, loaded on first use."""
         if TitleKeywordBased.word2vec_model is None:
             TitleKeywordBased.word2vec_model = self.load_word2vec_model()
         return TitleKeywordBased.word2vec_model
 
     def load_word2vec_model(self):
-        """load the vectors from the baked-in cache; never hit the network
+        """Load the vectors from gensim's local cache.
 
-        gensim's api.load()/api.info() re-fetch the remote index every call and
-        raise JSONDecodeError when the container has no route to the internet.
-        The model is already in the image (~/gensim-data), so read it directly.
-
-        gensim is imported here rather than at module scope: the 0.6.0 image does not
-        ship it, and a module-level import made the whole strategy module unimportable,
-        which broke every download. Keyword-only strategies must work without it.
+        gensim is imported here rather than at module scope so that every
+        non-word2vec strategy stays importable in an image that does not install
+        it.
         """
         try:
             import gensim.downloader as api
@@ -71,7 +86,7 @@ class TitleKeywordBased(Strategy):
         except ModuleNotFoundError as exc:
             raise ModuleNotFoundError(
                 "word2vec strategies need gensim, which is not installed in this image; "
-                "install gensim (and the model data) or pick a non-word2vec dl_order"
+                "install gensim and the model data, or choose a non-word2vec dl_order"
             ) from exc
 
         cache_dir = os.path.join(api.BASE_DIR, self.model_name)
@@ -81,157 +96,118 @@ class TitleKeywordBased(Strategy):
         ]
         for path in candidates:
             if os.path.exists(path):
-                print(f"loading word2vec vectors from local cache: {path}")
+                logger.info("loading word2vec vectors from %s", path)
                 return KeyedVectors.load_word2vec_format(path, binary=True)
 
-        # last resort: download once (needs network), then load from cache
-        print(f"word2vec not cached at {cache_dir}, downloading")
+        logger.warning("word2vec not cached at %s, downloading", cache_dir)
         api.load(self.model_name)
         return KeyedVectors.load_word2vec_format(candidates[0], binary=True)
-    
+
     def normalize_spelling(self, word):
-        return word.lower().replace('_', ' ')
-    
+        return word.lower().replace("_", " ")
+
     def calculate_boost_weights(self):
-        # Find similar words to the specified keywords using the shared model
-        related_words = defaultdict(float)  # Initialize a defaultdict to store word weights
+        """Weight every keyword and its nearest neighbours by similarity."""
+        related_words = defaultdict(float)
         for keyword in self.keywords:
+            # a seed the model has no vector for still contributes itself
+            related_words[self.normalize_spelling(keyword)] += 1.0
             try:
-                #put the exact word in
-                related_words[self.normalize_spelling(keyword)] += 1.0
-
-                #get the similar words
                 similar_words = self.model.most_similar(keyword, topn=self.topn)
-                print(f"Found similar words: {similar_words}")
-                
-                # Collect similar words and their relevance scores
-                for word, relevance_score in similar_words:
-                    related_words[self.normalize_spelling(word)] += relevance_score
-            except Exception as e:
-                print(e)
+            except KeyError:
+                logger.warning("word2vec has no vector for %r, scoring the keyword alone", keyword)
+                continue
+            logger.debug("similar to %r: %s", keyword, similar_words)
+            for word, relevance_score in similar_words:
+                related_words[self.normalize_spelling(word)] += relevance_score
 
-
-        # add in the manual keywords
         for manual_keyword, relevance_score in self.literal:
             related_words[self.normalize_spelling(manual_keyword)] += relevance_score
 
-        # Normalize the weights
         total_weight = sum(related_words.values())
-        self.boost_weights = {word: relevance_score / total_weight for word, relevance_score in related_words.items()}
-        
+        self.boost_weights = {
+            word: relevance_score / total_weight
+            for word, relevance_score in related_words.items()
+        }
         return self.boost_weights
 
     def add_noise_to_boost_weights(self):
+        """Re-draw the term weights so consecutive downloads differ."""
         noisy_boost_weights = {}
         for term, weight in self.boost_weights.items():
-            # random.gauss is a normal distribution, same as np.random.normal, and keeps
-            # numpy out of the dependency set (the 0.6.0 image does not ship it).
             noise = random.gauss(0, self.noise_scale * weight)
-            noisy_weight = max(0, weight + noise)+0.1  # Ensure weight is non-negative
-            noisy_boost_weights[term] = noisy_weight
-        print(f"Noisy boost weights: {noisy_boost_weights}")
+            noisy_boost_weights[term] = max(0, weight + noise) + 0.1
+        logger.debug("noisy boost weights: %s", noisy_boost_weights)
         return noisy_boost_weights
-    
+
     def get_related_keywords(self):
-        # Calculate boost_weights if not already calculated
         if self.boost_weights is None:
             self.boost_weights = self.calculate_boost_weights()
-        # calculate noise every call.
         return self.add_noise_to_boost_weights()
 
     def get_cached_should_clauses(self):
         if self.should_clauses is None:
             self.update_should_clauses()
         return self.should_clauses
-    
+
     def update_should_clauses(self):
+        """Rebuild the boosting terms from a fresh noisy weight draw."""
         boost_weights = self.get_related_keywords()
-    
-        # Sort the boost_weights dictionary by weight in descending order
-        # Take only the top k related terms
-        k = 10  # Choose a reasonable limit for the number of terms
+        non_zero_weights = {term: weight for term, weight in boost_weights.items() if weight != 0}
+        best_weights = dict(
+            sorted(non_zero_weights.items(), key=lambda item: item[1], reverse=True)[
+                :QUERY_TERM_LIMIT
+            ]
+        )
 
-        # Filter out zero weights
-        non_zero_weights = {key: value for key, value in boost_weights.items() if value != 0}
-
-        # Keep only the top k items
-        best_weights = dict(sorted(non_zero_weights.items(), key=lambda item: item[1], reverse=True)[:k])
-        
-
-        print(f"Previous weights for top {k} items:")
-        print(best_weights)
-
-        # Calculate the sum of all weights
         total_weight = sum(best_weights.values())
+        renormalized_weights = {
+            term: weight / total_weight for term, weight in best_weights.items()
+        }
 
-        # Update the values in the dictionary with renormalized weights
-        renormalized_weights = {key: value / total_weight for key, value in best_weights.items()}
-
-
-        # Example: Print the updated boost weights
-        print(f"Renormalized boost weights for top {k} items:")
-        print(renormalized_weights)
-        
-        # Update desc
-        # Get the keys as a string separated by commas
-        keys_string = ', '.join(renormalized_weights.keys())
-        # update self desc
-        self.desc = "Things related to "+keys_string
-        
-        # Construct a list of "should" clauses with boost weights for each term
-        if self.should_clauses is None:
-            self.should_clauses=[]
-            for word, weight in renormalized_weights.items():
-                self.should_clauses.append({
-                    "term": {"title": {"value": word, "boost": weight}}
-                })
-        print("Current should clauses are:")
-        print(self.should_clauses)
+        self.desc = "Things related to " + ", ".join(renormalized_weights)
+        self.should_clauses = [
+            {"term": {"title": {"value": word, "boost": weight}}}
+            for word, weight in renormalized_weights.items()
+        ]
+        logger.debug("should clauses: %s", self.should_clauses)
         return self.should_clauses
-    
+
     def get_download_queue(self):
-        q = {
+        query = {
             "query": {
                 "bool": {
                     "should": self.get_cached_should_clauses(),
-                    #"minimum_should_match": 1,  # At least one term should match
-                    "must": {"term": {"status": {"value": "pending"}}}
+                    "must": {"term": {"status": {"value": "pending"}}},
                 }
             },
-            "sort": "_score"  # Sort by relevance score
+            "sort": "_score",
         }
-        print(f"Getting list of things to download with {q}")
-        all_results = IndexPaginate("ta_download", q).get_results()
-        return self._break_into_lists(all_results)   
-    
-    def get_next(self,auto_only):
+        logger.debug("queue query: %s", query)
+        all_results = IndexPaginate("ta_download", query).get_results()
+        return self._break_into_lists(all_results)
+
+    def get_next(self, auto_only):
         self.update_should_clauses()
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
         if auto_only:
             must_list.append({"term": {"auto_start": {"value": True}}})
-        q = {
+        query = {
             "size": 1,
             "query": {
                 "bool": {
                     "should": self.get_cached_should_clauses(),
-                    #"minimum_should_match": 1,  # At least one term should match
-                    "must": must_list, 
+                    "must": must_list,
                     "must_not": must_not_list,
                 }
             },
-            "sort": "_score"  # Sort by relevance score
+            "sort": "_score",
         }
-        path = "ta_download/_search"
-        print(f"Strategy Description: {self.desc}")
-        result, _ = ElasticWrap(path).get(data=q)
-        if result["hits"]["hits"]:
-            return result["hits"]["hits"][0]["_source"], self.desc 
-        else: 
-            print(f"No Results found with this strategy: {self.desc}")
-            return None, self.desc+" (No hits in _get_next!)"
-        
-
-
-
-
+        logger.debug("strategy %s: %s", self.desc, query)
+        response, _ = ElasticWrap("ta_download/_search").get(data=query)
+        hits = _hits(response)
+        if hits:
+            return hits[0]["_source"], self.desc
+        logger.debug("no results for %s", self.desc)
+        return None, self.desc + " (No hits in _get_next!)"

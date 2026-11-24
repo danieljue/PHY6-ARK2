@@ -41,7 +41,7 @@ def _strategy():
     """lazily built, cached StrategyManager (building it per video is wasteful)"""
     global _STRATEGY_MANAGER
     if _STRATEGY_MANAGER is None:
-        from download.src.strategy import StrategyManager
+        from download.src.strategies import StrategyManager
 
         _STRATEGY_MANAGER = StrategyManager()
     return _STRATEGY_MANAGER

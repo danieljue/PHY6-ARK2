@@ -48,7 +48,7 @@ class PendingIndex:
         (channel-aware, time-based, type-based, length-based, keyword/word2vec).
         The strategy returns the same three lists this class used to build itself.
         """
-        from download.src.strategy import StrategyManager
+        from download.src.strategies import StrategyManager
 
         strategy = StrategyManager().get_strategy()
         self.to_skip, self.all_pending, self.all_ignored = strategy.get_download_queue()
