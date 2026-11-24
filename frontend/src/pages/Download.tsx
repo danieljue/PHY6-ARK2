@@ -186,12 +186,12 @@ const Download = () => {
   const [pageMovePending, setPageMovePending] = useState(false);
   const [pageMoveNotice, setPageMoveNotice] = useState<string | null>(null);
 
-  // Per-item status changes are applied locally and NOT followed by a list
+  // Per-item status changes are applied locally and are NOT followed by a list
   // refresh. "Download now" moves an item out of the pending filter, so a
-  // refresh used to make the card vanish under the cursor — and a list that
-  // shrinks past the viewport's scroll offset makes the browser clamp the
-  // scroll position, i.e. "the page jumped to the top". Optimistic local state
-  // keeps every card exactly where it was so the next one can be queued.
+  // refetch would delete the card under the cursor, and a list that shrinks past
+  // the viewport's scroll offset makes the browser clamp the scroll position -
+  // "the page jumped to the top". Optimistic local state keeps every card where
+  // it was so the next one can be queued.
   const [statusOverrides, setStatusOverrides] = useState<Record<string, string>>({});
 
   // Scroll guard for refreshes that ARE justified (bulk actions, filter
@@ -597,9 +597,9 @@ const Download = () => {
             </>
           )}
         </h3>
-        {/* Always open. This panel used to hide behind a "Show Advanced"
-            button, which meant the sort order — and the only way to search a
-            channel — was invisible unless you knew to click it. */}
+        {/* Always open, never behind a disclosure: this panel holds the sort
+            order and the only way to search a channel, so hiding it makes both
+            invisible to anyone who does not know to look. */}
         <div className="settings-group">
           <h3>Search &amp; Filter</h3>
           <select
@@ -684,9 +684,9 @@ const Download = () => {
               style={{ minWidth: '34ch' }}
             />
             {searchInput && <Button onClick={() => setSearchInput('')}>Clear</Button>}
-            {/* Sort lives next to the search box, not in a hidden panel: the
-                queue previously had exactly one order and no way to ask "what
-                did this channel post most recently?". */}
+            {/* Sort sits next to the search box, not in a hidden panel:
+                "what did this channel post most recently" is an everyday
+                question about the queue. */}
             <select
               name="queue_sort"
               id="queue_sort"

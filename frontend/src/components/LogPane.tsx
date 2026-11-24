@@ -25,7 +25,6 @@ const LogPane = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
     if (!open) return;
 
     let cancelled = false;
-    let timer: number | undefined;
 
     const poll = async () => {
       if (paused) return;
@@ -52,11 +51,11 @@ const LogPane = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
     };
 
     poll();
-    timer = window.setInterval(poll, 3000);
+    const timer = window.setInterval(poll, 3000);
 
     return () => {
       cancelled = true;
-      if (timer) window.clearInterval(timer);
+      window.clearInterval(timer);
     };
   }, [open, lineCount, paused]);
 
@@ -71,8 +70,9 @@ const LogPane = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   const needle = filter.trim().toLowerCase();
 
   // "Problems" must mean "something went wrong", not "the app is logging".
-  // Most celery progress lines are WARNING by accident (print() redirection), so
-  // counting all WARNINGs reported 1888 problems in 2000 lines of normal work.
+  // Celery routes a task's stdout through its logger, so ordinary progress lines
+  // arrive at WARNING; counting every WARNING reported 1888 problems in 2000 lines
+  // of normal work.
   const PROBLEM_RE =
     /(ERROR|CRITICAL|Traceback|Exception|Bad Request|Not Found|Method Not Allowed|Internal Server Error|OperationalError|Timeout)/;
   const TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} /;

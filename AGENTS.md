@@ -42,7 +42,7 @@ A dev virtualenv exists at `.venv` (Python 3.14, `uv` managed). Django settings 
 without Elasticsearch only the unit tests and import checks are meaningful.
 
 ```bash
-# tests - 128 pass, no ES and no Redis needed
+# tests - 136 pass, no ES and no Redis needed
 .venv/Scripts/python.exe -m pytest -q
 
 # import every module in every app; catches import cycles and missing settings
