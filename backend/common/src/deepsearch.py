@@ -151,6 +151,59 @@ def collapse_fragments(hits, window=60.0):
     return kept
 
 
+def transcript_query(video_id, start=None, end=None, size=500):
+    """ES body for one video's captions, in order.
+
+    ``subtitle_index`` is the only trustworthy ordering field: ``subtitle_start`` is
+    TEXT, so sorting on it would sort strings.
+    """
+    filters = [{"term": {"youtube_id": video_id}}]
+    return {
+        "size": size,
+        "_source": ["subtitle_line", "subtitle_start", "subtitle_end", "subtitle_index", "subtitle_lang", "subtitle_source", "title", "subtitle_channel"],
+        "sort": [{"subtitle_index": "asc"}],
+        "query": {"bool": {"filter": filters}},
+    }
+
+
+def assemble_transcript(fragments, start=None, end=None, max_chars=40000):
+    """Ordered caption text with per-fragment stamps, windowed and bounded.
+
+    Returns ``{"text", "segments", "truncated"}`` where each segment carries the second
+    it begins, so a summary can still cite. Bounded because a three-hour stream is
+    ~40 k words and no caller wants that by accident.
+    """
+    ordered = sorted(
+        fragments or [],
+        key=lambda f: int(f.get("subtitle_index") or 0),
+    )
+    segments = []
+    chunks = []
+    total = 0
+    truncated = False
+    for fragment in ordered:
+        begin = parse_timestamp(fragment.get("subtitle_start"))
+        if start is not None and begin < float(start):
+            continue
+        if end is not None and begin > float(end):
+            break
+        line = (fragment.get("subtitle_line") or "").strip()
+        if not line:
+            continue
+        if total + len(line) > max_chars:
+            truncated = True
+            break
+        segments.append({"at": format_hms(begin), "seconds": round(begin, 2), "text": line})
+        chunks.append(line)
+        total += len(line) + 1
+    return {
+        "text": "\n".join(chunks),
+        "segments": segments,
+        "truncated": truncated,
+        "chars": total,
+    }
+
+
 def comments_query(text, author=None, video_id=None, uploader_only=False, size=50):
     """ES body for a comment search. Returns candidate VIDEOS, not comments."""
     must = [

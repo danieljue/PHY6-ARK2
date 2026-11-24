@@ -46,4 +46,6 @@ urlpatterns = [
         views.CommentsSearchView.as_view(),
         name="api-comments-search",
     ),
+    # PHY6: the full caption track for one video, ordered and bounded
+    path("transcript/", views.TranscriptView.as_view(), name="api-transcript"),
 ]

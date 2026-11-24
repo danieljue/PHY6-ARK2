@@ -427,3 +427,48 @@ class CommentsSearchView(ApiBaseView):
                 "hits": found,
             }
         )
+
+class TranscriptView(ApiBaseView):
+    """GET /api/transcript/?video=<id>[&from=<sec>][&to=<sec>][&max_chars=N]
+
+    The caption track for one video, in order, with a stamp on every fragment. This is
+    the input for summarising or extracting from a video without watching it -- and it
+    is bounded by max_chars because a three-hour stream will happily return 40k words.
+    """
+
+    @extend_schema(responses={200: OpenApiResponse(description="ordered transcript")})
+    def get(self, request):
+        """full captions for one video, bounded and windowed"""
+        video_id = (request.GET.get("video") or "").strip()
+        if not video_id:
+            return Response({"message": "no video specified"}, status=400)
+
+        start = request.GET.get("from") or None
+        end = request.GET.get("to") or None
+        max_chars = _bounded(request, "max_chars", 40000, 1000, 200000)
+
+        body = deepsearch.transcript_query(video_id, size=1000)
+        data, status = ElasticWrap("ta_subtitle/_search").get(data=body, timeout=30)
+        if status != 200:
+            return Response(
+                {"error": "transcript search failed", "status": status}, status=502
+            )
+
+        hits = ((data.get("hits") or {}).get("hits")) or []
+        fragments = [h.get("_source") or {} for h in hits]
+        assembled = deepsearch.assemble_transcript(
+            fragments, start=start, end=end, max_chars=max_chars
+        )
+        first = fragments[0] if fragments else {}
+
+        return Response(
+            {
+                "video_id": video_id,
+                "title": first.get("title"),
+                "channel": first.get("subtitle_channel"),
+                "lang": first.get("subtitle_lang"),
+                "caption_source": first.get("subtitle_source"),
+                "fragments": len(fragments),
+                **assembled,
+            }
+        )
