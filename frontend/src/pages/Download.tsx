@@ -27,10 +27,10 @@ import updateDownloadQueueByFilter, {
   DownloadQueueStatus,
 } from '../api/actions/updateDownloadQueueByFilter';
 import moveQueuePageToTop from '../api/actions/moveQueuePageToTop';
+import QueueBulkActions from '../components/QueueBulkActions';
 import QueueSearchPanel from '../components/QueueSearchPanel';
 import type { QueueParamKey } from '../components/QueueSearchPanel';
 import { QUEUE_SORT_LABELS } from '../configuration/constants/QueueSorts';
-import { QUEUE_UI_TIPS } from '../configuration/constants/QueueUiTips';
 
 type Download = {
   auto_start: boolean;
@@ -73,7 +73,6 @@ const Download = () => {
   const [addAsFlat, setAddAsFlat] = useState(false);
   const [addAsForce, setAddAsForce] = useState(false);
   const [searchInput, setSearchInput] = useState('');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [downloadPending, setDownloadPending] = useState(false);
   const [rescanPending, setRescanPending] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -209,6 +208,17 @@ const Download = () => {
       setDownloadAggsResponse(downloadAggs);
     })();
   }, [lastVideoCount, showIgnored]);
+
+  // Forget is the only bulk action with no undo: it drops the queue rows matching
+  // the current filters. Nothing on disk and nothing on YouTube is touched.
+  const handleForget = async () => {
+    await deleteDownloadQueueByFilter(
+      showIgnoredFilter,
+      channelFilterFromUrl,
+      vidTypeFilterFromUrl,
+    );
+    refreshDownloadQueue();
+  };
 
   const handleBulkStatusUpdate = async (status: DownloadQueueStatus) => {
     await updateDownloadQueueByFilter(
@@ -515,103 +525,19 @@ const Download = () => {
           onSearchInputChange={setSearchInput}
         />
 
-        <div className="settings-group">
-          <h3>Bulk actions</h3>
-          <p>
-            Applied filtered by status <i>'{showIgnoredFilter}'</i>
-            {vidTypeFilterFromUrl && (
-              <span>
-                {' '}
-                and by type: <i>'{vidTypeFilterFromUrl}'</i>
-              </span>
-            )}
-            {channelFilterFromUrl && (
-              <span>
-                {' '}
-                and by channel: <i>'{channel_filter_name}'</i>
-              </span>
-            )}
-            {errorFilterFromUrl && (
-              <span>
-                {' '}
-                and by error state: <i>'{errorFilterFromUrl}'</i>
-              </span>
-            )}
-          </p>
-          <div>
-            {showIgnored ? (
-              <div className="button-box">
-                <Button
-                  onClick={() => handleBulkStatusUpdate('pending')}
-                  title={QUEUE_UI_TIPS.addToQueue}
-                >
-                  Add to Queue
-                </Button>
-              </div>
-            ) : (
-              <div className="button-box">
-                <Button
-                  onClick={() => handleBulkStatusUpdate('ignore')}
-                  title={QUEUE_UI_TIPS.ignore}
-                >
-                  Ignore
-                </Button>
-                <Button
-                  onClick={() => handleBulkStatusUpdate('priority')}
-                  title={QUEUE_UI_TIPS.downloadNow}
-                >
-                  Download Now
-                </Button>
-                <Button
-                  onClick={handleMovePageToTop}
-                  disabled={pageMovePending}
-                  title={QUEUE_UI_TIPS.movePage(userConfig.page_size, currentPage || 1)}
-                >
-                  {pageMovePending ? 'Moving…' : `Move page ${currentPage || 1} to top`}
-                </Button>
-                <Button
-                  onClick={() => handleBulkStatusUpdate('clear_error')}
-                  title={QUEUE_UI_TIPS.clearErrors}
-                >
-                  Clear Errors
-                </Button>
-              </div>
-            )}
-          </div>
-          {pageMoveNotice && (
-            <p className="queue-page-move-notice" role="status">
-              {pageMoveNotice}
-            </p>
-          )}
-          <div className="button-box">
-            {showDeleteConfirm ? (
-              <>
-                <Button
-                  className="danger-button"
-                  onClick={async () => {
-                    await deleteDownloadQueueByFilter(
-                      showIgnoredFilter,
-                      channelFilterFromUrl,
-                      vidTypeFilterFromUrl,
-                    );
-                    refreshDownloadQueue();
-                    setShowDeleteConfirm(false);
-                  }}
-                >
-                  Confirm
-                </Button>
-                <Button onClick={() => setShowDeleteConfirm(false)}>Cancel</Button>
-              </>
-            ) : (
-              <Button
-                onClick={() => setShowDeleteConfirm(!showDeleteConfirm)}
-                title={QUEUE_UI_TIPS.forget}
-              >
-                Forget
-              </Button>
-            )}
-          </div>
-        </div>
+        <QueueBulkActions
+          statusFilter={showIgnoredFilter}
+          vidType={vidTypeFilterFromUrl}
+          channelName={channel_filter_name}
+          error={errorFilterFromUrl}
+          page={currentPage || 1}
+          pageSize={userConfig.page_size}
+          movePending={pageMovePending}
+          moveNotice={pageMoveNotice}
+          onBulkStatusUpdate={handleBulkStatusUpdate}
+          onMovePageToTop={handleMovePageToTop}
+          onForget={handleForget}
+        />
       </div>
 
       <div className={`boxed-content ${gridView}`}>
