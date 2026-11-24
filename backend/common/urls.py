@@ -1,7 +1,6 @@
 """all api urls"""
 
 from common import views
-from common import deep_views
 from django.urls import path
 
 urlpatterns = [
@@ -41,10 +40,10 @@ urlpatterns = [
         name="api-disk",
     ),
     # PHY6: deep search -- captions with timestamps, and comments by text/author
-    path("said/", deep_views.SaidView.as_view(), name="api-said"),
+    path("said/", views.SaidView.as_view(), name="api-said"),
     path(
         "comments/search/",
-        deep_views.CommentsSearchView.as_view(),
+        views.CommentsSearchView.as_view(),
         name="api-comments-search",
     ),
 ]
