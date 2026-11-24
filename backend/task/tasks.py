@@ -41,8 +41,27 @@ class BaseTask(Task):
     # pylint: disable=abstract-method
 
     def on_failure(self, exc, task_id, args, kwargs, einfo):
-        """callback for task failure"""
-        logger.warning(f"{task_id} Failed callback")
+        """callback for task failure
+
+        Persists the reason, not just the state. Previously this only pushed a Redis
+        message that expires in 20 seconds, so by the time anyone looked, the task
+        record said FAILED and nothing else -- the operator (or an agent calling
+        task_get) could not tell a 429 from a NameError. Celery's worker already has
+        the traceback in ``einfo``; this writes it where the API can read it.
+        """
+        logger.warning(f"{task_id} Failed callback: {exc}")
+        try:
+            self.update_state(
+                task_id=task_id,
+                state="FAILURE",
+                meta={
+                    "exc_type": type(exc).__name__,
+                    "exc_message": str(exc)[:2000],
+                    "traceback": str(einfo)[-6000:],
+                },
+            )
+        except Exception as err:  # noqa: BLE001 - never mask the original failure
+            logger.error(f"{task_id} could not store failure detail: {err}")
         message, key = self._build_message(level="error")
         message.update({"messages": [f"Task failed: {exc}"]})
         RedisArchivist().set_message(key, message, expire=20)
