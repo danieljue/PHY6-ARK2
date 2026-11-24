@@ -608,13 +608,33 @@ if [ "$MODE" = worker ]; then
     BUSY=0
     if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
         if grep -q '{' /tmp/phy6-busy.log; then
-            BUSY=1
-            if [ "$ALLOW_BUSY" != 1 ]; then
-                bad "worker has a task in flight:"
-                grep -A3 '{' /tmp/phy6-busy.log | head -8 | sed 's/^/        /' >&2
-                die "worker busy - recreating it now would kill a download mid-file (override with --allow-busy)"
+            # A task can sit in `active` as an unacknowledged phantom forever: the
+            # worker prefetched it and was recreated before it ever ran, so it has a
+            # time_start older than this container. Treating that as a live download
+            # blocks every future roll and invites a blind --allow-busy, which is the
+            # dangerous habit. Anything older than the container cannot be executing.
+            STARTED_AT=$(docker inspect -f '{{.State.StartedAt}}' "$CT_WORKER" 2>/dev/null)
+            STARTED_EPOCH=$(date -d "$STARTED_AT" +%s 2>/dev/null || echo 0)
+            LIVE=0
+            STALE=0
+            for TS in $(grep -o "time_start': [0-9]*" /tmp/phy6-busy.log | awk '{print $2}'); do
+                if [ "$STARTED_EPOCH" -gt 0 ] && [ "$TS" -lt "$STARTED_EPOCH" ]; then
+                    STALE=$((STALE + 1))
+                else
+                    LIVE=$((LIVE + 1))
+                fi
+            done
+            if [ "$LIVE" -eq 0 ]; then
+                ok "worker idle (ignored $STALE prefetched task record(s) older than this container)"
+            else
+                BUSY=1
+                if [ "$ALLOW_BUSY" != 1 ]; then
+                    bad "worker has $LIVE live task(s) in flight:"
+                    grep -A3 '{' /tmp/phy6-busy.log | head -8 | sed 's/^/        /' >&2
+                    die "worker busy - recreating it now would kill a download mid-file (override with --allow-busy)"
+                fi
+                warn "--allow-busy: recreating the worker mid-task"
             fi
-            warn "--allow-busy: recreating the worker mid-task"
         else
             ok "worker idle"
         fi
