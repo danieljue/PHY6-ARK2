@@ -32,4 +32,11 @@ urlpatterns = [
         views.HealthCheck.as_view(),
         name="api-health",
     ),
+    # PHY6: free space on the media filesystem, the floors, and whether a download may
+    # start -- the number that decides everything on a 95 %-full archive
+    path(
+        "disk/",
+        views.DiskBudgetView.as_view(),
+        name="api-disk",
+    ),
 ]

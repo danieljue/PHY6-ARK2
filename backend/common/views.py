@@ -14,6 +14,7 @@ from common.serializers import (
     RefreshResponseSerializer,
     WatchedDataSerializer,
 )
+from common.src.phy6_budget import budget_state
 from common.src.searching import SearchForm
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
@@ -211,6 +212,25 @@ class HealthCheck(APIView):
     def get(self, request):
         """health check, no auth needed"""
         return Response("OK", status=200)
+
+
+class DiskBudgetView(ApiBaseView):
+    """PHY6: GET /api/disk/ - free space on the media filesystem and the floors.
+
+    Space is the binding constraint on this archive (ES flips every index read-only at
+    its flood stage), and nothing on the API exposed it -- so an operator or an agent
+    had to shell into the host to answer "can I download today?". The numbers come
+    from budget_state(), the same function download_pending consults before it starts,
+    so the answer here is the answer the guard will use.
+    """
+
+    @extend_schema(
+        responses={200: OpenApiResponse(description="disk budget state")},
+    )
+    def get(self, request):
+        """free/total bytes, floors, and whether downloads are allowed"""
+        # pylint: disable=unused-argument
+        return Response(budget_state())
 
 
 class LogTailView(ApiBaseView):
