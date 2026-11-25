@@ -88,20 +88,27 @@ def main() -> int:
     previous = load_previous()
     now = datetime.fromisoformat(status["at"])
 
-    rate_per_min = 0.0
+    # A rate needs a real window. The loop samples every ~30s and a manual run can land
+    # seconds after it, which turns a 3-document delta into "15 docs/min" and an ETA of
+    # 13,771 hours. Only re-measure over a meaningful interval; otherwise keep the last
+    # measured value and say how old it is.
+    MIN_WINDOW_MINUTES = 3.0
+    rate_per_min = float(previous.get("rate_docs_per_min") or 0.0)
+    rate_at = previous.get("rate_at") or ""
     if previous.get("at") and previous.get("mapped_documents") is not None:
         try:
             then = datetime.fromisoformat(previous["at"])
             elapsed = (now - then).total_seconds() / 60.0
             delta = status["mapped_documents"] - int(previous["mapped_documents"])
-            if elapsed > 0.05 and delta >= 0:
+            if elapsed >= MIN_WINDOW_MINUTES and delta >= 0:
                 rate_per_min = delta / elapsed
+                rate_at = status["at"]
         except (ValueError, TypeError):
-            rate_per_min = 0.0
+            pass
 
     remaining_docs = None
     eta = ""
-    if rate_per_min > 0:
+    if rate_per_min > 100:
         # Extrapolate on documents, not videos: video lengths differ by orders of
         # magnitude, so a videos-per-minute rate would be a guess dressed as maths.
         per_video = (
@@ -114,6 +121,7 @@ def main() -> int:
 
     snapshot = dict(status)
     snapshot["rate_docs_per_min"] = round(rate_per_min, 1)
+    snapshot["rate_at"] = rate_at
     snapshot["previous_at"] = previous.get("at")
     save(snapshot)
 
@@ -141,10 +149,18 @@ def main() -> int:
     print(f"  videos       {status['mapped_videos']:>9,} / {status['captioned_videos']:,}   ({pct:.1f}%)")
     print(f"  remaining    {status['remaining_videos']:>9,} videos")
     print(f"  documents    {status['mapped_documents']:>9,} carry a cue map")
-    if rate_per_min:
-        print(f"  rate         {rate_per_min:>9,.0f} docs/min   measured over the last interval")
-    if eta:
+    if rate_per_min > 100:
+        age = ""
+        if rate_at:
+            try:
+                minutes = (datetime.now() - datetime.fromisoformat(rate_at)).total_seconds() / 60
+                age = f"   (measured {minutes:.0f}m ago)" if minutes >= 1 else "   (just measured)"
+            except ValueError:
+                age = ""
+        print(f"  rate         {rate_per_min:>9,.0f} docs/min{age}")
         print(f"  rough ETA    {eta:>9}   at the current rate")
+    else:
+        print("  rate         not enough history yet -- check again in a few minutes")
     if tail:
         print(f"  last round   round {tail.split('  round ', 1)[1][:90]}")
     print(f"  freshness    {stamp or 'no rounds logged yet'}{freshness}")
