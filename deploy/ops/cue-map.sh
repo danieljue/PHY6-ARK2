@@ -35,6 +35,7 @@ remaining() {
 echo "$(stamp)  start  batch=$BATCH  log=$LOG" | tee -a "$LOG"
 
 round=0
+fails=0
 while :; do
     round=$((round + 1))
     before=$(remaining)
@@ -50,8 +51,23 @@ while :; do
     out=$(docker exec "$CONTAINER" python manage.py precise_captions --limit "$BATCH" --apply 2>&1)
     echo "$out" >> "$LOG"
     summary=$(echo "$out" | grep -E "APPLIED|DRY RUN" | tail -1)
+
+    # A deploy restarts the web container and kills the batch mid-round. That is an
+    # expected event, not a failure: wait for the container to come back and try again.
+    if [[ -z "$summary" ]]; then
+        fails=$((fails + 1))
+        echo "$(stamp)  round $round produced no summary (container restart?) -- retry $fails/5" | tee -a "$LOG"
+        if [[ "$fails" -ge 5 ]]; then
+            echo "$(stamp)  five rounds without a result -- stopping for a human" | tee -a "$LOG"
+            exit 3
+        fi
+        sleep 30
+        continue
+    fi
+    fails=0
+
     after=$(remaining)
-    echo "$(stamp)  round $round  remaining $before -> ${after:-?}  ${summary:-no summary}" | tee -a "$LOG"
+    echo "$(stamp)  round $round  remaining $before -> ${after:-?}  ${summary}" | tee -a "$LOG"
 
     # No progress means the next round would repeat the same work forever.
     if [[ -n "${after:-}" && "$after" -ge "$before" ]]; then

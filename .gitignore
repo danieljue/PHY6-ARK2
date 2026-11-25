@@ -25,3 +25,6 @@ deploy/.env
 db.sqlite3
 *.sqlite3
 .env.preuntrack.bak
+
+# runtime logs and scratch from deploy/ops scripts -- never part of a release
+deploy/ops/data/
