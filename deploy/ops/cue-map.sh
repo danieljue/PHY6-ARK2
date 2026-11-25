@@ -16,12 +16,12 @@ CONTAINER=${CONTAINER:-ta-v060}
 BATCH=${BATCH:-200}
 HERE=$(cd "$(dirname "$0")" && pwd)
 LOG=${LOG:-$HERE/data/cue-map.log}
-STATUS="python manage.py precise_captions --status"
+STATUS="python manage.py precise_captions --status --json"
 
 mkdir -p "$(dirname "$LOG")"
 
 if [[ "${1:-}" == "--status" ]]; then
-    docker exec "$CONTAINER" $STATUS
+    python3 "$HERE/cue-map-status.py"
     exit $?
 fi
 
@@ -29,7 +29,11 @@ stamp() { date "+%Y-%m-%dT%H:%M:%S"; }
 
 remaining() {
     docker exec "$CONTAINER" $STATUS 2>/dev/null \
-        | awk '/remaining/ {gsub(",", "", $3); print $3; exit}'
+        | python3 -c 'import json,sys
+for line in sys.stdin:
+    line = line.strip()
+    if line.startswith("{"):
+        print(json.loads(line)["remaining_videos"]); break' 2>/dev/null
 }
 
 echo "$(stamp)  start  batch=$BATCH  log=$LOG" | tee -a "$LOG"
@@ -68,6 +72,8 @@ while :; do
 
     after=$(remaining)
     echo "$(stamp)  round $round  remaining $before -> ${after:-?}  ${summary}" | tee -a "$LOG"
+    # Keep a snapshot with a measured rate, so checking in later shows a real number.
+    python3 "$HERE/cue-map-status.py" --quiet >> "$LOG" 2>&1
 
     # No progress means the next round would repeat the same work forever.
     if [[ -n "${after:-}" && "$after" -ge "$before" ]]; then

@@ -48,8 +48,10 @@ class Command(BaseCommand):
             "--remap", action="store_true", help="include videos already marked as mapped"
         )
         parser.add_argument("--status", action="store_true", help="report progress and exit")
+        parser.add_argument("--json", action="store_true", help="status as JSON, for a dashboard")
 
     def handle(self, *args, **options):
+        self.json_status = options.get("json", False)
         if options["status"]:
             self._status()
             return
@@ -84,16 +86,33 @@ class Command(BaseCommand):
 
     def _status(self) -> None:
         """How much of the caption layer has a cue map, without changing anything."""
-        def count(body: dict) -> int:
-            data, status = ElasticWrap(f"{VIDEO_INDEX}/_count").post(body)
+        def count(index: str, body: dict) -> int:
+            data, status = ElasticWrap(f"{index}/_count").post(body)
             return (data or {}).get("count", 0) if status == 200 else 0
 
-        total = count({"query": {"exists": {"field": "subtitles.name"}}})
-        mapped = count({"query": {"exists": {"field": "captions_cue_mapped"}}})
+        total = count(VIDEO_INDEX, {"query": {"exists": {"field": "subtitles.name"}}})
+        mapped = count(VIDEO_INDEX, {"query": {"exists": {"field": "captions_cue_mapped"}}})
+        documents = count(SUBTITLE_INDEX, {"query": {"exists": {"field": "cue_starts"}}})
+
+        if self.json_status:
+            self.stdout.write(
+                json.dumps(
+                    {
+                        "captioned_videos": total,
+                        "mapped_videos": mapped,
+                        "remaining_videos": total - mapped,
+                        "mapped_documents": documents,
+                        "at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+                    }
+                )
+            )
+            return
+
         self.stdout.write(
             f"  captioned videos : {total:,}\n"
-            f"  cue-mapped       : {mapped:,}\n"
-            f"  remaining        : {total - mapped:,}"
+            f"  cue-mapped       : {mapped:,}  ({mapped / max(total, 1) * 100:.1f}%)\n"
+            f"  remaining        : {total - mapped:,}\n"
+            f"  mapped documents : {documents:,}"
         )
 
     # --- helpers ---------------------------------------------------------
