@@ -93,7 +93,7 @@ class ElasticBackup:
     BACKUP_DIR = os.path.join(CACHE_DIR, "backup")
 
     def __init__(self, reason=False, task=False) -> None:
-        self.timestamp = datetime.now().strftime("%Y%m%d")
+        self.timestamp = datetime.now().strftime("%Y%m%dT%H%M%S")
         self.index_config = get_mapping()
         self.reason = reason
         self.task = task
@@ -156,6 +156,10 @@ class ElasticBackup:
                 to_backup.append(os.path.join(self.BACKUP_DIR, file))
 
         backup_file = os.path.join(self.BACKUP_DIR, file_name)
+        if os.path.exists(backup_file):
+            # Never truncate an existing backup. A full run here exports 10.4M caption
+            # documents and takes hours; the zip is the only copy of that work.
+            raise FileExistsError(f"refusing to overwrite existing backup {file_name}")
 
         comp = zipfile.ZIP_DEFLATED
         with zipfile.ZipFile(backup_file, "w", compression=comp) as zip_f:
