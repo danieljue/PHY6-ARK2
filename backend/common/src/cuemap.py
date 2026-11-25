@@ -201,6 +201,15 @@ def locate_offsets(line: str, cue_texts: list) -> list | None:
     return offsets
 
 
+def cue_text_at(line: str, offsets: list, index: int) -> str:
+    """The text of one cue, sliced out of the chunk using its offsets."""
+    if not line or not offsets or index < 0 or index >= len(offsets):
+        return ""
+    start = offsets[index]
+    end = offsets[index + 1] if index + 1 < len(offsets) else len(line)
+    return line[start:end].strip()
+
+
 def cue_for_match(chunk: dict, phrase: str) -> dict | None:
     """Which cue does ``phrase`` fall in, and when does that cue start?
 

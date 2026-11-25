@@ -129,9 +129,17 @@ def shape_said_hit(source, score=0.0, query=None):
     end = parse_timestamp(source.get("subtitle_end"))
     precision = "chunk"
     exact = cuemap.cue_for_match(source, query) if query else None
+    excerpt = None
     if exact:
         start = exact["cue_start_ms"] / 1000
         precision = "cue"
+        # One cue, not the whole five-cue chunk: what the agent needs to quote, without
+        # ~900 characters of surrounding speech to filter out itself.
+        excerpt = cuemap.cue_text_at(
+            source.get("subtitle_line") or "",
+            source.get("cue_offsets") or [],
+            exact["cue_index"],
+        )
     return {
         "youtube_id": video_id,
         "title": source.get("title"),
@@ -145,6 +153,7 @@ def shape_said_hit(source, score=0.0, query=None):
         "text": (source.get("subtitle_line") or "").strip(),
         "score": round(float(score or 0), 4),
         "precision": precision,
+        "excerpt": excerpt,
         "link": player_link(video_id, start),
     }
 

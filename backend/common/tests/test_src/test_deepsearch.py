@@ -6,7 +6,7 @@ that decide whether a citation points at the right second.
 
 import unittest
 
-from common.src import deepsearch
+from common.src import cuemap, deepsearch
 
 
 class Timestamps(unittest.TestCase):
@@ -209,14 +209,23 @@ class Transcripts(unittest.TestCase):
 class CuePrecision(unittest.TestCase):
     """A citation should land on the sentence, and say so only when it did."""
 
+    #: Built by the real chunker from three cues, so the offsets cannot drift from the
+    #: text they describe -- a hand-written fixture with invented offsets let a slice
+    #: land mid-word and nothing caught it.
+    _CUES = [
+        {"start_ms": 5759, "end_ms": 9040, "text": "hi guys thanks for tuning in"},
+        {"start_ms": 9040, "end_ms": 12080, "text": "i'm ian at the rock"},
+        {"start_ms": 12080, "end_ms": 14799, "text": "island auction company"},
+    ]
+    _CHUNK = cuemap.build_chunks(_CUES)[0]
     SOURCE = {
         "youtube_id": "abc",
         "title": "T",
-        "subtitle_start": "00:00:05.759",
-        "subtitle_end": "00:00:20.000",
-        "subtitle_line": "hi guys thanks for tuning in to another\nvideo on forgottenweapons.com i'm ian at the rock\n",
-        "cue_starts": [5759, 9040, 12080],
-        "cue_offsets": [0, 61, 96],
+        "subtitle_start": _CHUNK["subtitle_start"],
+        "subtitle_end": _CHUNK["subtitle_end"],
+        "subtitle_line": _CHUNK["subtitle_line"],
+        "cue_starts": _CHUNK["cue_starts"],
+        "cue_offsets": _CHUNK["cue_offsets"],
     }
 
     def test_chunk_start_without_a_query(self) -> None:
@@ -237,6 +246,16 @@ class CuePrecision(unittest.TestCase):
         plain = {k: v for k, v in self.SOURCE.items() if not k.startswith("cue_")}
         hit = deepsearch.shape_said_hit(plain, 1.0, query="at the rock")
         self.assertEqual(hit["precision"], "chunk")
+
+    def test_excerpt_is_the_cue_not_the_chunk(self) -> None:
+        """The point of the cue map for an agent: quote the sentence, not 900 chars."""
+        hit = deepsearch.shape_said_hit(self.SOURCE, 1.0, query="at the rock")
+        self.assertEqual(hit["excerpt"], "i'm ian at the rock")
+
+    def test_excerpt_is_absent_without_a_cue_map(self) -> None:
+        plain = {k: v for k, v in self.SOURCE.items() if not k.startswith("cue_")}
+        hit = deepsearch.shape_said_hit(plain, 1.0, query="at the rock")
+        self.assertIsNone(hit["excerpt"])
 
     def test_the_link_follows_the_refined_start(self) -> None:
         hit = deepsearch.shape_said_hit(self.SOURCE, 1.0, query="at the rock")
