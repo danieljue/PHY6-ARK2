@@ -14,7 +14,10 @@ set -uo pipefail
 
 CONTAINER=${CONTAINER:-ta-v060}
 BATCH=${BATCH:-200}
-HERE=$(cd "$(dirname "$0")" && pwd)
+# Resolved from the environment when the script runs from a copy: bash reads a script
+# incrementally, so a git pull that rewrites the file mid-run can make it execute garbage.
+# Running a copy removes that whole failure mode.
+HERE=${CUE_MAP_HOME:-$(cd "$(dirname "$0")" && pwd)}
 LOG=${LOG:-$HERE/data/cue-map.log}
 STATUS="python manage.py precise_captions --status --json"
 

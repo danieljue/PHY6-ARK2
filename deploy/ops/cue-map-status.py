@@ -17,7 +17,7 @@ import sys
 from datetime import datetime
 
 CONTAINER = os.environ.get("CONTAINER", "ta-v060")
-HERE = os.path.dirname(os.path.abspath(__file__))
+HERE = os.environ.get("CUE_MAP_HOME") or os.path.dirname(os.path.abspath(__file__))
 SNAPSHOT = os.path.join(HERE, "data", "cue-map-status.json")
 LOG = os.path.join(HERE, "data", "cue-map.log")
 
@@ -59,7 +59,7 @@ def save(snapshot: dict) -> None:
 def last_round() -> tuple[str, str]:
     try:
         with open(LOG, encoding="utf-8") as handle:
-            lines = [line.rstrip("\n") for line in handle if " round " in line]
+            lines = [line.rstrip("\n") for line in handle if "  round " in line]
     except OSError:
         return ("", "")
     if not lines:
@@ -86,7 +86,12 @@ def main() -> int:
         return 1
 
     previous = load_previous()
-    now = datetime.fromisoformat(status["at"])
+    # The container stamps its own numbers; this script measures elapsed time on the
+    # host. Mixing the two clocks silently makes every interval negative when they
+    # disagree (UTC in the container, local here), and the rate is then never measured.
+    now = datetime.now()
+    status["container_at"] = status.get("at")
+    status["at"] = now.isoformat(timespec="seconds")
 
     # A rate needs a real window. The loop samples every ~30s and a manual run can land
     # seconds later, which turns a 3-document delta into "15 docs/min" and an ETA of
@@ -168,7 +173,7 @@ def main() -> int:
         print(f"  rough ETA    {eta:>9}   at the current rate")
     else:
         print("  rate         not enough history yet -- check again in a few minutes")
-    if tail:
+    if tail and "  round " in tail:
         print(f"  last round   round {tail.split('  round ', 1)[1][:90]}")
     print(f"  freshness    {stamp or 'no rounds logged yet'}{freshness}")
     print(f"  log          {LOG}")

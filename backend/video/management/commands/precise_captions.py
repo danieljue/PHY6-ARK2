@@ -188,16 +188,25 @@ class Command(BaseCommand):
         youtube_id = video.get("youtube_id")
         path = self._vtt_path(video)
         if not path or not os.path.exists(path):
+            if self.apply:
+                self._mark(video, {}, "no-vtt")
             return {"skipped": 1, "note": "  (no vtt on disk)"}
 
         with open(path, encoding="utf-8", errors="replace") as handle:
             cues = cuemap.parse_vtt(handle.read())
         if not cues:
+            if self.apply:
+                self._mark(video, {}, "no-cues")
             return {"cues": 0, "skipped": 1, "note": "  (vtt has no cues)"}
 
         rebuilt = cuemap.build_chunks(cues)
         existing = self._existing(youtube_id)
         if not existing:
+            # A caption file with nothing indexed: nothing to map, ever. Marking it is
+            # what lets the loop move past -- without this it selected the same 200
+            # videos forever and the no-progress guard (correctly) stopped the run.
+            if self.apply:
+                self._mark(video, {}, "no-documents")
             return {"cues": len(cues), "skipped": 1, "note": "  (no documents indexed)"}
 
         matched = mismatched = updated = 0
@@ -236,7 +245,10 @@ class Command(BaseCommand):
             updated += self._flush(pending)
 
         if self.apply:
-            self._mark(video, {"mapped": matched, "skipped": mismatched, "written": updated})
+            state = "mapped" if matched else "unlocatable"
+            self._mark(
+                video, {"mapped": matched, "skipped": mismatched, "written": updated}, state
+            )
 
         return {
             "cues": len(cues),
@@ -245,7 +257,7 @@ class Command(BaseCommand):
             "updated": updated,
         }
 
-    def _mark(self, video: dict, stats: dict) -> None:
+    def _mark(self, video: dict, stats: dict, state: str = "mapped") -> None:
         """Remember that this video has been through the command.
 
         A marker on the video, not a side ledger: it cannot drift from the data it
@@ -259,6 +271,7 @@ class Command(BaseCommand):
                 "doc": {
                     "captions_cue_mapped": {
                         "at": datetime.now().strftime("%Y%m%dT%H%M%S"),
+                        "state": state,
                         "chunks": stats.get("mapped", 0),
                         "skipped": stats.get("skipped", 0),
                     }
