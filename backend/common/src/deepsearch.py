@@ -23,6 +23,8 @@ parser below rather than assuming a number. That is a real trap: sorting on
 
 import re
 
+from common.src import cuemap
+
 #: Caption timestamps: '00:00:00.199', '0:01:23', '01:23.5'
 _TIMESTAMP = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$")
 
@@ -103,6 +105,8 @@ def said_query(
             "subtitle_lang",
             "subtitle_source",
             "subtitle_index",
+            "cue_starts",
+            "cue_offsets",
         ],
         # _score first: the best moment, not the earliest. subtitle_index is the tie
         # break so the output is deterministic (start is TEXT, so it cannot sort).
@@ -111,11 +115,23 @@ def said_query(
     }
 
 
-def shape_said_hit(source, score=0.0):
-    """One ES fragment -> the shape an agent/caller can cite."""
+def shape_said_hit(source, score=0.0, query=None):
+    """One ES fragment -> the shape an agent/caller can cite.
+
+    When the fragment carries a cue map and the searched phrase can be located inside it,
+    the start becomes the *cue* that contains the phrase rather than the start of the
+    five-cue chunk -- which is often 20-40 seconds earlier. ``precision`` says which one
+    you got, because a citation that claims more accuracy than it has is worse than one
+    that admits the chunk.
+    """
     video_id = source.get("youtube_id") or ""
     start = parse_timestamp(source.get("subtitle_start"))
     end = parse_timestamp(source.get("subtitle_end"))
+    precision = "chunk"
+    exact = cuemap.cue_for_match(source, query) if query else None
+    if exact:
+        start = exact["cue_start_ms"] / 1000
+        precision = "cue"
     return {
         "youtube_id": video_id,
         "title": source.get("title"),
@@ -128,6 +144,7 @@ def shape_said_hit(source, score=0.0):
         "source": source.get("subtitle_source"),
         "text": (source.get("subtitle_line") or "").strip(),
         "score": round(float(score or 0), 4),
+        "precision": precision,
         "link": player_link(video_id, start),
     }
 

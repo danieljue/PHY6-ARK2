@@ -330,7 +330,9 @@ class SaidView(ApiBaseView):
 
         shaped = deepsearch.collapse_fragments(
             [
-                deepsearch.shape_said_hit(h.get("_source") or {}, h.get("_score"))
+                deepsearch.shape_said_hit(
+                    h.get("_source") or {}, h.get("_score"), query=text
+                )
                 for h in hits
             ]
         )[:limit]

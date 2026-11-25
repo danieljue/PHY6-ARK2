@@ -206,5 +206,42 @@ class Transcripts(unittest.TestCase):
         self.assertEqual(body["query"]["bool"]["filter"], [{"term": {"youtube_id": "abc"}}])
 
 
+class CuePrecision(unittest.TestCase):
+    """A citation should land on the sentence, and say so only when it did."""
+
+    SOURCE = {
+        "youtube_id": "abc",
+        "title": "T",
+        "subtitle_start": "00:00:05.759",
+        "subtitle_end": "00:00:20.000",
+        "subtitle_line": "hi guys thanks for tuning in to another\nvideo on forgottenweapons.com i'm ian at the rock\n",
+        "cue_starts": [5759, 9040, 12080],
+        "cue_offsets": [0, 61, 96],
+    }
+
+    def test_chunk_start_without_a_query(self) -> None:
+        hit = deepsearch.shape_said_hit(self.SOURCE, 1.0)
+        self.assertEqual(hit["precision"], "chunk")
+        self.assertAlmostEqual(hit["start_seconds"], 5.76, places=2)
+
+    def test_cue_start_when_the_phrase_is_locatable(self) -> None:
+        hit = deepsearch.shape_said_hit(self.SOURCE, 1.0, query="at the rock")
+        self.assertEqual(hit["precision"], "cue")
+        self.assertAlmostEqual(hit["start_seconds"], 9.04, places=2)
+
+    def test_unlocatable_phrase_falls_back_to_the_chunk(self) -> None:
+        hit = deepsearch.shape_said_hit(self.SOURCE, 1.0, query="not in this transcript")
+        self.assertEqual(hit["precision"], "chunk")
+
+    def test_documents_without_a_map_still_work(self) -> None:
+        plain = {k: v for k, v in self.SOURCE.items() if not k.startswith("cue_")}
+        hit = deepsearch.shape_said_hit(plain, 1.0, query="at the rock")
+        self.assertEqual(hit["precision"], "chunk")
+
+    def test_the_link_follows_the_refined_start(self) -> None:
+        hit = deepsearch.shape_said_hit(self.SOURCE, 1.0, query="at the rock")
+        self.assertIn("t=9", hit["link"])
+
+
 if __name__ == "__main__":
     unittest.main()
