@@ -89,22 +89,28 @@ def main() -> int:
     now = datetime.fromisoformat(status["at"])
 
     # A rate needs a real window. The loop samples every ~30s and a manual run can land
-    # seconds after it, which turns a 3-document delta into "15 docs/min" and an ETA of
-    # 13,771 hours. Only re-measure over a meaningful interval; otherwise keep the last
-    # measured value and say how old it is.
+    # seconds later, which turns a 3-document delta into "15 docs/min" and an ETA of
+    # 13,771 hours. So the window is measured against a baseline that only advances when
+    # a measurement actually succeeds -- comparing against the previous sample would
+    # reset the window on every call and the rate would never be measurable at all.
     MIN_WINDOW_MINUTES = 3.0
     rate_per_min = float(previous.get("rate_docs_per_min") or 0.0)
     rate_at = previous.get("rate_at") or ""
-    if previous.get("at") and previous.get("mapped_documents") is not None:
+    base_at = previous.get("baseline_at") or ""
+    base_docs = previous.get("baseline_documents")
+
+    if not base_at or base_docs is None:
+        base_at, base_docs = status["at"], status["mapped_documents"]
+    else:
         try:
-            then = datetime.fromisoformat(previous["at"])
-            elapsed = (now - then).total_seconds() / 60.0
-            delta = status["mapped_documents"] - int(previous["mapped_documents"])
+            elapsed = (now - datetime.fromisoformat(base_at)).total_seconds() / 60.0
+            delta = status["mapped_documents"] - int(base_docs)
             if elapsed >= MIN_WINDOW_MINUTES and delta >= 0:
                 rate_per_min = delta / elapsed
                 rate_at = status["at"]
+                base_at, base_docs = status["at"], status["mapped_documents"]
         except (ValueError, TypeError):
-            pass
+            base_at, base_docs = status["at"], status["mapped_documents"]
 
     remaining_docs = None
     eta = ""
@@ -122,7 +128,8 @@ def main() -> int:
     snapshot = dict(status)
     snapshot["rate_docs_per_min"] = round(rate_per_min, 1)
     snapshot["rate_at"] = rate_at
-    snapshot["previous_at"] = previous.get("at")
+    snapshot["baseline_at"] = base_at
+    snapshot["baseline_documents"] = base_docs
     save(snapshot)
 
     if quiet:
