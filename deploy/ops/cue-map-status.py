@@ -85,6 +85,11 @@ def main() -> int:
         print("  cannot read status: is ta-v060 up?")
         return 1
 
+    # "Nothing left to map" is a fact about the archive, not about the last log line:
+    # the loop writes round lines and a separate "done:" line, so keying off round text
+    # never matched and a finished job still printed its rate and staleness.
+    finished = status["remaining_videos"] <= 0
+
     previous = load_previous()
     # The container stamps its own numbers; this script measures elapsed time on the
     # host. Mixing the two clocks silently makes every interval negative when they
@@ -145,7 +150,6 @@ def main() -> int:
         return 0
 
     stamp, tail = last_round()
-    finished = "nothing left to map" in (tail or "")
     freshness = ""
     if stamp:
         try:
