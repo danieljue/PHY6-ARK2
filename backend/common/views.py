@@ -485,7 +485,6 @@ class QueryView(ApiBaseView):
     """
 
     @extend_schema(
-        request=OpenApiRequest(),
         responses={
             200: OpenApiResponse(description="hits plus aggregations plus the query run"),
             400: OpenApiResponse(description="the spec was refused, and why"),
