@@ -145,13 +145,20 @@ def main() -> int:
         return 0
 
     stamp, tail = last_round()
+    finished = "nothing left to map" in (tail or "")
     freshness = ""
     if stamp:
         try:
             age = (datetime.now() - datetime.fromisoformat(stamp)).total_seconds()
-            freshness = f"  (last round {human(age)} ago)" if age >= 0 else ""
-            if age > 1800:
-                freshness += "  ** STALE: loop looks stopped **"
+            if finished:
+                # A loop that ran out of work exits; that is the goal, not a fault. The
+                # warning below is for a loop that *stopped*, and flattening the two
+                # makes a finished job look alarming.
+                freshness = f"  (finished {human(age)} ago -- nothing left to map)"
+            elif age > 1800:
+                freshness = f"  (last round {human(age)} ago)  ** STALE: loop looks stopped **"
+            elif age >= 0:
+                freshness = f"  (last round {human(age)} ago)"
         except ValueError:
             freshness = ""
 
@@ -161,7 +168,9 @@ def main() -> int:
     print(f"  videos       {status['mapped_videos']:>9,} / {status['captioned_videos']:,}   ({pct:.1f}%)")
     print(f"  remaining    {status['remaining_videos']:>9,} videos")
     print(f"  documents    {status['mapped_documents']:>9,} carry a cue map")
-    if rate_per_min > 100:
+    if finished:
+        print(f"  status       complete -- every captioned video has been looked at")
+    elif rate_per_min > 100:
         age = ""
         if rate_at:
             try:
