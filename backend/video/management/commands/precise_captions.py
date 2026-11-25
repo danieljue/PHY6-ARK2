@@ -17,7 +17,6 @@ safety property: offsets are only written where they demonstrably describe store
 
 from __future__ import annotations
 
-import json
 import os
 from datetime import datetime
 
@@ -186,7 +185,7 @@ class Command(BaseCommand):
                 "cue_mapped_at": datetime.now().strftime("%Y%m%dT%H%M%S"),
             }
         }
-        data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_update/{doc_id}").post(
-            json.dumps(body)
-        )
+        # ElasticWrap.post json-encodes its argument; handing it a dumped string
+        # double-encodes and Elasticsearch answers 400.
+        data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_update/{doc_id}").post(body)
         return status == 200 and not (data or {}).get("error")
