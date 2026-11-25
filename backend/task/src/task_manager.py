@@ -6,8 +6,9 @@ functionality:
 
 import logging
 
-from common.src.ta_redis import TaskRedis
+from common.src.ta_redis import RedisArchivist, TaskRedis
 from task.celery import app as celery_app
+from task.src.task_config import TASK_CONFIG
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +36,26 @@ class TaskManager:
     def get_task(self, task_id):
         """get single task"""
         return TaskRedis().get_single(task_id)
+
+    def get_progress(self, task_id):
+        """Live progress for a running task, or None.
+
+        A task writes its result record only when it finishes, so a run that is busy
+        reads back as PENDING with nothing else -- which is how a 15-hour backup looks
+        identical to a task that never started. BaseTask.send_progress writes a message
+        every few seconds under ``message:<group>:<id-prefix>``; this reads it back.
+        """
+        task = self.get_task(task_id) or {}
+        config = TASK_CONFIG.get(task.get("name") or "") or {}
+        group = config.get("group")
+        if not group:
+            return None
+        key = f"message:{group}:{str(task_id).split('-')[0]}"
+        try:
+            message = RedisArchivist().get_message_dict(key)
+        except Exception:  # noqa: BLE001 - progress is a nicety, never a failure
+            return None
+        return message or None
 
     def is_pending(self, task):
         """check if task_name is pending, pass task object"""

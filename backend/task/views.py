@@ -130,8 +130,15 @@ class TaskIDView(ApiBaseView):
             return Response(error.data, status=404)
 
         serializer = TaskResultSerializer(task_result)
+        payload = dict(serializer.data)
+        # A running task has no result yet; its live state lives in the progress
+        # message. Added alongside the serializer output so the declared contract does
+        # not change for callers that already depend on it.
+        progress = TaskManager().get_progress(task_id)
+        if progress:
+            payload["progress"] = progress
 
-        return Response(serializer.data)
+        return Response(payload)
 
     @extend_schema(
         request=TaskIDDataSerializer(),
