@@ -48,4 +48,6 @@ urlpatterns = [
     ),
     # PHY6: the full caption track for one video, ordered and bounded
     path("transcript/", views.TranscriptView.as_view(), name="api-transcript"),
+    # PHY6: compose a query over the video index
+    path("query/", views.QueryView.as_view(), name="api-query"),
 ]

@@ -14,7 +14,7 @@ from common.serializers import (
     RefreshResponseSerializer,
     WatchedDataSerializer,
 )
-from common.src import deepsearch
+from common.src import deepsearch, querybuild
 from common.src.es_connect import ElasticWrap
 from common.src.phy6_budget import budget_state
 from common.src.searching import SearchForm
@@ -471,4 +471,42 @@ class TranscriptView(ApiBaseView):
                 "fragments": len(fragments),
                 **assembled,
             }
+        )
+
+class QueryView(ApiBaseView):
+    """POST /api/query/ -- compose a query over the video index.
+
+    Filters, aggregations and sorting over the fields that actually exist (see
+    common/src/querybuild.py for the whitelists). The response echoes the Elasticsearch
+    body that ran, so a caller can see what their spec became instead of guessing.
+
+    What it will not do: scripts, index wildcards, unlimited pages, or a bare unfiltered
+    scan -- an unfiltered request is only allowed when it is an aggregation.
+    """
+
+    @extend_schema(
+        request=OpenApiRequest(),
+        responses={
+            200: OpenApiResponse(description="hits plus aggregations plus the query run"),
+            400: OpenApiResponse(description="the spec was refused, and why"),
+        },
+    )
+    def post(self, request):
+        """compose a query over ta_video"""
+        spec = request.data if isinstance(request.data, dict) else {}
+        try:
+            body = querybuild.build_query(spec)
+        except querybuild.QueryError as exc:
+            return Response({"error": "bad-query", "detail": str(exc)}, status=400)
+
+        data, status = ElasticWrap("ta_video/_search").post(body, timeout=60)
+        if status != 200:
+            return Response(
+                {"error": "query failed", "status": status, "query_executed": body},
+                status=502,
+            )
+
+        base_url = request.build_absolute_uri("/")
+        return Response(
+            querybuild.shape_response(data, base_url, body, raw=bool(spec.get("raw")))
         )
