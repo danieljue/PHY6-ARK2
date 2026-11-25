@@ -146,7 +146,7 @@ def main() -> int:
     if eta:
         print(f"  rough ETA    {eta:>9}   at the current rate")
     if tail:
-        print(f"  last round   {tail.split('  round ', 1)[1][:96]}")
+        print(f"  last round   round {tail.split('  round ', 1)[1][:90]}")
     print(f"  freshness    {stamp or 'no rounds logged yet'}{freshness}")
     print(f"  log          {LOG}")
     print()
