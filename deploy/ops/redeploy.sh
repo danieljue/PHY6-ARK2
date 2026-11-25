@@ -406,10 +406,41 @@ take_lock() {
 take_lock
 
 # --- rolling the worker tier ----------------------------------------------
-# Shared by `--worker` and by gate 9. Hard failure by default (the caller is a
-# worker roll), soft with argument "soft" so a *web* deploy that already passed
-# its own checks is not marked failed because the queue side would not roll.
+# How many tasks is the worker ACTUALLY executing right now?
+#
+# Two traps this avoids:
+#   * the broker queue can be empty while the worker is busy, because the message was
+#     already prefetched into the worker and is no longer in Redis;
+#   * celery's `active` list keeps a prefetched-but-never-run record forever after a
+#     worker restart, with acknowledged=False -- a phantom that looks like a download.
+#
+# A record whose time_start predates the container cannot be executing. Prints -1 if
+# the worker does not answer at all.
+worker_live_count() {
+    local log=/tmp/phy6-busy-count.log started_at started_epoch live=0 ts
+    if ! docker exec "$CT_WORKER" celery -A task.celery inspect active >"$log" 2>&1; then
+        printf '%s' -1
+        return 0
+    fi
+    if ! grep -q '{' "$log"; then
+        printf '%s' 0
+        return 0
+    fi
+    started_at=$(docker inspect -f '{{.State.StartedAt}}' "$CT_WORKER" 2>/dev/null)
+    started_epoch=$(date -d "$started_at" +%s 2>/dev/null || echo 0)
+    for ts in $(grep -o "time_start': [0-9]*" "$log" | awk '{print $2}'); do
+        if [ "$started_epoch" -gt 0 ] && [ "$ts" -lt "$started_epoch" ]; then
+            continue   # prefetched by a previous container: dead record
+        fi
+        live=$((live + 1))
+    done
+    printf '%s' "$live"
+}
+
 roll_worker_tier() {
+    # Shared by `--worker` and by gate 9. Hard failure by default (the caller is a
+    # worker roll), soft with argument "soft" so a *web* deploy that already passed
+    # its own checks is not marked failed because the queue side would not roll.
     SOFT=${1:-hard}
     say "recreating $CT_WORKER"
     T2=$(date +%s)
@@ -606,40 +637,19 @@ if [ "$MODE" = worker ]; then
     PREV_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo '')
     AFTER_SHA=$PREV_SHA
     BUSY=0
-    if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
-        if grep -q '{' /tmp/phy6-busy.log; then
-            # A task can sit in `active` as an unacknowledged phantom forever: the
-            # worker prefetched it and was recreated before it ever ran, so it has a
-            # time_start older than this container. Treating that as a live download
-            # blocks every future roll and invites a blind --allow-busy, which is the
-            # dangerous habit. Anything older than the container cannot be executing.
-            STARTED_AT=$(docker inspect -f '{{.State.StartedAt}}' "$CT_WORKER" 2>/dev/null)
-            STARTED_EPOCH=$(date -d "$STARTED_AT" +%s 2>/dev/null || echo 0)
-            LIVE=0
-            STALE=0
-            for TS in $(grep -o "time_start': [0-9]*" /tmp/phy6-busy.log | awk '{print $2}'); do
-                if [ "$STARTED_EPOCH" -gt 0 ] && [ "$TS" -lt "$STARTED_EPOCH" ]; then
-                    STALE=$((STALE + 1))
-                else
-                    LIVE=$((LIVE + 1))
-                fi
-            done
-            if [ "$LIVE" -eq 0 ]; then
-                ok "worker idle (ignored $STALE prefetched task record(s) older than this container)"
-            else
-                BUSY=1
-                if [ "$ALLOW_BUSY" != 1 ]; then
-                    bad "worker has $LIVE live task(s) in flight:"
-                    grep -A3 '{' /tmp/phy6-busy.log | head -8 | sed 's/^/        /' >&2
-                    die "worker busy - recreating it now would kill a download mid-file (override with --allow-busy)"
-                fi
-                warn "--allow-busy: recreating the worker mid-task"
-            fi
-        else
-            ok "worker idle"
-        fi
-    else
+    LIVE_TASKS=$(worker_live_count)
+    if [ "${LIVE_TASKS:-0}" -lt 0 ]; then
         warn "worker not answering - (re)creating it"
+    elif [ "${LIVE_TASKS:-0}" -gt 0 ]; then
+        BUSY=1
+        if [ "$ALLOW_BUSY" != 1 ]; then
+            bad "worker has $LIVE_TASKS live task(s) in flight:"
+            grep -A3 '{' /tmp/phy6-busy-count.log | head -8 | sed 's/^/        /' >&2
+            die "worker busy - recreating it now would kill a download mid-file (override with --allow-busy)"
+        fi
+        warn "--allow-busy: recreating the worker mid-task"
+    else
+        ok "worker idle"
     fi
 
     roll_worker_tier
@@ -971,8 +981,18 @@ elif [ "${BUSY:-0}" = 1 ]; then
     warn "worker still on $(printf '%s' "$WORKER_ID" | cut -c1-19) - queue busy, left alone"
     printf '   roll it once the queue drains: %s --worker\n' "$ME"
 else
-    say "queue idle - rolling the worker into step"
-    roll_worker_tier soft || FAILWORKER=1
+    # The broker queue being empty does NOT mean the worker is idle: a task it has
+    # already prefetched sits in the worker, not in Redis. Rolling on "queue idle"
+    # alone is how a 15-hour backup got killed mid-export. Ask the worker itself.
+    LIVE_TASKS=$(worker_live_count)
+    if [ "${LIVE_TASKS:-0}" -gt 0 ]; then
+        BUSY=1
+        warn "worker busy ($LIVE_TASKS live task(s)) - left alone, web tier is deployed"
+        printf '   roll it when it finishes: %s --worker\n' "$ME"
+    else
+        say "queue idle - rolling the worker into step"
+        roll_worker_tier soft || FAILWORKER=1
+    fi
 fi
 
 OUTCOME=ok
