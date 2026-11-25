@@ -245,8 +245,9 @@ def build_query(spec: dict) -> dict:
         raise QueryError("spec must be a JSON object")
 
     size = int(spec.get("size", 20))
-    if size < 1 or size > MAX_SIZE:
-        raise QueryError(f"size must be 1..{MAX_SIZE}")
+    # 0 is legitimate and useful: aggregations alone, no documents fetched.
+    if size < 0 or size > MAX_SIZE:
+        raise QueryError(f"size must be 0..{MAX_SIZE}")
     offset = int(spec.get("from", 0))
     if offset < 0 or offset > MAX_FROM:
         raise QueryError(f"from must be 0..{MAX_FROM}")
@@ -295,6 +296,10 @@ def build_query(spec: dict) -> dict:
     body = {
         "size": size,
         "from": offset,
+        # Without this Elasticsearch stops counting at 10,000 and reports
+        # "relation: gte" -- so "how many videos lack captions?" answers 10,000. The
+        # whole point of an aggregation endpoint is exact counts.
+        "track_total_hits": True,
         "query": {"bool": bool_query} if bool_query else {"match_all": {}},
     }
 

@@ -178,3 +178,16 @@ class TestShaping:
     def test_the_executed_query_is_always_echoed(self) -> None:
         body = {"size": 1}
         assert querybuild.shape_response(self.DATA, "http://h", body)["query_executed"] == body
+
+
+class TestCounting:
+    def test_totals_are_exact_not_capped_at_10000(self) -> None:
+        """ES counts to 10,000 by default and says 'gte' -- which turns 'how many
+        videos lack captions?' into a flat 10,000. Aggregations need the real number."""
+        body = build_query({"missing": ["subtitles.name"], "size": 0})
+        assert body["track_total_hits"] is True
+
+    def test_size_zero_is_allowed_for_count_only_queries(self) -> None:
+        """Aggregations do not need documents; refusing 0 forced callers to fetch 20
+        hits they would throw away."""
+        assert build_query({"exists": ["media_url"], "size": 0})["size"] == 0
