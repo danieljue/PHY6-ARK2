@@ -335,19 +335,43 @@ def build_query(spec: dict) -> dict:
     return body
 
 
+def _dig(source: dict, dotted: str):
+    """Read ``player.duration`` out of a nested document."""
+    current = source
+    for part in dotted.split("."):
+        if not isinstance(current, dict):
+            return None
+        current = current.get(part)
+        if current is None:
+            return None
+    return current
+
+
 def shape_response(data: dict, base_url: str, body: dict, raw: bool = False) -> dict:
-    """Flatten ES's envelope into something an agent can use directly."""
+    """Flatten ES's envelope into something an agent can use directly.
+
+    Dotted field names are honoured: asking for ``player.duration`` returns a
+    ``player.duration`` key, not a nested ``{"player": {"duration": ...}}`` tree. The
+    spec speaks in dotted names, so the answer should too.
+    """
     hits_block = data.get("hits") or {}
     total = hits_block.get("total")
+    matched_exactly = True
     if isinstance(total, dict):
+        matched_exactly = total.get("relation") == "eq"
         total = total.get("value")
+
+    requested = body.get("_source")
     hits = []
     for hit in hits_block.get("hits") or []:
         source = hit.get("_source") or {}
-        video_id = source.get("youtube_id") or hit.get("_id")
+        video_id = _dig(source, "youtube_id") or hit.get("_id")
         row = {"youtube_id": video_id, "score": hit.get("_score")}
         if raw:
             row["_source"] = source
+        elif isinstance(requested, list):
+            for field in requested:
+                row[field] = _dig(source, field)
         else:
             row.update(source)
         if video_id:
@@ -356,9 +380,7 @@ def shape_response(data: dict, base_url: str, body: dict, raw: bool = False) -> 
 
     out = {
         "total": total,
-        "matched_exactly": (hits_block.get("total") or {}).get("relation") == "eq"
-        if isinstance(hits_block.get("total"), dict)
-        else True,
+        "matched_exactly": matched_exactly,
         "count": len(hits),
         "hits": hits,
         "query_executed": body,

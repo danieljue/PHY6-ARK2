@@ -175,6 +175,35 @@ class TestShaping:
         assert out["hits"][0]["_source"]["title"] == "T"
         assert "title" not in out["hits"][0]
 
+    def test_dotted_fields_come_back_dotted(self) -> None:
+        """Ask for player.duration, get player.duration -- not a nested dict."""
+        data = {
+            "hits": {
+                "total": {"value": 1, "relation": "eq"},
+                "hits": [
+                    {
+                        "_id": "abc",
+                        "_score": 1.0,
+                        "_source": {
+                            "youtube_id": "abc",
+                            "player": {"duration": 3600, "watched": False},
+                        },
+                    }
+                ],
+            }
+        }
+        body = {"_source": ["youtube_id", "player.duration"]}
+        out = querybuild.shape_response(data, "http://h", body)
+        self_ = out["hits"][0]
+        assert self_["player.duration"] == 3600
+        assert "player" not in self_
+
+    def test_a_missing_field_reads_as_none_not_a_crash(self) -> None:
+        data = {"hits": {"total": {"value": 1, "relation": "eq"},
+                         "hits": [{"_id": "a", "_source": {"youtube_id": "a"}}]}}
+        out = querybuild.shape_response(data, "http://h", {"_source": ["player.duration"]})
+        assert out["hits"][0]["player.duration"] is None
+
     def test_the_executed_query_is_always_echoed(self) -> None:
         body = {"size": 1}
         assert querybuild.shape_response(self.DATA, "http://h", body)["query_executed"] == body
