@@ -99,18 +99,25 @@ class Command(BaseCommand):
         return os.path.join(self.media_dir, f"{base}.{self.lang}.vtt")
 
     def _existing(self, youtube_id: str) -> dict:
-        """Current caption documents, keyed by subtitle_index."""
-        paginate = IndexPaginate(
-            SUBTITLE_INDEX,
-            data={
+        """Current caption documents, keyed by subtitle_index, WITH their ids.
+
+        IndexPaginate hands back ``_source`` only, so a doc from it has no ``_id`` and
+        the update silently does nothing. Search directly to keep the id.
+        """
+        data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_search").post(
+            {
                 "query": {"term": {"youtube_id": youtube_id}},
                 "sort": [{"subtitle_index": {"order": "asc"}}],
-            },
-            size=1000,
+                "size": 500,
+            }
         )
+        if status != 200:
+            return {}
         docs = {}
-        for doc in paginate.get_results() or []:
-            docs[int(doc.get("subtitle_index") or 0)] = doc
+        for hit in (data.get("hits") or {}).get("hits") or []:
+            source = dict(hit.get("_source") or {})
+            source["_id"] = hit.get("_id")
+            docs[int(source.get("subtitle_index") or 0)] = source
         return docs
 
     def _one(self, video: dict) -> dict:
@@ -157,8 +164,7 @@ class Command(BaseCommand):
             matched += 1
             if current.get("cue_starts") and not self.refresh:
                 continue
-            if self.apply:
-                self._write(current, chunk, offsets)
+            if self.apply and self._write(current, chunk, offsets):
                 updated += 1
 
         return {
@@ -168,11 +174,11 @@ class Command(BaseCommand):
             "updated": updated,
         }
 
-    def _write(self, doc: dict, chunk: dict, offsets: list) -> None:
-        """Merge the two arrays onto the document, touching nothing else."""
+    def _write(self, doc: dict, chunk: dict, offsets: list) -> bool:
+        """Merge the two arrays onto the document. True only if the write landed."""
         doc_id = doc.get("_id")
         if not doc_id:
-            return
+            return False
         body = {
             "doc": {
                 "cue_starts": chunk["cue_starts"],
@@ -180,4 +186,7 @@ class Command(BaseCommand):
                 "cue_mapped_at": datetime.now().strftime("%Y%m%dT%H%M%S"),
             }
         }
-        ElasticWrap(f"{SUBTITLE_INDEX}/_update/{doc_id}").post(json.dumps(body))
+        data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_update/{doc_id}").post(
+            json.dumps(body)
+        )
+        return status == 200 and not (data or {}).get("error")
