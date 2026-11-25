@@ -13,6 +13,36 @@ from task.src.task_config import TASK_CONFIG
 logger = logging.getLogger(__name__)
 
 
+def active_task_ids(timeout: float = 2.0):
+    """Task ids the cluster says it is working on, or None if nothing answered.
+
+    The None matters. ``inspect`` returns an empty mapping both when the cluster is idle
+    and when no worker is reachable, and a caller deciding whether a record is lying must
+    not treat those the same way: idle means "that record is dead", unreachable means
+    "no idea".
+    """
+    try:
+        inspector = celery_app.control.inspect(timeout=timeout)
+    except Exception:  # noqa: BLE001 - broker unreachable
+        return None
+
+    answered = False
+    found = set()
+    for bucket in ("active", "reserved", "scheduled"):
+        try:
+            data = getattr(inspector, bucket)()
+        except Exception:  # noqa: BLE001
+            continue
+        if data:
+            answered = True
+            for entries in data.values():
+                for entry in entries or []:
+                    task_id = (entry or {}).get("id")
+                    if task_id:
+                        found.add(task_id)
+    return found if answered else None
+
+
 class TaskManager:
     """manage tasks"""
 
@@ -93,17 +123,34 @@ class TaskManager:
 
     def fail_pending(self):
         """
-        mark all pending as failed,
-        run at startup to recover from hard reset
+        Mark leftover pending tasks as failed, run at startup to recover from a hard
+        reset -- but ONLY the ones the cluster is not actually working on.
+
+        This used to mark every PENDING record FAILED, which is a lie whenever the web
+        tier restarts while the worker is busy: a 15-hour backup export kept running and
+        writing files while the API reported it failed. A record we cannot prove dead
+        stays PENDING, because an honest "still pending" beats an invented failure.
         """
         all_results = self.get_all_results()
         if not all_results:
             return
 
+        active = active_task_ids()
+        if active is None:
+            logger.warning(
+                "[tasks] no worker answered -- leaving pending task records untouched"
+            )
+            return
+
         for result in all_results:
-            if result.get("status") == "PENDING":
-                result["status"] = "FAILED"
-                TaskRedis().set_key(result["task_id"], result, expire=True)
+            if result.get("status") != "PENDING":
+                continue
+            task_id = result.get("task_id") or ""
+            if task_id in active:
+                logger.info(f"[tasks] {task_id} is still running, not marking it failed")
+                continue
+            result["status"] = "FAILED"
+            TaskRedis().set_key(result["task_id"], result, expire=True)
 
 
 class TaskCommand:

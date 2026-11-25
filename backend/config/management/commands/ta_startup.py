@@ -23,7 +23,7 @@ from django.utils import dateformat
 from django_celery_beat.models import CrontabSchedule, PeriodicTasks
 from task.models import CustomPeriodicTask
 from task.src.config_schedule import ScheduleBuilder
-from task.src.task_manager import TaskManager
+from task.src.task_manager import TaskManager, active_task_ids
 from task.tasks import version_check
 from video.src.index import YoutubeVideo
 
@@ -145,6 +145,18 @@ class Command(BaseCommand):
         TaskManager().fail_pending()
         redis_con = RedisArchivist()
         to_delete = redis_con.list_keys("message:")
+        if to_delete:
+            # A running task keeps rewriting its progress message, so deleting it does
+            # no lasting harm -- but it blanks the only live view for as long as the
+            # task stays quiet, which reads as stuck. Leave those alone.
+            active = active_task_ids()
+            if active:
+                prefixes = {task_id.split("-")[0] for task_id in active}
+                to_delete = [
+                    key
+                    for key in to_delete
+                    if key.rsplit(":", 1)[-1] not in prefixes
+                ]
         if to_delete:
             for key in to_delete:
                 redis_con.del_message(key)
