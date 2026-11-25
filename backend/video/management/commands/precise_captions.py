@@ -24,7 +24,7 @@ from django.core.management.base import BaseCommand
 
 from common.src import cuemap
 from common.src.env_settings import EnvironmentSettings
-from common.src.es_connect import ElasticWrap, IndexPaginate
+from common.src.es_connect import ElasticWrap
 
 VIDEO_INDEX = "ta_video"
 SUBTITLE_INDEX = "ta_subtitle"
@@ -43,8 +43,17 @@ class Command(BaseCommand):
         parser.add_argument(
             "--refresh", action="store_true", help="also rewrite documents that already have a map"
         )
+        parser.add_argument(
+            "--remap", action="store_true", help="include videos already marked as mapped"
+        )
+        parser.add_argument("--status", action="store_true", help="report progress and exit")
 
     def handle(self, *args, **options):
+        if options["status"]:
+            self._status()
+            return
+
+        self.remap = options["remap"]
         self.media_dir = EnvironmentSettings().MEDIA_DIR
         self.apply = options["apply"]
         self.refresh = options["refresh"]
@@ -59,6 +68,7 @@ class Command(BaseCommand):
             for key in ("matched", "mismatched", "skipped"):
                 counts[key] += result.get(key, 0)
             counts["docs"] += result.get("updated", 0)
+            self.stdout.flush()
             self.stdout.write(
                 f"  {video['youtube_id']}  cues={result.get('cues', 0):>4} "
                 f"matched={result.get('matched', 0):>3} mismatched={result.get('mismatched', 0):>3} "
@@ -71,24 +81,50 @@ class Command(BaseCommand):
             f"{counts['docs']} documents written"
         )
 
+    def _status(self) -> None:
+        """How much of the caption layer has a cue map, without changing anything."""
+        def count(body: dict) -> int:
+            data, status = ElasticWrap(f"{VIDEO_INDEX}/_count").post(body)
+            return (data or {}).get("count", 0) if status == 200 else 0
+
+        total = count({"query": {"exists": {"field": "subtitles.name"}}})
+        mapped = count({"query": {"exists": {"field": "captions_cue_mapped"}}})
+        self.stdout.write(
+            f"  captioned videos : {total:,}\n"
+            f"  cue-mapped       : {mapped:,}\n"
+            f"  remaining        : {total - mapped:,}"
+        )
+
     # --- helpers ---------------------------------------------------------
     def _videos(self, limit: int, video_id: str) -> list:
-        """Videos that have captions, newest first (or exactly one, if asked)."""
+        """Videos that still need mapping, newest first (or exactly one, if asked).
+
+        IndexPaginate walks *every* page, so passing it a size does not limit anything --
+        a 100-video run mapped 108,027 documents before anyone noticed. Search directly
+        and take ``size`` hits.
+
+        Videos already mapped are skipped by the query itself (``captions_cue_mapped``
+        marked on the video), so batch N+1 picks up where batch N stopped instead of
+        rescanning the same head of the list every time.
+        """
         if video_id:
             data, _ = ElasticWrap(f"{VIDEO_INDEX}/_doc/{video_id}").get()
             source = data.get("_source") or {}
             return [source] if source else []
 
-        paginate = IndexPaginate(
-            VIDEO_INDEX,
-            data={
-                "query": {"exists": {"field": "subtitles.name"}},
+        must = [{"exists": {"field": "subtitles.name"}}]
+        must_not = [] if self.remap else [{"exists": {"field": "captions_cue_mapped"}}]
+        data, status = ElasticWrap(f"{VIDEO_INDEX}/_search").post(
+            {
+                "query": {"bool": {"must": must, "must_not": must_not}},
                 "sort": [{"date_downloaded": {"order": "desc"}}],
-            },
-            size=limit,
-            _source=["youtube_id", "media_url", "subtitles"],
+                "size": max(1, limit),
+                "_source": ["youtube_id", "media_url", "subtitles"],
+            }
         )
-        return paginate.get_results() or []
+        if status != 200:
+            return []
+        return [hit.get("_source") or {} for hit in (data.get("hits") or {}).get("hits") or []]
 
     def _vtt_path(self, video: dict) -> str | None:
         media_url = video.get("media_url") or ""
@@ -103,20 +139,29 @@ class Command(BaseCommand):
         IndexPaginate hands back ``_source`` only, so a doc from it has no ``_id`` and
         the update silently does nothing. Search directly to keep the id.
         """
-        data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_search").post(
-            {
-                "query": {"term": {"youtube_id": youtube_id}},
-                "sort": [{"subtitle_index": {"order": "asc"}}],
-                "size": 500,
-            }
-        )
-        if status != 200:
-            return {}
         docs = {}
-        for hit in (data.get("hits") or {}).get("hits") or []:
-            source = dict(hit.get("_source") or {})
-            source["_id"] = hit.get("_id")
-            docs[int(source.get("subtitle_index") or 0)] = source
+        offset = 0
+        while True:
+            data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_search").post(
+                {
+                    "query": {"term": {"youtube_id": youtube_id}},
+                    "sort": [{"subtitle_index": {"order": "asc"}}],
+                    "size": 1000,
+                    "from": offset,
+                }
+            )
+            if status != 200:
+                return docs
+            hits = (data.get("hits") or {}).get("hits") or []
+            for hit in hits:
+                source = dict(hit.get("_source") or {})
+                source["_id"] = hit.get("_id")
+                docs[int(source.get("subtitle_index") or 0)] = source
+            if len(hits) < 1000 or offset >= 9000:
+                # 500 was a cap on the first version: a two-hour video has thousands of
+                # chunks and its tail was counted as mismatched forever.
+                break
+            offset += 1000
         return docs
 
     def _one(self, video: dict) -> dict:
@@ -166,12 +211,36 @@ class Command(BaseCommand):
             if self.apply and self._write(current, chunk, offsets):
                 updated += 1
 
+        if self.apply:
+            self._mark(video, {"mapped": matched, "skipped": mismatched, "written": updated})
+
         return {
             "cues": len(cues),
             "matched": matched,
             "mismatched": mismatched,
             "updated": updated,
         }
+
+    def _mark(self, video: dict, stats: dict) -> None:
+        """Remember that this video has been through the command.
+
+        A marker on the video, not a side ledger: it cannot drift from the data it
+        describes, and a batch that dies mid-run simply leaves the rest unmarked.
+        """
+        video_id = video.get("youtube_id")
+        if not video_id:
+            return
+        ElasticWrap(f"{VIDEO_INDEX}/_update/{video_id}").post(
+            {
+                "doc": {
+                    "captions_cue_mapped": {
+                        "at": datetime.now().strftime("%Y%m%dT%H%M%S"),
+                        "chunks": stats.get("mapped", 0),
+                        "skipped": stats.get("skipped", 0),
+                    }
+                }
+            }
+        )
 
     def _write(self, doc: dict, chunk: dict, offsets: list) -> bool:
         """Merge the two arrays onto the document. True only if the write landed."""
