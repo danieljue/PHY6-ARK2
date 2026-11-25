@@ -209,6 +209,20 @@ class Command(BaseCommand):
                 self._mark(video, {}, "no-documents")
             return {"cues": len(cues), "skipped": 1, "note": "  (no documents indexed)"}
 
+        if any(doc.get("subtitle_source") == "asr" for doc in existing.values()):
+            # An ASR transcript is one document per cue: its timestamps are already
+            # exact, and there is no 5-cue chunk to locate a cue inside. Mapping it
+            # would find nothing to match, count every chunk as mismatched, and mark
+            # the video "unlocatable" -- a lie about the best-shaped transcript here.
+            # Mark it and move on, so the mismatch counter stays honest.
+            if self.apply:
+                self._mark(video, {}, "asr")
+            return {
+                "cues": len(cues),
+                "skipped": 1,
+                "note": "  (ASR transcript, already per-cue)",
+            }
+
         matched = mismatched = updated = 0
         pending = []
         for chunk in rebuilt:
