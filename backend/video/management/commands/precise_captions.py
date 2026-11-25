@@ -17,6 +17,7 @@ safety property: offsets are only written where they demonstrably describe store
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime
 
@@ -181,6 +182,7 @@ class Command(BaseCommand):
             return {"cues": len(cues), "skipped": 1, "note": "  (no documents indexed)"}
 
         matched = mismatched = updated = 0
+        pending = []
         for chunk in rebuilt:
             current = existing.get(chunk["subtitle_index"])
             if not current:
@@ -208,8 +210,11 @@ class Command(BaseCommand):
             matched += 1
             if current.get("cue_starts") and not self.refresh:
                 continue
-            if self.apply and self._write(current, chunk, offsets):
-                updated += 1
+            if self.apply:
+                pending.append((current, chunk, offsets))
+
+        if self.apply and pending:
+            updated += self._flush(pending)
 
         if self.apply:
             self._mark(video, {"mapped": matched, "skipped": mismatched, "written": updated})
@@ -242,19 +247,45 @@ class Command(BaseCommand):
             }
         )
 
-    def _write(self, doc: dict, chunk: dict, offsets: list) -> bool:
-        """Merge the two arrays onto the document. True only if the write landed."""
-        doc_id = doc.get("_id")
-        if not doc_id:
-            return False
-        body = {
-            "doc": {
-                "cue_starts": chunk["cue_starts"],
-                "cue_offsets": offsets,
-                "cue_mapped_at": datetime.now().strftime("%Y%m%dT%H%M%S"),
-            }
-        }
-        # ElasticWrap.post json-encodes its argument; handing it a dumped string
-        # double-encodes and Elasticsearch answers 400.
-        data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_update/{doc_id}").post(body)
-        return status == 200 and not (data or {}).get("error")
+    def _flush(self, pending: list, batch: int = 500) -> int:
+        """Write updates in bulk. Returns how many Elasticsearch actually acknowledged.
+
+        One ``_update`` per document meant one round trip per document: ~1,900 a minute,
+        which is 90 hours for this archive. ``_bulk`` carries 500 in a request and is the
+        difference between a three-day job and a few hours.
+
+        Every item is checked: a bulk request returns 200 even when individual documents
+        failed, so trusting the HTTP status would report work that never happened.
+        """
+        written = 0
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        for start in range(0, len(pending), batch):
+            lines = []
+            for doc, chunk, offsets in pending[start : start + batch]:
+                doc_id = doc.get("_id")
+                if not doc_id:
+                    continue
+                lines.append(json.dumps({"update": {"_id": doc_id}}))
+                lines.append(
+                    json.dumps(
+                        {
+                            "doc": {
+                                "cue_starts": chunk["cue_starts"],
+                                "cue_offsets": offsets,
+                                "cue_mapped_at": stamp,
+                            }
+                        }
+                    )
+                )
+            if not lines:
+                continue
+            data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_bulk").post(
+                "\n".join(lines) + "\n", ndjson=True
+            )
+            if status != 200:
+                continue
+            for item in (data or {}).get("items") or []:
+                result = (item or {}).get("update") or {}
+                if result.get("error") is None:
+                    written += 1
+        return written
