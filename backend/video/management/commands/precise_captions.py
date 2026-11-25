@@ -133,17 +133,32 @@ class Command(BaseCommand):
         for chunk in rebuilt:
             current = existing.get(chunk["subtitle_index"])
             if not current:
+                # The index can hold fewer chunks than the file implies (historically
+                # truncated tails). Counted separately from a text disagreement, which
+                # is a different -- and much more interesting -- problem.
                 mismatched += 1
                 continue
-            if current.get("subtitle_line") != chunk["subtitle_line"]:
-                # Offsets computed from this file do not describe the stored text.
+
+            # Offsets are located inside the stored text, not in a rebuilt one, so a
+            # stray space in the .vtt cannot shift them.
+            offsets = cuemap.locate_offsets(
+                current.get("subtitle_line") or "",
+                [
+                    cue["text"]
+                    for cue in cues[
+                        (chunk["subtitle_index"] - 1) * cuemap.CHUNK_SIZE :
+                        chunk["subtitle_index"] * cuemap.CHUNK_SIZE
+                    ]
+                ],
+            )
+            if offsets is None:
                 mismatched += 1
                 continue
             matched += 1
             if current.get("cue_starts") and not self.refresh:
                 continue
             if self.apply:
-                self._write(current, chunk)
+                self._write(current, chunk, offsets)
                 updated += 1
 
         return {
@@ -153,7 +168,7 @@ class Command(BaseCommand):
             "updated": updated,
         }
 
-    def _write(self, doc: dict, chunk: dict) -> None:
+    def _write(self, doc: dict, chunk: dict, offsets: list) -> None:
         """Merge the two arrays onto the document, touching nothing else."""
         doc_id = doc.get("_id")
         if not doc_id:
@@ -161,7 +176,7 @@ class Command(BaseCommand):
         body = {
             "doc": {
                 "cue_starts": chunk["cue_starts"],
-                "cue_offsets": chunk["cue_offsets"],
+                "cue_offsets": offsets,
                 "cue_mapped_at": datetime.now().strftime("%Y%m%dT%H%M%S"),
             }
         }

@@ -173,6 +173,34 @@ def _normalise(line: str):
     return "".join(out), positions
 
 
+def locate_offsets(line: str, cue_texts: list) -> list | None:
+    """Where each cue's text begins inside an already-stored chunk, or None.
+
+    Reproducing the stored line exactly is the wrong way to earn trust: YouTube's json3
+    cues carry trailing spaces that a round-trip through a .vtt need not preserve, so an
+    equality check refuses work over a difference of one space. Locating each cue in the
+    text that is actually stored is both stricter about what matters -- every cue must be
+    found, in order -- and immune to whitespace trivia.
+    """
+    if not line or not cue_texts:
+        return None
+
+    normalised, positions = _normalise(line)
+    haystack = normalised.lower()
+    offsets = []
+    cursor = 0
+    for text in cue_texts:
+        needle = " ".join((text or "").split()).lower()
+        if not needle:
+            return None
+        found = haystack.find(needle, cursor)
+        if found < 0:
+            return None
+        offsets.append(positions[found])
+        cursor = found + 1
+    return offsets
+
+
 def cue_for_match(chunk: dict, phrase: str) -> dict | None:
     """Which cue does ``phrase`` fall in, and when does that cue start?
 

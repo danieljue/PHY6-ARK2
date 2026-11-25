@@ -5,6 +5,8 @@ and the expected line is the ``subtitle_line`` actually stored for its first chu
 these ever disagree, offsets computed from a VTT must not be written to the index.
 """
 
+import unittest
+
 import pytest
 
 from common.src import cuemap
@@ -139,3 +141,44 @@ class TestMatching:
         hit = cue_for_match(self.CHUNK, "september of 2016 premier")
         assert hit["cue_index"] == 2
         assert hit["cue_start"] == "00:00:12.080"
+
+class TestLocating(unittest.TestCase):
+    """Offsets must describe the stored text, including its whitespace quirks."""
+
+    #: The real stored line keeps a trailing space before the newline, which a .vtt
+    #: round-trip does not promise to preserve.
+    STORED = (
+        "hi guys thanks for tuning in to another \n"
+        "video on forgottenweapons.com.\n"
+        " I'm Ian McCollum, and I am here today at the Rock Island\n"
+        " Auction Company, and we are looking at"
+    )
+
+    def test_locates_cues_in_the_stored_text(self) -> None:
+        offsets = cuemap.locate_offsets(
+            self.STORED,
+            [
+                "hi guys thanks for tuning in to another\nvideo on forgottenweapons.com.",
+                "I'm Ian McCollum, and I am here today at the Rock Island",
+                "Auction Company, and we are looking at",
+            ],
+        )
+        self.assertIsNotNone(offsets)
+        for offset in offsets:
+            self.assertLess(offset, len(self.STORED))
+        self.assertTrue(self.STORED[offsets[1]:].startswith("I'm Ian"))
+
+    def test_a_cue_that_is_not_in_the_text_returns_none(self) -> None:
+        self.assertIsNone(
+            cuemap.locate_offsets(self.STORED, ["hi guys", "utterly absent words"])
+        )
+
+    def test_offsets_are_ordered_not_reused(self) -> None:
+        """Repeated cue text must resolve forward, not to the first occurrence."""
+        line = "aa bb aa bb"
+        offsets = cuemap.locate_offsets(line, ["aa", "aa"])
+        self.assertEqual(offsets, [0, 6])
+
+    def test_empty_inputs_are_refused(self) -> None:
+        self.assertIsNone(cuemap.locate_offsets("", ["x"]))
+        self.assertIsNone(cuemap.locate_offsets("text", []))
