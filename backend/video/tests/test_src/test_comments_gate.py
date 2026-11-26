@@ -57,8 +57,22 @@ class _FakeComments:
         return None
 
 
+class _FakeConfig:
+    """CommentList reads app config from elasticsearch on construction; tests do not"""
+
+    config = {
+        "downloads": {
+            "comment_max": None,
+            "comment_sort": "top",
+            "integrate_ryd": False,
+            "integrate_sponsorblock": False,
+        }
+    }
+
+
 def _run(monkeypatch, items, gate_acquired):
     fake_queue = _FakeQueue(items)
+    monkeypatch.setattr(comments_module, "AppConfig", _FakeConfig)
     monkeypatch.setattr(comments_module, "RedisQueue", lambda key: fake_queue)
     monkeypatch.setattr(comments_module, "YouTubeGate", lambda **kwargs: _FakeGate(gate_acquired))
     monkeypatch.setattr(comments_module, "Comments", _FakeComments)
