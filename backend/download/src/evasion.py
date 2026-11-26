@@ -25,6 +25,16 @@ PENALTY_POWER = 1.7
 # consecutive rising penalty draws before the caller is told to stop
 TREND_THRESHOLD = 3
 
+# A person does not fetch one video every N seconds, all day, without looking up. They
+# stop: lunch, a phone call, the end of the evening. A uniform interval is a metronome,
+# and a metronome is a signature - so one interval in PAUSE_ONE_IN is drawn from a long
+# tail instead. The pause is skipped while the penalty is up, because the widening
+# interval is already the response to that and stacking the two would stall the run.
+PAUSE_ONE_IN = 8
+PAUSE_MIN = 600
+PAUSE_MAX = 2700
+PAUSE_PENALTY_FLOOR = 0.5
+
 
 def throttle_evade(desc=None, min_seconds=1, max_seconds=3):
     """Sleep a uniform random interval, then log it."""
@@ -88,6 +98,20 @@ class Evader:
             self.consecutive_positive_trends = 0
         return trend_indicator, average_derivative
 
+    def pause_time(self) -> float:
+        """Occasionally stop for far longer than the base interval.
+
+        Returns 0 for the common case. The draw is independent of the penalty so that a
+        healthy run still looks like a person leaving the room, which is the whole point:
+        evenly spaced requests are as recognisable as no spacing at all.
+        """
+        if self.current_penalty >= PAUSE_PENALTY_FLOOR:
+            return 0.0
+        one_in = AppConfig().config["downloads"].get("pause_one_in") or PAUSE_ONE_IN
+        if one_in <= 0 or random.random() >= 1.0 / one_in:
+            return 0.0
+        return random.uniform(PAUSE_MIN, PAUSE_MAX)
+
     def evade(self, error_to_report="Could not evade"):
         """Sleep before the next request, or raise when the penalty keeps climbing."""
         trend_indicator, average_derivative = self.check_trend()
@@ -100,6 +124,10 @@ class Evader:
             raise ValueError(f"{self.name}: {error_to_report}")
 
         sleep_time = self.penalty_time()
+        pause = self.pause_time()
+        if pause:
+            sleep_time += pause
+            logger.info("stepping away for %.0fs (human pause)", pause)
         logger.info(
             "Current P:%.2f, Avg Penalty Derivative:%.2f. Sleeping for %.2f",
             self.current_penalty,

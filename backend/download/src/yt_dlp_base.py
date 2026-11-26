@@ -36,6 +36,13 @@ class YtWrap:
         "socket_timeout": 10,
         "extractor_retries": 3,
         "retries": 10,
+        # PHY6: one video is a dozen requests (format list, video stream, audio stream,
+        # subtitle, comment pages, thumbnails) and yt-dlp fires them as fast as the
+        # network allows. Two seconds between them changes the download by well under a
+        # minute and turns a machine burst into something that looks like a slow line.
+        # These are the stock yt-dlp knobs, not a fork invention.
+        "sleep_requests": 2,
+        "sleep_subtitles": 3,
         "cachedir": path.abspath(
             path.join(EnvironmentSettings.CACHE_DIR, "ytdlp")
         ),

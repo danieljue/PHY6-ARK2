@@ -11,6 +11,7 @@ import time
 
 from common.src.es_connect import ElasticWrap
 from common.src.ta_redis import RedisBase
+from common.src.youtube_gate import YouTubeGate
 from video.src.comments import Comments
 from video.src.index import YoutubeVideo
 
@@ -162,11 +163,17 @@ def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
             )
             continue
         for yt_id in gaps:
+            result = "skipped (youtube busy)"
             try:
-                if kind == "subs":
-                    result = fix_subtitles(yt_id)
-                else:
-                    result = fix_comments(yt_id)
+                with YouTubeGate() as gate:
+                    if not gate.acquired:
+                        # The download run is mid-fetch. Doing nothing here is the right
+                        # answer: the id stays in the gap and the next sweep takes it.
+                        result = "skipped (youtube busy)"
+                    elif kind == "subs":
+                        result = fix_subtitles(yt_id)
+                    else:
+                        result = fix_comments(yt_id)
             except Exception as exc:  # pylint: disable=broad-except
                 result = f"error ({exc})"
             logger.info(f"[supplement_sweep] {kind} {yt_id}: {result}")
@@ -175,6 +182,10 @@ def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
             )
             if result in DEAD_RESULTS:
                 _mark(DEAD_KEY, yt_id)
+            elif result == "skipped (youtube busy)":
+                # Not an outcome. Marking it would start a cooldown that hides the gap.
+                time.sleep(pause)
+                continue
             else:
                 _mark(COOLDOWN_KEY, yt_id)
             time.sleep(pause)

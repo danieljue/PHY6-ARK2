@@ -13,6 +13,7 @@ from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap
 from download.src.evasion import throttle_evade
 from common.src.ta_redis import RedisQueue
+from common.src.youtube_gate import YouTubeGate
 from download.src.yt_dlp_base import YtWrap
 
 logger = logging.getLogger(__name__)
@@ -223,7 +224,12 @@ class CommentList:
                 self.notify(idx, total)
 
             comment = Comments(youtube_id, config=self.config)
-            comment.build_json()
+            with YouTubeGate() as gate:
+                if not gate.acquired:
+                    # Leave it on the queue: the id is still there for the next pass.
+                    logger.info(f"comments for {youtube_id} deferred, YouTube busy")
+                    continue
+                comment.build_json()
             if comment.json_data:
                 comment.upload_comments()
 

@@ -21,8 +21,10 @@ from download.src.evasion import (
 
 
 class _FakeAppConfig:
-    def __init__(self, sleep_interval=10):
+    def __init__(self, sleep_interval=10, pause_one_in=None):
         self.config = {"downloads": {"sleep_interval": sleep_interval}}
+        if pause_one_in is not None:
+            self.config["downloads"]["pause_one_in"] = pause_one_in
 
 
 @pytest.fixture
@@ -104,3 +106,45 @@ def test_recovering_resets_the_stop_counter(evader):
 def test_a_healthy_run_keeps_going(evader):
     evader.evade()  # penalty 0, no trend yet: sleeps the base interval
     assert evader.current_penalty == 0
+
+
+class TestHumanPause:
+    """A metronome is a signature; the pause is what breaks it."""
+
+    def test_most_intervals_get_no_pause(self, monkeypatch, evader):
+        """seven steps in eight are the plain interval"""
+        monkeypatch.setattr(evasion.random, "random", lambda: 0.9)
+        assert evader.pause_time() == 0
+
+    def test_one_step_in_eight_gets_a_long_gap(self, monkeypatch, evader):
+        """long enough to look like someone left the room, not a slow request"""
+        monkeypatch.setattr(evasion.random, "random", lambda: 0.0)
+        monkeypatch.setattr(evasion.random, "uniform", lambda low, high: high)
+        assert evader.pause_time() == evasion.PAUSE_MAX
+        assert evasion.PAUSE_MIN >= 300
+
+    def test_the_pause_never_stacks_on_a_throttled_run(self, monkeypatch, evader):
+        """the widening interval is already the answer to a rising penalty"""
+        evader.current_penalty = evasion.PAUSE_PENALTY_FLOOR
+        monkeypatch.setattr(evasion.random, "random", lambda: 0.0)
+        assert evader.pause_time() == 0
+
+    def test_the_pause_can_be_switched_off(self, monkeypatch):
+        """zero means never, so an operator can turn it off from settings alone"""
+        monkeypatch.setattr(
+            evasion, "AppConfig", lambda: _FakeAppConfig(10, pause_one_in=0)
+        )
+        monkeypatch.setattr(evasion, "sleep", lambda seconds: None)
+        instance = Evader("test")
+        monkeypatch.setattr(evasion.random, "random", lambda: 0.0)
+        assert instance.pause_time() == 0
+
+    def test_evade_sleeps_the_interval_plus_the_pause(self, monkeypatch, evader):
+        """the pause adds to the interval rather than replacing it"""
+        slept = []
+        monkeypatch.setattr(evasion, "sleep", lambda seconds: slept.append(seconds))
+        monkeypatch.setattr(evasion.random, "random", lambda: 0.0)
+        monkeypatch.setattr(evasion.random, "uniform", lambda low, high: high)
+        evader.evade()
+        assert len(slept) == 1
+        assert slept[0] >= evasion.PAUSE_MAX

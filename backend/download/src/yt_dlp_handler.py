@@ -26,6 +26,7 @@ from common.src.ta_redis import RedisQueue
 from common.src.phy6_budget import can_download
 from common.src.sidecar import write_video_sidecar
 from common.src.urlparser import ParsedURLType
+from common.src.youtube_gate import YouTubeGate
 from download.src.evasion import Evader
 from download.src.priority import PriorityQueue
 from download.src.queue import PendingList
@@ -122,7 +123,15 @@ class VideoDownloader(DownloaderBase):
             logger.info(f"{youtube_id}: Downloading video")
             self._notify(video_data, "Validate download format")
 
-            success, yt_info = self._dl_single_vid(youtube_id, channel_id)
+            success, yt_info = False, None
+            with YouTubeGate() as gate:
+                if not gate.acquired:
+                    # Someone else is mid-request. Leave this video queued rather than
+                    # opening a second stream at YouTube; the next run picks it up.
+                    logger.info(f"{youtube_id}: YouTube busy, leaving it queued")
+                    self._reset_auto()
+                    break
+                success, yt_info = self._dl_single_vid(youtube_id, channel_id)
             if not success:
                 failed += 1
                 self.evader.recent_failure()
@@ -162,7 +171,12 @@ class VideoDownloader(DownloaderBase):
             # comments. Best effort: a comment failure must never fail a download.
             if self.config["downloads"].get("comment_max"):
                 try:
-                    Comments(youtube_id, config=self.config).build_json(upload=True)
+                    with YouTubeGate() as cgate:
+                        if cgate.acquired:
+                            Comments(youtube_id, config=self.config).build_json(upload=True)
+                        else:
+                            # Deferred, not lost: the comment queue picks it up later.
+                            logger.info(f"{youtube_id}: comments deferred, YouTube busy")
                 except Exception as exc:  # pylint: disable=broad-except
                     logger.error(f"[download] comment fetch failed for {youtube_id}: {exc}")
             downloaded += 1
