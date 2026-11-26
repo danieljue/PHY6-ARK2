@@ -6,6 +6,7 @@ a holder that cannot keep the gate past its TTL or after it dies.
 
 import pytest
 
+from common.src import ta_redis
 from common.src import youtube_gate
 from common.src.youtube_gate import YouTubeGate
 
@@ -33,12 +34,15 @@ def gate(monkeypatch):
     """a gate wired to a fake redis instead of the archive's"""
     conn = _FakeConn()
 
-    def _build(wait=600, ttl=1800):
-        instance = YouTubeGate(wait=wait, ttl=ttl)
-        instance.conn = conn
-        return instance
-
+    # RedisBase builds a client in __init__ with whatever URL the environment gives it,
+    # which is nothing under test. Patch the client factory rather than the attribute so
+    # the tested code path stays exactly the production one.
+    monkeypatch.setattr(ta_redis.redis, "from_url", lambda **kwargs: conn)
     monkeypatch.setattr(youtube_gate.time, "sleep", lambda seconds: None)
+
+    def _build(wait=600, ttl=2400):
+        return YouTubeGate(wait=wait, ttl=ttl)
+
     return _build, conn
 
 

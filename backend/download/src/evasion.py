@@ -107,7 +107,11 @@ class Evader:
         """
         if self.current_penalty >= PAUSE_PENALTY_FLOOR:
             return 0.0
-        one_in = AppConfig().config["downloads"].get("pause_one_in") or PAUSE_ONE_IN
+        # An explicit 0 means "never", so it must not fall through to the default the
+        # way `or` would: a disabled pause that silently sleeps 10 minutes is worse
+        # than no knob at all.
+        configured = AppConfig().config["downloads"].get("pause_one_in")
+        one_in = PAUSE_ONE_IN if configured is None else configured
         if one_in <= 0 or random.random() >= 1.0 / one_in:
             return 0.0
         return random.uniform(PAUSE_MIN, PAUSE_MAX)
