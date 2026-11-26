@@ -1624,3 +1624,265 @@ video:-webkit-full-screen {
   color: var(--accent-font-light);
   opacity: 1;
 }
+
+/* ---------------------------------------------------------------- transcript matches
+   Search results for moments inside transcripts. The stamp is the thing people read
+   first, so it gets tabular numerals and the lighter accent; the passage itself stays
+   in the main font so it reads like prose rather than metadata. */
+.transcript-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.transcript-hit {
+  display: flex;
+  gap: 0.9rem;
+  padding: 0.6rem 0.8rem;
+  background-color: var(--highlight-bg);
+  border-radius: 4px;
+}
+
+.transcript-hit-stamp {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.transcript-hit-stamp a {
+  color: var(--accent-font-light);
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.transcript-hit-stamp a:hover,
+.transcript-hit-stamp a:focus-visible {
+  text-decoration: underline;
+}
+
+/* A hit the archive could not place on an exact cue is marked, never disguised. */
+.transcript-precision {
+  color: var(--accent-font-dark);
+  margin-left: 0.25rem;
+  cursor: help;
+}
+
+.transcript-hit-body {
+  min-width: 0;
+}
+
+.transcript-hit-title {
+  color: var(--main-font);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.transcript-hit-title:hover,
+.transcript-hit-title:focus-visible {
+  color: var(--accent-font-light);
+  text-decoration: underline;
+}
+
+.transcript-hit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.15rem 0;
+  font-size: 0.85rem;
+  color: var(--accent-font-dark);
+}
+
+.transcript-hit-text {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.transcript-hit-text mark {
+  background-color: var(--accent-font-light);
+  color: var(--main-bg);
+  padding: 0 0.15rem;
+  border-radius: 2px;
+}
+
+.transcript-hint {
+  font-size: 0.8rem;
+  font-weight: normal;
+  color: var(--accent-font-dark);
+}
+
+@media (max-width: 700px) {
+  .transcript-hit {
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+}
+
+/* ---------------------------------------------------------------- caption coverage
+   A channel can look complete and still be a third unreadable. The number is stated
+   quietly above the tabs -- it is context, not an alarm, unless something is silent. */
+.coverage-badge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.4rem 0.6rem;
+  margin: 0.4rem 0;
+  font-size: 0.85rem;
+  color: var(--accent-font-dark);
+  background-color: var(--highlight-bg);
+  border-radius: 4px;
+}
+
+.coverage-badge .coverage-percent {
+  font-weight: bold;
+  color: var(--accent-font-light);
+}
+
+.coverage-badge .coverage-partial {
+  color: var(--highlight-error-light);
+}
+
+.coverage-badge .coverage-silent {
+  color: var(--highlight-error-light);
+}
+
+/* ---------------------------------------------------------------- transcript panel
+   The caption track on the video page. Scrolls on its own so a 40k-character stream
+   does not push the comments two screens down. */
+.transcript-panel .transcript-toggle {
+  font-size: 0.8rem;
+  font-weight: normal;
+  margin-left: 0.5rem;
+}
+
+.transcript-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+.transcript-tools input[type='search'] {
+  flex: 1 1 220px;
+  min-width: 160px;
+}
+
+.transcript-tools a,
+.transcript-tools button {
+  font-size: 0.8rem;
+}
+
+.transcript-scroll {
+  max-height: 480px;
+  overflow-y: auto;
+  border-top: 1px solid var(--highlight-bg);
+}
+
+.transcript-line {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr auto;
+  gap: 0.6rem;
+  padding: 0.25rem 0;
+  border-bottom: 1px solid var(--highlight-bg);
+  line-height: 1.45;
+}
+
+.transcript-line a {
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-font-light);
+  text-decoration: none;
+}
+
+.transcript-line a:hover,
+.transcript-line a:focus-visible {
+  text-decoration: underline;
+}
+
+.transcript-copy {
+  font-size: 0.7rem;
+  opacity: 0.6;
+  background: none;
+  border: none;
+  color: var(--accent-font-light);
+  cursor: pointer;
+}
+
+.transcript-copy:hover,
+.transcript-copy:focus-visible {
+  opacity: 1;
+}
+
+.transcribe-action button {
+  margin-top: 0.4rem;
+}
+
+.transcribe-state {
+  margin: 0.2rem 0;
+  color: var(--accent-font-dark);
+}
+
+.transcribe-error {
+  color: var(--highlight-error-light);
+}
+
+/* ---------------------------------------------------------------- search filters */
+.search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0.5rem 0;
+  font-size: 0.85rem;
+}
+
+.search-filters button {
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--accent-font-dark);
+  background: none;
+  color: var(--accent-font-dark);
+  cursor: pointer;
+}
+
+.search-filters button.active {
+  background-color: var(--accent-font-dark);
+  color: var(--main-bg);
+}
+
+.search-filters .search-filter-note {
+  color: var(--accent-font-dark);
+  font-size: 0.8rem;
+}
+
+/* ---------------------------------------------------------------- queue at scale */
+.queue-stats {
+  padding: 0.5rem 0.7rem;
+  margin: 0.4rem 0 0.8rem;
+  background-color: var(--highlight-bg);
+  border-radius: 4px;
+  font-size: 0.85rem;
+  color: var(--accent-font-dark);
+}
+
+.queue-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: baseline;
+}
+
+.queue-stats-big {
+  font-size: 1.1rem;
+  font-weight: bold;
+  color: var(--accent-font-light);
+}
+
+.queue-stats-sep {
+  opacity: 0.5;
+}
+
+.queue-stats-note {
+  margin: 0.3rem 0 0;
+  line-height: 1.4;
+}

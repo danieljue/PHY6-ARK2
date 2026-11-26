@@ -14,12 +14,60 @@ from common.src.search_processor import SearchProcess
 logger = logging.getLogger(__name__)
 
 
+#: source values TA writes on a subtitle track
+CAPTION_SOURCES = {"auto": ["auto"], "manual": ["user", "manual"], "asr": ["asr"]}
+CAPTION_CHOICES = ("auto", "manual", "asr", "none")
+
+
+def caption_condition(choice: str) -> dict:
+    """The clause for one caption choice. Raises on anything unknown."""
+    if choice == "none":
+        return {"bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}}
+    if choice not in CAPTION_SOURCES:
+        raise ValueError(f"unknown caption filter {choice!r}")
+    return {"terms": {"subtitles.source.keyword": CAPTION_SOURCES[choice]}}
+
+
+def apply_caption_filter(query: dict, choice: str):
+    """Constrain the *videos* in a search to one caption state, in place.
+
+    A simple search runs across ``ta_video,ta_channel,ta_playlist``, so a bare
+    ``exists: subtitles.name`` filter would delete every channel and playlist from the
+    results -- they can never satisfy it. The filter therefore only applies to documents
+    that live in the video index, and leaves the other indexes alone.
+    """
+    condition = caption_condition(choice)
+    clause = {
+        "bool": {
+            "should": [
+                {"bool": {"must": [{"term": {"_index": "ta_video"}}, condition]}},
+                {"bool": {"must_not": [{"term": {"_index": "ta_video"}}]}},
+            ],
+            "minimum_should_match": 1,
+        }
+    }
+    bool_query = query.setdefault("query", {}).setdefault("bool", {})
+    bool_query.setdefault("filter", []).append(clause)
+    return query
+
+
 class SearchForm:
     """build query from search form data"""
 
-    def multi_search(self, search_query):
-        """searching through index"""
+    def multi_search(self, search_query, captions=None):
+        """searching through index
+
+        ``captions`` narrows the video results by caption track: ``auto`` (YouTube),
+        ``manual`` (uploaded), ``asr`` (transcribed here) or ``none`` (silent, i.e. the
+        ones a phrase search cannot reach). Channels and playlists are never filtered by
+        it -- they have no caption track, and dropping them would silently change what a
+        search means.
+        """
         path, query, query_type = SearchParser(search_query).run()
+        # ``full`` searches the caption index itself, where every document already is a
+        # caption; filtering it by caption state would mean nothing and could erase it.
+        if captions and query_type != "full":
+            apply_caption_filter(query, captions)
         response, _ = ElasticWrap(path).get(data=query)
         search_results = SearchProcess(response).process()
         all_results = self.build_results(search_results)

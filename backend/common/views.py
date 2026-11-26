@@ -14,10 +14,10 @@ from common.serializers import (
     RefreshResponseSerializer,
     WatchedDataSerializer,
 )
-from common.src import deepsearch, querybuild
+from common.src import asrqueue, coverage, deepsearch, querybuild, queuestats
 from common.src.es_connect import ElasticWrap
 from common.src.phy6_budget import budget_state
-from common.src.searching import SearchForm
+from common.src.searching import CAPTION_CHOICES, SearchForm
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
 from common.views_base import AdminOnly, ApiBaseView
@@ -171,7 +171,14 @@ class SearchView(ApiBaseView):
                 {"message": "no search query specified"}, status=400
             )
 
-        search_results = SearchForm().multi_search(search_query)
+        captions = (request.GET.get("captions") or "").strip().lower() or None
+        if captions and captions not in CAPTION_CHOICES:
+            return Response(
+                {"message": f"captions must be one of {list(CAPTION_CHOICES)}"},
+                status=400,
+            )
+
+        search_results = SearchForm().multi_search(search_query, captions=captions)
         return Response(search_results)
 
 
@@ -449,6 +456,10 @@ class TranscriptView(ApiBaseView):
         end = request.GET.get("to") or None
         max_chars = _bounded(request, "max_chars", 40000, 1000, 200000)
 
+        export = (request.GET.get("format") or "").strip().lower()
+        if export and export not in ("vtt", "srt", "txt"):
+            return Response({"message": "format must be vtt, srt or txt"}, status=400)
+
         body = deepsearch.transcript_query(video_id, size=1000)
         data, status = ElasticWrap("ta_subtitle/_search").get(data=body, timeout=30)
         if status != 200:
@@ -458,6 +469,18 @@ class TranscriptView(ApiBaseView):
 
         hits = ((data.get("hits") or {}).get("hits")) or []
         fragments = [h.get("_source") or {} for h in hits]
+
+        if export:
+            # A download, not a page: the browser saves it and never navigates.
+            if not fragments:
+                return Response({"message": "no transcript for this video"}, status=404)
+            payload = deepsearch.export_cues(fragments, fmt=export)
+            response = HttpResponse(payload, content_type="text/plain; charset=utf-8")
+            response["Content-Disposition"] = (
+                f'attachment; filename="{video_id}.{export}"'
+            )
+            return response
+
         assembled = deepsearch.assemble_transcript(
             fragments, start=start, end=end, max_chars=max_chars
         )
@@ -511,3 +534,104 @@ class QueryView(ApiBaseView):
         return Response(
             querybuild.shape_response(data, base_url, body, raw=bool(spec.get("raw")))
         )
+
+
+class CoverageView(ApiBaseView):
+    """GET /api/coverage/?channel=<channel_id>
+
+    How much of the archive a phrase search can actually reach: videos with a caption
+    track, videos without one, and which kind of track the captioned ones have. A
+    channel that looks complete in the UI may be a third silent, and nothing else says
+    so.
+
+    ``percent`` is caption coverage, not quality -- an auto-caption and a hand-checked
+    transcript both count, and ``by_source`` is how you tell them apart.
+    """
+
+    @extend_schema(
+        responses={200: OpenApiResponse(description="caption coverage counts")},
+    )
+    def get(self, request):
+        """caption coverage for the archive or one channel"""
+        channel_id = (request.GET.get("channel") or "").strip() or None
+        channel_name = (request.GET.get("name") or "").strip() or None
+        try:
+            return Response(coverage.fetch_coverage(channel_id=channel_id, channel_name=channel_name))
+        except RuntimeError as error:
+            return Response({"error": str(error)}, status=502)
+
+
+class TranscribeView(ApiBaseView):
+    """GET|POST /api/transcribe/
+
+    The browser cannot run whisper and the GPUs are not reachable from here, so this
+    writes a request into ``ta_asr_queue`` and the transcription tool drains it.
+
+    POST {"video_id": "..."} asks for one video. It refuses a video that already has a
+    caption track: the archive is not going to spend GPU hours replacing captions it
+    already has, and a 200 here would promise work that will never happen.
+    """
+
+    @extend_schema(
+        responses={
+            200: OpenApiResponse(description="the request was recorded"),
+            400: OpenApiResponse(description="no video_id"),
+            404: OpenApiResponse(description="no such video"),
+            409: OpenApiResponse(description="video already has a caption track"),
+        },
+    )
+    def post(self, request):
+        """ask the GPU queue to transcribe one video"""
+        video_id = (request.data.get("video_id") or "").strip()
+        if not video_id:
+            return Response({"message": "no video_id specified"}, status=400)
+
+        data, status = ElasticWrap(f"ta_video/_doc/{video_id}").get()
+        if status != 200:
+            return Response({"message": "no such video"}, status=404)
+
+        video = (data or {}).get("_source") or {}
+        if video.get("subtitles"):
+            return Response(
+                {
+                    "message": "video already has a caption track",
+                    "subtitles": [
+                        {"lang": track.get("lang"), "source": track.get("source")}
+                        for track in video.get("subtitles") or []
+                    ],
+                },
+                status=409,
+            )
+
+        try:
+            result = asrqueue.request_transcription(video, requested_by="ui")
+        except (ValueError, RuntimeError) as error:
+            return Response({"error": str(error)}, status=502)
+
+        return Response(result)
+
+    @extend_schema(responses={200: OpenApiResponse(description="waiting requests")})
+    def get(self, request):
+        """what is waiting to be transcribed"""
+        limit = _bounded(request, "limit", 50, 1, 200)
+        try:
+            return Response(asrqueue.pending(limit=limit))
+        except RuntimeError as error:
+            return Response({"error": str(error)}, status=502)
+
+
+class QueueStatsView(ApiBaseView):
+    """GET /api/queue/stats/
+
+    The download queue at archive scale: how much is waiting, how much was promoted on
+    purpose, which channels dominate the backlog, and which rules did the promoting.
+    Paging 240,000 rows tells you none of that.
+    """
+
+    @extend_schema(responses={200: OpenApiResponse(description="queue aggregates and rules")})
+    def get(self, request):
+        """aggregate the download queue"""
+        try:
+            return Response(queuestats.fetch_stats())
+        except RuntimeError as error:
+            return Response({"error": str(error)}, status=502)

@@ -46,6 +46,7 @@ import { ApiResponseType } from '../functions/APIClient';
 import VideoThumbnail from '../components/VideoThumbail';
 import { ViewStylesEnum, ViewStylesType } from '../configuration/constants/ViewStyle';
 import bitsToBytes from '../functions/bitsToBytes';
+import TranscriptPanel from '../components/TranscriptPanel';
 
 const isInPlaylist = (videoId: string, playlist: PlaylistType) => {
   return playlist.playlist_entries.some(entry => {
@@ -472,6 +473,13 @@ const Video = () => {
               })}
           </div>
         </div>
+        {/* The caption track as text: jump to a line, find inside it, cite it, export it.
+            When there is no track, this is where the transcription request lives. */}
+        <TranscriptPanel
+          videoId={video.youtube_id}
+          hasCaptions={Number(video.subtitles?.length) > 0}
+        />
+
         {video.tags && video.tags.length > 0 && (
           <div className="description-box">
             <div className="video-tag-box">

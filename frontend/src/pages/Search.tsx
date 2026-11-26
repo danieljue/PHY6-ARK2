@@ -5,6 +5,7 @@ import VideoList from '../components/VideoList';
 import ChannelList from '../components/ChannelList';
 import PlaylistList from '../components/PlaylistList';
 import SubtitleList from '../components/SubtitleList';
+import TranscriptMatches from '../components/TranscriptMatches';
 import { ViewStylesEnum } from '../configuration/constants/ViewStyle';
 import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
 import SearchExampleQueries from '../components/SearchExampleQueries';
@@ -27,10 +28,12 @@ const EmptySearchResponse: ApiResponseType<SearchResultsType> = {
 
 const Search = () => {
   const { userConfig } = useUserConfigStore();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const videoId = searchParams.get('videoId');
   // PHY6: allow deep-linking a search, e.g. clicking a tag on the video page
   const queryParam = searchParams.get('query');
+  // PHY6: caption filter -- which videos a search is allowed to return
+  const captionParam = searchParams.get('captions') ?? '';
 
   const viewVideos = userConfig.view_style_home;
   const viewChannels = userConfig.view_style_channel;
@@ -68,7 +71,7 @@ const Search = () => {
   const gridViewGrid = isGridView ? `grid-${gridItems}` : '';
 
   const fetchResults = async (searchQuery: string) => {
-    const searchResults = await loadSearch(searchQuery);
+    const searchResults = await loadSearch(searchQuery, captionParam);
 
     setSearchResults(searchResults);
     setRefresh(false);
@@ -91,7 +94,7 @@ const Search = () => {
     } else {
       setSearchResults(EmptySearchResponse);
     }
-  }, [debouncedSearchTerm, refresh, videoId]);
+  }, [debouncedSearchTerm, refresh, videoId, captionParam]);
 
   return (
     <>
@@ -121,6 +124,42 @@ const Search = () => {
             />
           </div>
         </div>
+        {hasSearchQuery && (
+          <div className="search-filters">
+            <span className="search-filter-note">captions:</span>
+            {[
+              ['', 'any'],
+              ['auto', 'auto'],
+              ['manual', 'manual'],
+              ['asr', 'transcribed'],
+              ['none', 'silent'],
+            ].map(([value, label]) => (
+              <button
+                key={label}
+                type="button"
+                className={captionParam === value ? 'active' : ''}
+                onClick={() => {
+                  setSearchParams(params => {
+                    if (value) {
+                      params.set('captions', value);
+                    } else {
+                      params.delete('captions');
+                    }
+                    return params;
+                  });
+                }}
+              >
+                {label}
+              </button>
+            ))}
+            {captionParam === 'none' && (
+              <span className="search-filter-note">
+                — no caption track: these are the videos a phrase search cannot reach
+              </span>
+            )}
+          </div>
+        )}
+
         <div id="multi-search-results">
           {hasSearchQuery && isVideoQuery && (
             <div className="multi-search-result">
@@ -164,6 +203,10 @@ const Search = () => {
               </div>
             </div>
           )}
+
+          {/* Moments people said, not just videos whose titles match. Separate request:
+              a caption search must never slow down or break the ordinary results. */}
+          {hasSearchQuery && <TranscriptMatches query={debouncedSearchTerm} limit={8} />}
         </div>
 
         {!hasVideos && !hasChannels && !hasPlaylist && !hasFulltext && <SearchExampleQueries />}

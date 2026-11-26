@@ -15,8 +15,17 @@ export type SearchResultsType = {
   queryType: string;
 };
 
-const loadSearch = async (query: string) => {
-  return APIClient<SearchResultsType>(`/api/search/?query=${query}`);
+/**
+ * `captions` narrows video results by caption track: auto (YouTube), manual (uploaded),
+ * asr (transcribed here) or none (silent -- the videos phrase search cannot reach).
+ * Channels and playlists are never filtered by it.
+ */
+const loadSearch = async (query: string, captions?: string) => {
+  const params = new URLSearchParams({ query: query });
+  if (captions) {
+    params.set('captions', captions);
+  }
+  return APIClient<SearchResultsType>(`/api/search/?${params.toString()}`);
 };
 
 export default loadSearch;

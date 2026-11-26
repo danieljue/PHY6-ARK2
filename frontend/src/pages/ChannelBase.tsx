@@ -4,6 +4,7 @@ import { OutletContextType } from './Base';
 import Notifications from '../components/Notifications';
 import { useEffect, useState } from 'react';
 import ChannelBanner from '../components/ChannelBanner';
+import CoverageBadge from '../components/CoverageBadge';
 import loadChannelNav, { ChannelNavResponseType } from '../api/loader/loadChannelNav';
 import loadChannelById, { ChannelResponseType } from '../api/loader/loadChannelById';
 import useIsAdmin from '../functions/useIsAdmin';
@@ -57,6 +58,8 @@ const ChannelBase = () => {
             <ChannelBanner channelId={channelId} channelBannerUrl={channel?.channel_banner_url} />
           </Link>
         </div>
+        <CoverageBadge channelId={channelId} />
+
         <div className="info-box-item child-page-nav">
           <Link to={Routes.ChannelVideo(channelId)}>
             <h3>Videos</h3>

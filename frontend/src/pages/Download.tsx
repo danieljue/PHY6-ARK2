@@ -30,6 +30,7 @@ import moveQueuePageToTop from '../api/actions/moveQueuePageToTop';
 import QueueBulkActions from '../components/QueueBulkActions';
 import QueueSearchPanel from '../components/QueueSearchPanel';
 import type { QueueParamKey } from '../components/QueueSearchPanel';
+import QueueStats from '../components/QueueStats';
 import { QUEUE_SORT_LABELS } from '../configuration/constants/QueueSorts';
 
 type Download = {
@@ -275,6 +276,8 @@ const Download = () => {
       <ScrollToTopOnNavigate />
       <LogPane open={showLogs} onClose={() => setShowLogs(false)} />
       <div className="boxed-content">
+        <QueueStats />
+
         <div className="title-bar">
           <h1>Downloads {channelFilterFromUrl && ` for ${channel_filter_name}`}</h1>
           <Button onClick={() => setShowLogs(!showLogs)}>{showLogs ? 'Hide Logs' : 'Logs'}</Button>

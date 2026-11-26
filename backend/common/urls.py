@@ -50,4 +50,10 @@ urlpatterns = [
     path("transcript/", views.TranscriptView.as_view(), name="api-transcript"),
     # PHY6: compose a query over the video index
     path("query/", views.QueryView.as_view(), name="api-query"),
+    # PHY6: caption coverage -- how much of the archive a phrase search can reach
+    path("coverage/", views.CoverageView.as_view(), name="api-coverage"),
+    # PHY6: ask the GPU queue for a transcript (queued in ta_asr_queue)
+    path("transcribe/", views.TranscribeView.as_view(), name="api-transcribe"),
+    # PHY6: download queue aggregates -- 240k rows need a summary, not a list
+    path("queue/stats/", views.QueueStatsView.as_view(), name="api-queue-stats"),
 ]

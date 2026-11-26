@@ -230,6 +230,63 @@ def assemble_transcript(fragments, start=None, end=None, max_chars=40000):
     }
 
 
+def _stamp_from_ms(ms: int, separator: str = ".") -> str:
+    """milliseconds -> HH:MM:SS.mmm (or ,mmm for SRT)."""
+    ms = max(int(ms), 0)
+    hours, remainder = divmod(ms, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    seconds, millis = divmod(remainder, 1_000)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}{separator}{millis:03d}"
+
+
+def export_cues(fragments, fmt="vtt"):
+    """Stored caption chunks -> individual cues, rendered as vtt, srt or txt.
+
+    The archive keeps five cues per document with a cue map beside them, so an export
+    that dumped ``subtitle_line`` would produce 40-second blocks instead of subtitles.
+    Where the map exists this splits back into the cues the file originally had; where
+    it does not, the whole fragment is emitted rather than losing the text.
+    """
+    entries = []
+    ordered = sorted(fragments or [], key=lambda f: int(f.get("subtitle_index") or 0))
+
+    for fragment in ordered:
+        line = (fragment.get("subtitle_line") or "").strip()
+        if not line:
+            continue
+
+        starts = fragment.get("cue_starts") or []
+        offsets = fragment.get("cue_offsets") or []
+        if starts and offsets:
+            for index, start_ms in enumerate(starts):
+                text = cuemap.cue_text_at(line, offsets, index).replace("\n", " ").strip()
+                if not text:
+                    continue
+                end_ms = starts[index + 1] if index + 1 < len(starts) else start_ms + 3000
+                entries.append((int(start_ms), int(end_ms), text))
+        else:
+            begin = int(round(parse_timestamp(fragment.get("subtitle_start")) * 1000))
+            finish = int(round(parse_timestamp(fragment.get("subtitle_end")) * 1000))
+            entries.append((begin, finish if finish > begin else begin + 3000, line.replace("\n", " ").strip()))
+
+    if fmt == "txt":
+        return "\n".join(f"[{_stamp_from_ms(begin)}] {text}" for begin, _, text in entries)
+
+    if fmt == "srt":
+        blocks = [
+            f"{number}\n{_stamp_from_ms(begin, ',')} --> {_stamp_from_ms(end, ',')}\n{text}\n"
+            for number, (begin, end, text) in enumerate(entries, start=1)
+        ]
+        return "\n".join(blocks)
+
+    # WEBVTT
+    blocks = [
+        f"{_stamp_from_ms(begin)} --> {_stamp_from_ms(end)}\n{text}\n"
+        for begin, end, text in entries
+    ]
+    return "WEBVTT\n\n" + "\n".join(blocks)
+
+
 def comments_query(text, author=None, video_id=None, uploader_only=False, size=50):
     """ES body for a comment search. Returns candidate VIDEOS, not comments."""
     must = [
