@@ -187,6 +187,13 @@ def download_pending(self, auto_only=False):
     """download latest pending videos"""
     manager = TaskManager()
     if manager.is_pending(self):
+        # A PENDING record left behind by a worker that was restarted will never be
+        # cleared by anyone: the new worker's dispatch sees it, decides the queue is
+        # already running, and returns. The queue then stops dead while every dashboard
+        # says the task is pending. fail_pending() only marks the records the cluster is
+        # not actually working on, so a run that is genuinely alive still blocks this one.
+        manager.fail_pending()
+    if manager.is_pending(self):
         logger.info(f"[task][{self.name}] download queue already running")
         self.send_progress(["Download Queue is already running."])
         return None
