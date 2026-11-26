@@ -87,14 +87,21 @@ def test_a_finished_row_without_a_track_is_not_called_done(monkeypatch):
     """the GPU finishing is not the same as the words existing"""
     from common.src import asrqueue
 
-    class _ES:
+    class _FakeES:
+        """stands in for ElasticWrap(path).get()"""
+
+        def __init__(self, payload):
+            self.payload = payload
+
         def get(self):
-            raise AssertionError("not used")
+            return self.payload
 
     def _fake_wrap(path):
         if path.startswith("ta_video"):
-            return ({"_source": {"subtitles": []}}, 200)
-        return ({"_source": {"status": "done", "finished_at": "2026-11-26T08:12:00Z"}}, 200)
+            return _FakeES(({"_source": {"subtitles": []}}, 200))
+        return _FakeES(
+            ({"_source": {"status": "done", "finished_at": "2026-11-26T08:12:00Z"}}, 200)
+        )
 
     monkeypatch.setattr(asrqueue, "ElasticWrap", _fake_wrap)
 
@@ -102,3 +109,22 @@ def test_a_finished_row_without_a_track_is_not_called_done(monkeypatch):
 
     assert state["state"] == "no-speech"
     assert state["finished_at"] == "2026-11-26T08:12:00Z"
+
+
+def test_a_video_with_a_track_is_done_regardless_of_the_row(monkeypatch):
+    """the caption track is the truth: the row is only an explanation"""
+    from common.src import asrqueue
+
+    class _FakeES:
+        def __init__(self, payload):
+            self.payload = payload
+
+        def get(self):
+            return self.payload
+
+    def _fake_wrap(path):
+        return _FakeES(({"_source": {"subtitles": [{"lang": "en", "source": "asr"}]}}, 200))
+
+    monkeypatch.setattr(asrqueue, "ElasticWrap", _fake_wrap)
+
+    assert asrqueue.video_state("whatever")["state"] == "done"
