@@ -19,6 +19,10 @@ export const useAppSettingsStore = create<AppSettingsState>(set => ({
     downloads: {
       limit_speed: null,
       sleep_interval: null,
+      sleep_requests: null,
+      sleep_subtitles: null,
+      pause_one_in: null,
+      videos_per_hour: null,
       autodelete_days: null,
       format: null,
       format_sort: null,

@@ -10,6 +10,11 @@ type RuleType = {
   enabled: boolean;
 };
 
+type PacingType = {
+  ceiling: { used: number; limit: number; resets_in: number };
+  gate: { held: boolean; ttl: number };
+};
+
 type QueueStatsType = {
   total: number;
   by_status: Record<string, number>;
@@ -33,6 +38,7 @@ const formatNumber = (value: number) => value.toLocaleString();
  */
 const QueueStats = () => {
   const [stats, setStats] = useState<QueueStatsType>();
+  const [pacing, setPacing] = useState<PacingType>();
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -56,6 +62,22 @@ const QueueStats = () => {
     };
   }, []);
 
+  // Pacing lives in redis, the queue lives in elasticsearch: fetched separately so a
+  // problem with one never hides the other.
+  useEffect(() => {
+    let active = true;
+
+    APIClient<PacingType>('/api/queue/pacing/')
+      .then(response => {
+        if (active && response.status === 200 && response.data) setPacing(response.data);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   if (failed || !stats || stats.total === 0) {
     return null;
   }
@@ -66,6 +88,24 @@ const QueueStats = () => {
 
   return (
     <div className="queue-stats">
+      {pacing && (
+        <p className="queue-stats-note">
+          {pacing.ceiling.limit > 0 ? (
+            <>
+              Pace: {pacing.ceiling.used} of {pacing.ceiling.limit} videos this hour
+              {pacing.ceiling.resets_in > 0
+                ? `, allowance resets in ${Math.ceil(pacing.ceiling.resets_in / 60)} min`
+                : ''}
+              .{' '}
+            </>
+          ) : (
+            <>Pace: no hourly ceiling set.{' '}</>
+          )}
+          {pacing.gate.held
+            ? 'A download is talking to YouTube right now, so other tasks are waiting.'
+            : 'Nothing is talking to YouTube at the moment.'}
+        </p>
+      )}
       <div className="queue-stats-row">
         <span className="queue-stats-big">{formatNumber(stats.pending)}</span>
         <span>waiting</span>

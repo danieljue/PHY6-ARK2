@@ -81,6 +81,40 @@ def request_transcription(video: dict, requested_by: str = "ui") -> dict:
     return {"video_id": video_id, "status": "requested", "created": True}
 
 
+def video_state(video_id: str) -> dict:
+    """Where one video stands: has captions now, queued, claimed, or never asked for.
+
+    The button needs this to stop saying "queued" forever. A request is only worth
+    anything to the reader once the words are there, and the archive can answer that
+    itself: the caption track appearing in ta_video is the truth, and the queue row is
+    the explanation for why it has not appeared yet.
+    """
+    data, status = ElasticWrap(f"ta_video/_doc/{video_id}").get()
+    if status != 200:
+        return {"video_id": video_id, "state": "unknown"}
+
+    video = (data or {}).get("_source") or {}
+    tracks = video.get("subtitles") or []
+    if tracks:
+        return {
+            "video_id": video_id,
+            "state": "done",
+            "tracks": [{"lang": t.get("lang"), "source": t.get("source")} for t in tracks],
+        }
+
+    row, row_status = ElasticWrap(f"{INDEX}/_doc/{video_id}").get()
+    if row_status != 200:
+        return {"video_id": video_id, "state": "none"}
+
+    source = (row or {}).get("_source") or {}
+    return {
+        "video_id": video_id,
+        "state": source.get("status") or "requested",
+        "requested": source.get("requested"),
+        "claimed_by": source.get("claimed_by"),
+    }
+
+
 def pending(limit: int = 50) -> dict:
     """What is waiting. ``claimed`` rows are counted but not returned as work."""
     body = {

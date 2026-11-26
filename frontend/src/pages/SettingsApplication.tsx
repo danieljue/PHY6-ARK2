@@ -50,6 +50,10 @@ const SettingsApplication = () => {
   const [currentDownloadSpeed, setCurrentDownloadSpeed] = useState<number | null>(null);
   const [currentThrottledRate, setCurrentThrottledRate] = useState<number | null>(null);
   const [currentScrapingSleep, setCurrentScrapingSleep] = useState<number | null>(null);
+  const [currentSleepRequests, setCurrentSleepRequests] = useState<number | null>(null);
+  const [currentSleepSubtitles, setCurrentSleepSubtitles] = useState<number | null>(null);
+  const [currentPauseOneIn, setCurrentPauseOneIn] = useState<number | null>(null);
+  const [currentVideosPerHour, setCurrentVideosPerHour] = useState<number | null>(null);
   const [currentAutodelete, setCurrentAutodelete] = useState<number | null>(null);
 
   // Download Format
@@ -106,7 +110,11 @@ const SettingsApplication = () => {
     // Downloads
     setCurrentDownloadSpeed(appSettingsConfigData?.downloads.limit_speed || null);
     setCurrentThrottledRate(appSettingsConfigData?.downloads.throttledratelimit || null);
-    setCurrentScrapingSleep(appSettingsConfigData?.downloads.sleep_interval || null);
+    setCurrentScrapingSleep(appSettingsConfigData?.downloads.sleep_interval ?? null);
+    setCurrentSleepRequests(appSettingsConfigData?.downloads.sleep_requests ?? null);
+    setCurrentSleepSubtitles(appSettingsConfigData?.downloads.sleep_subtitles ?? null);
+    setCurrentPauseOneIn(appSettingsConfigData?.downloads.pause_one_in ?? null);
+    setCurrentVideosPerHour(appSettingsConfigData?.downloads.videos_per_hour ?? null);
     setCurrentAutodelete(appSettingsConfigData?.downloads.autodelete_days || null);
 
     // Download Format
@@ -343,6 +351,69 @@ const SettingsApplication = () => {
                   value={currentScrapingSleep}
                   setValue={setCurrentScrapingSleep}
                   oldValue={appSettingsConfig?.downloads.sleep_interval}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <h3 id="pacing">Pacing</h3>
+              {userConfig.show_help_text && (
+                <div className="help-text">
+                  <p>
+                    How this archive looks from YouTube&apos;s side. Spacing keeps requests
+                    inside one download apart; the pause makes the gaps irregular the way a
+                    person&apos;s are; the ceiling bounds a whole hour. A ceiling of 0 removes
+                    it, and a pause of 0 keeps the gaps uniform.
+                  </p>
+                </div>
+              )}
+              <div className="settings-box-wrapper">
+                <div>
+                  <p>Seconds between requests within a video</p>
+                </div>
+                <InputConfig
+                  type="number"
+                  name="downloads.sleep_requests"
+                  value={currentSleepRequests}
+                  setValue={setCurrentSleepRequests}
+                  oldValue={appSettingsConfig?.downloads.sleep_requests}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <div className="settings-box-wrapper">
+                <div>
+                  <p>Seconds between subtitle requests</p>
+                </div>
+                <InputConfig
+                  type="number"
+                  name="downloads.sleep_subtitles"
+                  value={currentSleepSubtitles}
+                  setValue={setCurrentSleepSubtitles}
+                  oldValue={appSettingsConfig?.downloads.sleep_subtitles}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <div className="settings-box-wrapper">
+                <div>
+                  <p>Long pause on 1 download in N (0 = never)</p>
+                </div>
+                <InputConfig
+                  type="number"
+                  name="downloads.pause_one_in"
+                  value={currentPauseOneIn}
+                  setValue={setCurrentPauseOneIn}
+                  oldValue={appSettingsConfig?.downloads.pause_one_in}
+                  updateCallback={handleUpdateConfig}
+                />
+              </div>
+              <div className="settings-box-wrapper">
+                <div>
+                  <p>Videos per hour, hard ceiling (0 = uncapped)</p>
+                </div>
+                <InputConfig
+                  type="number"
+                  name="downloads.videos_per_hour"
+                  value={currentVideosPerHour}
+                  setValue={setCurrentVideosPerHour}
+                  oldValue={appSettingsConfig?.downloads.videos_per_hour}
                   updateCallback={handleUpdateConfig}
                 />
               </div>

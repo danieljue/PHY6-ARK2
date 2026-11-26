@@ -582,6 +582,14 @@ class TranscribeView(ApiBaseView):
             409: OpenApiResponse(description="video already has a caption track"),
         },
     )
+    @extend_schema(responses={200: OpenApiResponse(description="transcription state")})
+    def get(self, request):
+        """report whether the words exist yet, and why not if they do not"""
+        video_id = (request.query_params.get("video_id") or "").strip()
+        if not video_id:
+            return Response({"message": "no video_id specified"}, status=400)
+        return Response(asrqueue.video_state(video_id))
+
     def post(self, request):
         """ask the GPU queue to transcribe one video"""
         video_id = (request.data.get("video_id") or "").strip()

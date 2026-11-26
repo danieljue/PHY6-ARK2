@@ -12,6 +12,11 @@ export type AppSettingsConfigType = {
   downloads: {
     limit_speed: number | null;
     sleep_interval: number | null;
+    // PHY6 pacing: spacing inside a video, an occasional human pause, hourly ceiling
+    sleep_requests: number | null;
+    sleep_subtitles: number | null;
+    pause_one_in: number | null;
+    videos_per_hour: number | null;
     autodelete_days: number | null;
     format: string | null;
     format_sort: string | null;
