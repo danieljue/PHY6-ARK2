@@ -133,3 +133,47 @@ def fetch_stats() -> dict:
         entry["channel"] = names.get(entry.get("channel_id")) or entry.get("channel_id")
 
     return shaped
+
+def pacing() -> dict:
+    """What the download run is actually allowed to do right now.
+
+    The Download page could show a queue six figures deep and no reason for its speed:
+    twelve videos an hour looks exactly like a stuck queue. These are the two numbers the
+    run obeys - the hourly allowance and whether another task holds the YouTube gate - so
+    the page can say "deliberately paced" instead of leaving the reader to guess.
+
+    Never raises. A page that fails because redis is unhappy is worse than a page that
+    omits two numbers.
+    """
+    from common.src.app_config import AppConfig
+    from common.src.rate_budget import DEFAULT_PER_HOUR, RateBudget, WINDOW_KEY
+    from common.src.ta_redis import RedisBase
+    from common.src.youtube_gate import GATE_KEY
+
+    out = {
+        "ceiling": {"used": 0, "limit": DEFAULT_PER_HOUR, "resets_in": 0},
+        "gate": {"held": False, "ttl": 0},
+    }
+
+    try:
+        limit = AppConfig().config["downloads"].get("videos_per_hour")
+        if limit is not None:
+            out["ceiling"]["limit"] = int(limit)
+    except Exception:  # noqa: BLE001 - a missing config must not break the panel
+        pass
+
+    try:
+        redis = RedisBase()
+        budget = RateBudget()
+        out["ceiling"]["used"] = budget.used()
+        ttl = redis.conn.ttl(budget.key)
+        out["ceiling"]["resets_in"] = max(0, int(ttl)) if ttl and ttl > 0 else 0
+
+        gate_key = redis.NAME_SPACE + GATE_KEY
+        gate_ttl = redis.conn.ttl(gate_key)
+        out["gate"]["held"] = bool(redis.conn.exists(gate_key))
+        out["gate"]["ttl"] = max(0, int(gate_ttl)) if gate_ttl and gate_ttl > 0 else 0
+    except Exception:  # noqa: BLE001
+        pass
+
+    return out

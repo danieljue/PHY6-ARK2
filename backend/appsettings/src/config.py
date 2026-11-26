@@ -86,6 +86,13 @@ class AppConfig:
             "dl_order": None,
             "limit_speed": None,
             "sleep_interval": 10,
+            # PHY6 pacing. Spacing inside a video, an occasional human-length pause, and
+            # a hard hourly ceiling: the three numbers that decide how this archive looks
+            # from YouTube's side.
+            "sleep_requests": 2,
+            "sleep_subtitles": 3,
+            "pause_one_in": 8,
+            "videos_per_hour": 12,
             "autodelete_days": None,
             "format": None,
             "format_sort": None,

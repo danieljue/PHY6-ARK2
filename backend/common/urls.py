@@ -56,4 +56,5 @@ urlpatterns = [
     path("transcribe/", views.TranscribeView.as_view(), name="api-transcribe"),
     # PHY6: download queue aggregates -- 240k rows need a summary, not a list
     path("queue/stats/", views.QueueStatsView.as_view(), name="api-queue-stats"),
+    path("queue/pacing/", views.QueuePacingView.as_view(), name="api-queue-pacing"),
 ]

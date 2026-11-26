@@ -637,3 +637,17 @@ class QueueStatsView(ApiBaseView):
             return Response(queuestats.fetch_stats())
         except RuntimeError as error:
             return Response({"error": str(error)}, status=502)
+
+
+class QueuePacingView(ApiBaseView):
+    """GET /api/queue/pacing/
+
+    The hourly allowance and the YouTube gate, for the Download page. Separate from the
+    stats endpoint on purpose: pacing lives in redis and the stats live in elasticsearch,
+    and one being unhappy should not blank the other.
+    """
+
+    @extend_schema(responses={200: OpenApiResponse(description="ceiling and gate state")})
+    def get(self, request):
+        """current pacing state"""
+        return Response(queuestats.pacing())

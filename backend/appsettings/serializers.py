@@ -40,6 +40,12 @@ class AppConfigDownloadsSerializer(
 
     limit_speed = serializers.IntegerField(allow_null=True)
     sleep_interval = serializers.IntegerField(allow_null=True)
+    # PHY6 pacing knobs. Zero is meaningful for each (no pause, no ceiling), so the
+    # floor is 0 rather than 1.
+    sleep_requests = serializers.IntegerField(allow_null=True, min_value=0, max_value=60)
+    sleep_subtitles = serializers.IntegerField(allow_null=True, min_value=0, max_value=60)
+    pause_one_in = serializers.IntegerField(allow_null=True, min_value=0, max_value=1000)
+    videos_per_hour = serializers.IntegerField(allow_null=True, min_value=0, max_value=10000)
     autodelete_days = serializers.IntegerField(allow_null=True)
     format = serializers.CharField(allow_null=True)
     format_sort = serializers.CharField(allow_null=True)
