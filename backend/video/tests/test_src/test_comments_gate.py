@@ -65,7 +65,7 @@ def _run(monkeypatch, items, gate_acquired):
     monkeypatch.setattr(comments_module, "throttle_evade", lambda *args, **kwargs: None)
     _FakeComments.built = []
 
-    indexer = comments_module.YouTubeComments()
+    indexer = comments_module.CommentList()
     indexer.index()
     return fake_queue
 
