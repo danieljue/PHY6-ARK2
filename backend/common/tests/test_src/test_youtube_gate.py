@@ -76,15 +76,20 @@ def test_the_gate_is_released_for_the_next_caller(gate):
 def test_a_dead_holder_cannot_lock_youtube_out_forever(gate):
     """the TTL is the recovery path when a task is killed while holding it"""
     build, conn = gate
-    build(ttl=1800).__enter__()
-    assert conn.expiries == [60]
+    build(ttl=90).__enter__()
+    assert conn.expiries == [90]
 
 
 def test_releasing_an_unheld_gate_deletes_nothing(gate):
     """a caller that never got the gate must not free someone else's"""
     build, conn = gate
-    build(wait=0).__enter__()  # store empty, wait=0 means one look
-    assert conn.store == {}
+    first = build()
+    first.__enter__()
+    refused = build(wait=0)
+    refused.__enter__()
+    assert refused.acquired is False
+    refused.__exit__(None, None, None)
+    assert first.key in conn.store
 
 
 def test_an_exception_from_the_caller_still_releases(gate):
