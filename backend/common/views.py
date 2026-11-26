@@ -582,14 +582,6 @@ class TranscribeView(ApiBaseView):
             409: OpenApiResponse(description="video already has a caption track"),
         },
     )
-    @extend_schema(responses={200: OpenApiResponse(description="transcription state")})
-    def get(self, request):
-        """report whether the words exist yet, and why not if they do not"""
-        video_id = (request.query_params.get("video_id") or "").strip()
-        if not video_id:
-            return Response({"message": "no video_id specified"}, status=400)
-        return Response(asrqueue.video_state(video_id))
-
     def post(self, request):
         """ask the GPU queue to transcribe one video"""
         video_id = (request.data.get("video_id") or "").strip()
@@ -620,9 +612,20 @@ class TranscribeView(ApiBaseView):
 
         return Response(result)
 
-    @extend_schema(responses={200: OpenApiResponse(description="waiting requests")})
+    @extend_schema(
+        responses={200: OpenApiResponse(description="waiting requests, or one video's state")}
+    )
     def get(self, request):
-        """what is waiting to be transcribed"""
+        """what is waiting to be transcribed, or where one video stands
+
+        ``?video_id=`` asks about a single video: whether the caption track exists now,
+        whether a request is waiting or claimed, or that nobody ever asked. Without it,
+        this lists the queue, which is what the transcription workers drain.
+        """
+        video_id = (request.query_params.get("video_id") or "").strip()
+        if video_id:
+            return Response(asrqueue.video_state(video_id))
+
         limit = _bounded(request, "limit", 50, 1, 200)
         try:
             return Response(asrqueue.pending(limit=limit))
