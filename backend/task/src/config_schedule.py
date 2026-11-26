@@ -18,7 +18,12 @@ class ScheduleBuilder:
 
     SCHEDULES = {
         "update_subscribed": "0 8 *",
-        "download_pending": "0 16 *",
+        # PHY6: every 20 minutes instead of once a day. The hourly ceiling is what bounds
+        # volume now, so this is the trigger that lets the archive keep working without
+        # anyone asking: a run that finds the allowance spent stops immediately, and the
+        # run after the window resets picks up where it left off. Once a day meant twelve
+        # videos a day against a queue of a quarter million.
+        "download_pending": "*/20 * *",
         "check_reindex": "0 12 *",
         "thumbnail_check": "0 17 *",
         "run_backup": "0 18 0",
