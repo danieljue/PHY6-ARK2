@@ -226,14 +226,18 @@ class CommentList:
             comment = Comments(youtube_id, config=self.config)
             with YouTubeGate() as gate:
                 if not gate.acquired:
-                    # Leave it on the queue: the id is still there for the next pass.
+                    # get_next pops, so "defer" has to mean putting it back. Stopping
+                    # rather than retrying keeps this from spinning on a busy gate.
+                    queue.requeue(youtube_id, idx)
                     logger.info(f"comments for {youtube_id} deferred, YouTube busy")
-                    continue
+                    break
                 comment.build_json()
             if comment.json_data:
                 comment.upload_comments()
 
-            throttle_evade(f"Getting comments for {youtube_id}", 3, 6)
+            # A comment pass can run to hundreds of videos. Five seconds apart for an hour
+            # is a crawler; 8-25s reads as someone opening pages.
+            throttle_evade(f"Getting comments for {youtube_id}", 8, 25)
 
     def notify(self, idx, total_videos):
         """send notification on task"""

@@ -188,6 +188,15 @@ class RedisQueue(RedisBase):
 
         return item, idx
 
+    def requeue(self, item: str, idx: int) -> None:
+        """put back an item that was popped but not handled.
+
+        ``get_next`` pops, so a caller that decides not to work an item has destroyed it
+        unless it says so explicitly. Without this a busy YouTube gate silently rotated
+        comment work into nothing.
+        """
+        self.conn.zadd(self.key, {item: idx})
+
     def clear(self) -> None:
         """delete list from redis"""
         self.conn.delete(self.key)
