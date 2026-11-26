@@ -24,6 +24,7 @@ from common.src.helper import (
 )
 from common.src.ta_redis import RedisQueue
 from common.src.phy6_budget import can_download
+from common.src.rate_budget import RateBudget
 from common.src.sidecar import write_video_sidecar
 from common.src.urlparser import ParsedURLType
 from common.src.youtube_gate import YouTubeGate
@@ -111,6 +112,16 @@ class VideoDownloader(DownloaderBase):
 
             video_data = self._get_next(auto_only)
             if self.task.is_stopped() or not video_data:
+                self._reset_auto()
+                break
+
+            # PHY6: the hourly ceiling. Spacing keeps requests apart but does not bound
+            # how many happen in a day; this does. The queue is left intact for next hour.
+            if not RateBudget().take(self.config["downloads"].get("videos_per_hour")):
+                if self.task:
+                    self.task.send_progress(
+                        ["Pacing", "Hourly allowance spent - resuming next hour"]
+                    )
                 self._reset_auto()
                 break
 
