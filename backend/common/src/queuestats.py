@@ -145,7 +145,7 @@ def pacing() -> dict:
     Never raises. A page that fails because redis is unhappy is worse than a page that
     omits two numbers.
     """
-    from common.src.app_config import AppConfig
+    from appsettings.src.config import AppConfig
     from common.src.rate_budget import DEFAULT_PER_HOUR, RateBudget, WINDOW_KEY
     from common.src.ta_redis import RedisBase
     from common.src.youtube_gate import GATE_KEY

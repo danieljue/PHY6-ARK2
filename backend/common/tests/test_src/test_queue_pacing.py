@@ -37,7 +37,7 @@ def _patch(monkeypatch, conn, limit=12):
     class _Cfg:
         config = {"downloads": {"videos_per_hour": limit}}
 
-    monkeypatch.setattr("common.src.app_config.AppConfig", _Cfg)
+    monkeypatch.setattr("appsettings.src.config.AppConfig", _Cfg)
 
 
 def test_the_ceiling_is_reported_with_its_reset(monkeypatch):
