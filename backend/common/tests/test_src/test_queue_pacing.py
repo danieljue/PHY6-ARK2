@@ -81,3 +81,24 @@ def test_a_broken_redis_degrades_instead_of_raising(monkeypatch):
 
     assert out["ceiling"]["used"] == 0
     assert out["gate"]["held"] is False
+
+
+def test_a_finished_row_without_a_track_is_not_called_done(monkeypatch):
+    """the GPU finishing is not the same as the words existing"""
+    from common.src import asrqueue
+
+    class _ES:
+        def get(self):
+            raise AssertionError("not used")
+
+    def _fake_wrap(path):
+        if path.startswith("ta_video"):
+            return ({"_source": {"subtitles": []}}, 200)
+        return ({"_source": {"status": "done", "finished_at": "2026-11-26T08:12:00Z"}}, 200)
+
+    monkeypatch.setattr(asrqueue, "ElasticWrap", _fake_wrap)
+
+    state = asrqueue.video_state("U-d_lDQOckY")
+
+    assert state["state"] == "no-speech"
+    assert state["finished_at"] == "2026-11-26T08:12:00Z"

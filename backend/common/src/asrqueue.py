@@ -107,11 +107,20 @@ def video_state(video_id: str) -> dict:
         return {"video_id": video_id, "state": "none"}
 
     source = (row or {}).get("_source") or {}
+    row_state = source.get("status") or "requested"
+
+    # "done" on the row only means the GPU finished with it. On a clip with no speech
+    # there is nothing to write, so the video stays captionless and the reader would be
+    # told the words exist when they never will. Measured on two such rows: 34s and 15s
+    # of engine noise, finished, transcribed to nothing.
+    state = "no-speech" if row_state == "done" else row_state
+
     return {
         "video_id": video_id,
-        "state": source.get("status") or "requested",
-        "requested": source.get("requested"),
+        "state": state,
+        "requested": source.get("requested_at"),
         "claimed_by": source.get("claimed_by"),
+        "finished_at": source.get("finished_at"),
     }
 
 

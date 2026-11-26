@@ -20,14 +20,21 @@ type TranscribeResponse = {
  */
 type StateResponse = {
   video_id: string;
-  state: 'done' | 'requested' | 'claimed' | 'none' | 'unknown';
+  state: 'done' | 'requested' | 'claimed' | 'no-speech' | 'none' | 'unknown';
 };
 
 const POLL_MS = 15000;
 
 const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
   const [state, setState] = useState<
-    'idle' | 'sending' | 'queued' | 'working' | 'done' | 'failed' | 'has-captions'
+    | 'idle'
+    | 'sending'
+    | 'queued'
+    | 'working'
+    | 'done'
+    | 'no-speech'
+    | 'failed'
+    | 'has-captions'
   >('idle');
 
   // A request is not a transcript. While one is outstanding, ask the archive what
@@ -47,6 +54,8 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
         if (!active || response?.status !== 200 || !response?.data) return;
         if (response.data.state === 'done') {
           setState('done');
+        } else if (response.data.state === 'no-speech') {
+          setState('no-speech');
         } else if (response.data.state === 'claimed') {
           setState('working');
         }
@@ -93,6 +102,16 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
 
   if (state === 'working') {
     return <p className="transcribe-state">Transcribing now…</p>;
+  }
+
+  if (state === 'no-speech') {
+    return (
+      <p className="transcribe-state">
+        Transcription finished with nothing to write — there is no speech in this audio,
+        so it will stay unsearchable by phrase. That is a property of the video, not a
+        failure.
+      </p>
+    );
   }
 
   if (state === 'done') {

@@ -77,4 +77,16 @@ describe('TranscribeButton', () => {
 
     await waitFor(() => expect(screen.getByText(/Transcribing now/i)).toBeTruthy());
   });
+
+  it('says there was no speech rather than claiming a transcript exists', async () => {
+    mockedClient
+      .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', status: 'done' } } as never)
+      .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', state: 'no-speech' } } as never);
+
+    render(<TranscribeButton videoId="abc" />);
+    await userEvent.click(screen.getByRole('button', { name: /transcribe this video/i }));
+
+    await waitFor(() => expect(screen.getByText(/no speech in this audio/i)).toBeTruthy());
+    expect(screen.queryByText(/Transcribed\./i)).toBeNull();
+  });
 });
