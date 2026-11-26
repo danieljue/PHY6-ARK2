@@ -62,7 +62,7 @@ app.conf.update(
 # reaches it. Attach the same rotating file handler here, which is what makes worker
 # output (downloads, metadata, tracebacks) visible at /logs/ and durable across a
 # container recreate. Idempotent - see attach_file_handler().
-from celery.signals import after_setup_logger  # noqa: E402  pylint: disable=wrong-import-position
+from celery.signals import after_setup_logger, worker_ready  # noqa: E402  pylint: disable=wrong-import-position
 
 
 @after_setup_logger.connect
@@ -71,3 +71,19 @@ def _phy6_attach_file_logger(logger=None, **_kwargs):  # pylint: disable=unused-
     from common.logs import attach_file_handler
 
     attach_file_handler(logger)
+
+@worker_ready.connect
+def _phy6_release_gate_from_a_dead_worker(sender=None, **_kwargs):  # pylint: disable=unused-argument
+    """A container roll kills every process that could hold the YouTube gate.
+
+    The lock lives in redis and outlives the process that took it, so the new worker
+    starts behind a mutex nobody is holding and waits its full timeout before doing any
+    work. Nothing can be holding it here: every holder ran in the container that just
+    died.
+    """
+    try:
+        from common.src.youtube_gate import YouTubeGate  # pylint: disable=import-outside-toplevel
+
+        YouTubeGate().clear()
+    except Exception:  # noqa: BLE001 - startup hygiene must never stop a worker
+        pass

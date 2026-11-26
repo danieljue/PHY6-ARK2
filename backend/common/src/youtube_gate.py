@@ -30,7 +30,9 @@ GATE_KEY = "lock:youtube"
 # 40 minutes: longer than any plausible single video fetch, short enough that a task
 # killed while holding the gate does not silence the archive for a working day.
 DEFAULT_TTL = 2400
-DEFAULT_WAIT = 600
+# 2 minutes. A caller that cannot get in by then leaves its item queued, which costs
+# nothing; waiting ten minutes behind a lock nobody holds stalls the whole run.
+DEFAULT_WAIT = 120
 
 # depth per owner within this process, so a nested release cannot free the outer hold
 _DEPTH: dict[str, int] = {}
@@ -110,6 +112,14 @@ class YouTubeGate(RedisBase):
             else:
                 _DEPTH.pop(self.owner, None)
             return depth
+
+    def clear(self) -> bool:
+        """drop the lock unconditionally - only correct when every holder is known dead"""
+        try:
+            self.conn.delete(self.key)
+            return True
+        except Exception:  # noqa: BLE001 - startup hygiene must not stop a worker
+            return False
 
     @property
     def acquired(self) -> bool:
