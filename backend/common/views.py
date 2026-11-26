@@ -456,9 +456,11 @@ class TranscriptView(ApiBaseView):
         end = request.GET.get("to") or None
         max_chars = _bounded(request, "max_chars", 40000, 1000, 200000)
 
-        export = (request.GET.get("format") or "").strip().lower()
+        # NOT ?format= -- DRF reserves that name for renderer selection and answers 404
+        # before the view ever runs.
+        export = (request.GET.get("export") or "").strip().lower()
         if export and export not in ("vtt", "srt", "txt"):
-            return Response({"message": "format must be vtt, srt or txt"}, status=400)
+            return Response({"message": "export must be vtt, srt or txt"}, status=400)
 
         body = deepsearch.transcript_query(video_id, size=1000)
         data, status = ElasticWrap("ta_subtitle/_search").get(data=body, timeout=30)

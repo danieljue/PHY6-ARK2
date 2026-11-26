@@ -37,15 +37,7 @@ def apply_caption_filter(query: dict, choice: str):
     that live in the video index, and leaves the other indexes alone.
     """
     condition = caption_condition(choice)
-    clause = {
-        "bool": {
-            "should": [
-                {"bool": {"must": [{"term": {"_index": "ta_video"}}, condition]}},
-                {"bool": {"must_not": [{"term": {"_index": "ta_video"}}]}},
-            ],
-            "minimum_should_match": 1,
-        }
-    }
+    clause = condition
     bool_query = query.setdefault("query", {}).setdefault("bool", {})
     bool_query.setdefault("filter", []).append(clause)
     return query
@@ -67,6 +59,12 @@ class SearchForm:
         # ``full`` searches the caption index itself, where every document already is a
         # caption; filtering it by caption state would mean nothing and could erase it.
         if captions and query_type != "full":
+            # A caption state is a property of a video. Channels and playlists have no
+            # track and can never satisfy it, so a filtered search is a video search --
+            # the alternative (keeping them via an _index test) does not work here
+            # because the concrete indices are versioned, ta_video_v2 and so on.
+            if query_type == "simple":
+                path = "ta_video"
             apply_caption_filter(query, captions)
         response, _ = ElasticWrap(path).get(data=query)
         search_results = SearchProcess(response).process()

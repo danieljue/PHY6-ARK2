@@ -97,8 +97,10 @@ const TranscriptPanel = ({ videoId, hasCaptions }: TranscriptPanelProps) => {
     return `${title} @ ${segment.at} — ${url}`;
   };
 
-  const exportHref = (format: string) =>
-    `${getApiUrl()}/api/transcript/?video=${encodeURIComponent(videoId)}&format=${format}`;
+  // ?export=, not ?format=: DRF reserves `format` for renderer selection and answers
+  // 404 before the view is reached.
+  const exportHref = (kind: string) =>
+    `${getApiUrl()}/api/transcript/?video=${encodeURIComponent(videoId)}&export=${kind}`;
 
   if (!hasCaptions) {
     return (

@@ -54,16 +54,15 @@ class TestApplyCaptionFilter:
     def _query():
         return {"size": 30, "query": {"bool": {"must": [{"match": {"title": "valve"}}]}}}
 
-    def test_video_only_constraint(self):
-        """channels and playlists survive: they can never satisfy a caption filter"""
+    def test_condition_is_the_filter(self):
+        """the clause is the caption condition itself, applied as a bool filter"""
         query = apply_caption_filter(self._query(), "asr")
-        clause = query["query"]["bool"]["filter"][0]
-        should = clause["bool"]["should"]
+        assert query["query"]["bool"]["filter"][0] == {"terms": {"subtitles.source": ["asr"]}}
 
-        video_branch = should[0]["bool"]["must"]
-        assert video_branch[0] == {"term": {"_index": "ta_video"}}
-        assert video_branch[1] == {"terms": {"subtitles.source": ["asr"]}}
-        assert should[1] == {"bool": {"must_not": [{"term": {"_index": "ta_video"}}]}}
+    def test_index_is_never_matched_by_name(self):
+        """TA's concrete indices are versioned (ta_video_v2); an _index term never fires"""
+        query = apply_caption_filter(self._query(), "none")
+        assert "_index" not in str(query["query"]["bool"]["filter"])
 
     def test_existing_must_is_kept(self):
         """filtering must narrow the search, never replace what was asked for"""
@@ -87,14 +86,14 @@ class TestCoverage:
             "aggregations": {
                 "captioned": {
                     "doc_count": 750,
-                    "aggs": {
-                        "by_source": {
-                            "buckets": [
-                                {"key": "auto", "doc_count": 700},
-                                {"key": "asr", "doc_count": 60},
-                                {"key": "user", "doc_count": 40},
-                            ]
-                        }
+                    # ES puts a filter agg's sub-aggregations beside doc_count. Nesting
+                    # them under "aggs" here would reproduce the bug in the test.
+                    "by_source": {
+                        "buckets": [
+                            {"key": "auto", "doc_count": 700},
+                            {"key": "asr", "doc_count": 60},
+                            {"key": "user", "doc_count": 40},
+                        ]
                     },
                 },
                 "silent": {"doc_count": 250},

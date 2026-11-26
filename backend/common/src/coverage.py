@@ -52,8 +52,11 @@ def shape_coverage(response: dict) -> dict:
     captioned = (aggs.get("captioned") or {}).get("doc_count") or 0
     silent = (aggs.get("silent") or {}).get("doc_count") or 0
 
+    # A sub-aggregation of a `filter` agg sits beside doc_count in the response --
+    # aggs["captioned"]["by_source"] -- not under an "aggs" key. Reading the wrong path
+    # is silent: it returns {} and every coverage call reports asr: 0.
     by_source = {}
-    buckets = ((aggs.get("captioned") or {}).get("aggs") or {}).get("by_source") or {}
+    buckets = (aggs.get("captioned") or {}).get("by_source") or {}
     for bucket in buckets.get("buckets") or []:
         by_source[bucket.get("key") or "unknown"] = bucket.get("doc_count") or 0
 
