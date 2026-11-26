@@ -64,7 +64,9 @@ class SearchForm:
             # the alternative (keeping them via an _index test) does not work here
             # because the concrete indices are versioned, ta_video_v2 and so on.
             if query_type == "simple":
-                path = "ta_video"
+                # SearchParser returns "<indices>/_search"; replacing the whole string
+                # drops the endpoint and Elasticsearch rejects a GET /ta_video with a body.
+                path = "ta_video/_search"
             apply_caption_filter(query, captions)
         response, _ = ElasticWrap(path).get(data=query)
         search_results = SearchProcess(response).process()
