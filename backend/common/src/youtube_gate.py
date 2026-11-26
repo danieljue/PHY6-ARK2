@@ -18,6 +18,8 @@ notices - short enough to matter, far longer than any single video fetch.
 """
 
 import logging
+import os
+import threading
 import time
 
 from common.src.ta_redis import RedisBase
@@ -30,6 +32,15 @@ GATE_KEY = "lock:youtube"
 DEFAULT_TTL = 2400
 DEFAULT_WAIT = 600
 
+# depth per owner within this process, so a nested release cannot free the outer hold
+_DEPTH: dict[str, int] = {}
+_DEPTH_LOCK = threading.Lock()
+
+
+def _owner() -> str:
+    """identifies this thread in this process - the unit that can safely re-enter"""
+    return f"{os.getpid()}:{threading.get_ident()}"
+
 
 class YouTubeGate(RedisBase):
     """exclusive right to talk to YouTube, held for one unit of work"""
@@ -41,15 +52,18 @@ class YouTubeGate(RedisBase):
         # namespaced like every other key in this redis, so two stacks sharing one
         # server cannot gate each other
         self.key = self.NAME_SPACE + GATE_KEY
+        self.owner = _owner()
         self.held = False
+        self.reentered = False
         self.waited = 0.0
 
     def __enter__(self) -> "YouTubeGate":
         started = time.monotonic()
         deadline = started + self.wait
         while True:
-            if self.conn.set(self.key, "1", nx=True, ex=self.ttl):
+            if self.conn.set(self.key, self.owner, nx=True, ex=self.ttl):
                 self.held = True
+                self._bump(1)
                 self.waited = time.monotonic() - started
                 if self.waited > 5:
                     logger.info(
@@ -57,6 +71,16 @@ class YouTubeGate(RedisBase):
                         self.waited,
                     )
                 return self
+
+            # Already ours? Then this is a nested call from the same thread, and taking it
+            # again is correct rather than a deadlock: a download holds the gate while it
+            # runs, and inside that it fetches the metadata that also wants the gate.
+            if self.conn.get(self.key) == self.owner:
+                self.held = True
+                self.reentered = True
+                self._bump(1)
+                return self
+
             if time.monotonic() >= deadline:
                 # Waiting forever looks like a hung task. Give up and let the caller
                 # decide; the TTL means the holder cannot keep it forever either.
@@ -66,9 +90,26 @@ class YouTubeGate(RedisBase):
 
     def __exit__(self, *exc_info) -> bool:
         if self.held:
-            self.conn.delete(self.key)
+            depth = self._bump(-1)
+            if depth == 0:
+                # Only free the key when the outermost holder is done: deleting on an
+                # inner release would let another task in while we are still working.
+                try:
+                    if self.conn.get(self.key) == self.owner:
+                        self.conn.delete(self.key)
+                except Exception:  # noqa: BLE001 - never raise from a release
+                    pass
             self.held = False
         return False
+
+    def _bump(self, delta: int) -> int:
+        with _DEPTH_LOCK:
+            depth = max(0, _DEPTH.get(self.owner, 0) + delta)
+            if depth:
+                _DEPTH[self.owner] = depth
+            else:
+                _DEPTH.pop(self.owner, None)
+            return depth
 
     @property
     def acquired(self) -> bool:

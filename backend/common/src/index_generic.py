@@ -9,6 +9,7 @@ import math
 
 from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap
+from common.src.youtube_gate import YouTubeGate
 from download.src.yt_dlp_base import YtWrap
 from rest_framework.exceptions import ValidationError
 from user.src.user_config import UserConfig
@@ -54,9 +55,18 @@ class YouTubeItem:
             obs_request.update(obs_overwrite)
 
         url = self.build_yt_url()
-        self.youtube_meta, self.error = YtWrap(
-            obs_request, self.config
-        ).extract(url)
+        # PHY6: metadata is a YouTube request like any other. Post-processing refreshes
+        # channels and playlists one after another and used to do it alongside a download,
+        # which is the burst the gate exists to prevent. Reentrant, so a download that
+        # fetches metadata inside its own hold still works.
+        with YouTubeGate() as gate:
+            if not gate.acquired:
+                self.error = "youtube busy"
+                logger.info(f"{self.youtube_id}: metadata deferred, YouTube busy")
+                return
+            self.youtube_meta, self.error = YtWrap(
+                obs_request, self.config
+            ).extract(url)
 
     def get_from_es(self, print_error: bool = True) -> None:
         """get indexed data from elastic search"""
