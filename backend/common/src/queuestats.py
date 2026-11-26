@@ -22,7 +22,11 @@ def stats_body() -> dict:
         "track_total_hits": True,
         "aggs": {
             "by_status": {"terms": {"field": "status", "size": 10}},
-            "by_channel": {"terms": {"field": "channel.channel_name.keyword", "size": 8}},
+            # ta_download stores channel_id as a keyword and channel_name as an
+            # unaggregatable text field, so the ids are bucketed here and resolved to
+            # names by the view. Asking for channel_name.keyword returns nothing.
+            "by_channel": {"terms": {"field": "channel_id", "size": 8}},
+            "by_type": {"terms": {"field": "vid_type", "size": 5}},
             "bumped": {"filter": {"range": {"dl_priority": {"gte": BUMP_FLOOR}}}},
             "no_priority": {"filter": {"bool": {"must_not": [{"exists": {"field": "dl_priority"}}]}}},
         },
@@ -47,9 +51,13 @@ def shape_stats(queue_response: dict, rule_response: dict | None = None) -> dict
         for bucket in ((aggs.get("by_status") or {}).get("buckets") or [])
     }
     top_channels = [
-        {"channel": bucket.get("key"), "count": bucket.get("doc_count") or 0}
+        {"channel_id": bucket.get("key"), "count": bucket.get("doc_count") or 0}
         for bucket in ((aggs.get("by_channel") or {}).get("buckets") or [])
     ]
+    by_type = {
+        bucket.get("key"): bucket.get("doc_count") or 0
+        for bucket in ((aggs.get("by_type") or {}).get("buckets") or [])
+    }
 
     rules = []
     for hit in (((rule_response or {}).get("hits") or {}).get("hits") or []):
@@ -73,8 +81,36 @@ def shape_stats(queue_response: dict, rule_response: dict | None = None) -> dict
         "bumped": (aggs.get("bumped") or {}).get("doc_count") or 0,
         "never_prioritised": (aggs.get("no_priority") or {}).get("doc_count") or 0,
         "top_channels": top_channels,
+        "by_type": by_type,
         "rules": rules,
     }
+
+
+def resolve_channel_names(channel_ids) -> dict:
+    """channel_id -> channel name, for the ids that dominate the queue.
+
+    One lookup for the whole list: the queue buckets are ids, and a page that shows raw
+    UC... strings tells nobody anything.
+    """
+    ids = [channel_id for channel_id in channel_ids if channel_id]
+    if not ids:
+        return {}
+
+    body = {
+        "size": len(ids),
+        "query": {"terms": {"channel_id": ids}},
+        "_source": ["channel_id", "channel_name"],
+    }
+    data, status = ElasticWrap("ta_channel/_search").get(data=body, timeout=30)
+    if status != 200:
+        return {}
+
+    names = {}
+    for hit in (((data or {}).get("hits") or {}).get("hits") or []):
+        source = hit.get("_source") or {}
+        if source.get("channel_id"):
+            names[source["channel_id"]] = source.get("channel_name")
+    return names
 
 
 def fetch_stats() -> dict:
@@ -88,4 +124,12 @@ def fetch_stats() -> dict:
         # rules are decoration; a missing rule index must not blank the queue numbers
         rules = {}
 
-    return shape_stats(data, rules)
+    shaped = shape_stats(data, rules)
+
+    names = resolve_channel_names(
+        [entry.get("channel_id") for entry in shaped.get("top_channels") or []]
+    )
+    for entry in shaped.get("top_channels") or []:
+        entry["channel"] = names.get(entry.get("channel_id")) or entry.get("channel_id")
+
+    return shaped

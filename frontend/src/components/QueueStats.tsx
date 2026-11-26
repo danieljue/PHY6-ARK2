@@ -16,7 +16,8 @@ type QueueStatsType = {
   pending: number;
   bumped: number;
   never_prioritised: number;
-  top_channels: { channel: string; count: number }[];
+  top_channels: { channel_id: string; channel: string | null; count: number }[];
+  by_type: Record<string, number>;
   rules: RuleType[];
 };
 
@@ -91,12 +92,21 @@ const QueueStats = () => {
         </p>
       )}
 
+      {Object.keys(stats.by_type ?? {}).length > 0 && (
+        <p className="queue-stats-note">
+          Backlog by kind:{' '}
+          {Object.entries(stats.by_type)
+            .map(([kind, count]) => `${formatNumber(count)} ${kind}`)
+            .join(' · ')}
+        </p>
+      )}
+
       {stats.top_channels.length > 0 && (
         <p className="queue-stats-note">
           Largest backlogs:{' '}
           {stats.top_channels
             .slice(0, 3)
-            .map(channel => `${channel.channel} ${formatNumber(channel.count)}`)
+            .map(channel => `${channel.channel || channel.channel_id} ${formatNumber(channel.count)}`)
             .join(' · ')}
         </p>
       )}

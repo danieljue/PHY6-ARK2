@@ -25,7 +25,7 @@ def caption_condition(choice: str) -> dict:
         return {"bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}}
     if choice not in CAPTION_SOURCES:
         raise ValueError(f"unknown caption filter {choice!r}")
-    return {"terms": {"subtitles.source.keyword": CAPTION_SOURCES[choice]}}
+    return {"terms": {"subtitles.source": CAPTION_SOURCES[choice]}}
 
 
 def apply_caption_filter(query: dict, choice: str):

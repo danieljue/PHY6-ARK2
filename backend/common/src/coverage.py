@@ -34,7 +34,7 @@ def coverage_body(channel_id: str | None = None, channel_name: str | None = None
         "aggs": {
             "captioned": {
                 "filter": {"exists": {"field": "subtitles.name"}},
-                "aggs": {"by_source": {"terms": {"field": "subtitles.source.keyword", "size": 10}}},
+                "aggs": {"by_source": {"terms": {"field": "subtitles.source", "size": 10}}},
             },
             "silent": {"filter": {"bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}}},
             "with_documents": {

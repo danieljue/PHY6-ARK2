@@ -21,16 +21,22 @@ class TestCaptionCondition:
     @staticmethod
     def test_asr_is_its_own_source():
         """transcribed-here is distinguishable from YouTube's auto captions"""
-        assert caption_condition("asr") == {"terms": {"subtitles.source.keyword": ["asr"]}}
+        assert caption_condition("asr") == {"terms": {"subtitles.source": ["asr"]}}
 
     @staticmethod
     def test_manual_covers_both_spellings():
         """TA writes 'user' for an upload; 'manual' is what the UI says"""
         assert caption_condition("manual") == {
-            "terms": {"subtitles.source.keyword": ["user", "manual"]}
+            "terms": {"subtitles.source": ["user", "manual"]}
         }
 
     @staticmethod
+    def test_source_field_is_not_a_keyword_subfield(self):
+        """subtitles.source is mapped as keyword; asking for .keyword silently matches nothing"""
+        clause = caption_condition("auto")
+        assert "subtitles.source" in clause["terms"]
+        assert "subtitles.source.keyword" not in clause["terms"]
+
     def test_unknown_choice_is_refused():
         """a typo must fail loudly rather than quietly returning everything"""
         try:
@@ -56,7 +62,7 @@ class TestApplyCaptionFilter:
 
         video_branch = should[0]["bool"]["must"]
         assert video_branch[0] == {"term": {"_index": "ta_video"}}
-        assert video_branch[1] == {"terms": {"subtitles.source.keyword": ["asr"]}}
+        assert video_branch[1] == {"terms": {"subtitles.source": ["asr"]}}
         assert should[1] == {"bool": {"must_not": [{"term": {"_index": "ta_video"}}]}}
 
     def test_existing_must_is_kept(self):
@@ -146,11 +152,23 @@ class TestQueueStats:
                         {"key": "ignore", "doc_count": 157},
                     ]
                 },
-                "by_channel": {"buckets": [{"key": "Example Channel", "doc_count": 900}]},
+                "by_channel": {"buckets": [{"key": "UC8uf_zVTV63l1-uRSx6XbnQ", "doc_count": 900}]},
+                "by_type": {
+                    "buckets": [
+                        {"key": "videos", "doc_count": 214258},
+                        {"key": "streams", "doc_count": 7905},
+                    ]
+                },
                 "bumped": {"doc_count": 809},
                 "no_priority": {"doc_count": 241000},
             },
         }
+
+    def test_channel_buckets_keep_the_id(self):
+        """ta_download stores channel_name as unaggregatable text; the id is the bucket"""
+        shaped = queuestats.shape_stats(self._response())
+        assert shaped["top_channels"][0]["channel_id"] == "UC8uf_zVTV63l1-uRSx6XbnQ"
+        assert shaped["by_type"]["streams"] == 7905
 
     def test_counts_survive_large_numbers(self):
         """242,157 is a real queue size, not a test artefact"""
