@@ -31,12 +31,13 @@ class TestCaptionCondition:
         }
 
     @staticmethod
-    def test_source_field_is_not_a_keyword_subfield(self):
+    def test_source_field_is_not_a_keyword_subfield():
         """subtitles.source is mapped as keyword; asking for .keyword silently matches nothing"""
         clause = caption_condition("auto")
         assert "subtitles.source" in clause["terms"]
         assert "subtitles.source.keyword" not in clause["terms"]
 
+    @staticmethod
     def test_unknown_choice_is_refused():
         """a typo must fail loudly rather than quietly returning everything"""
         try:

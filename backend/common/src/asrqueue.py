@@ -72,7 +72,10 @@ def request_transcription(video: dict, requested_by: str = "ui") -> dict:
         "requested_at": datetime.now(timezone.utc).isoformat(),
         "requested_by": requested_by,
     }
-    _, put_status = ElasticWrap(path).put(data=document)
+    # refresh=true: the UI reads the queue straight back to show "queued", and an
+    # Elasticsearch write is not visible to a search until the next refresh -- without
+    # this the page says nothing was queued a millisecond after it was.
+    _, put_status = ElasticWrap(path).put(data=document, refresh=True)
     if put_status not in (200, 201):
         raise RuntimeError(f"could not write the request (status {put_status})")
     return {"video_id": video_id, "status": "requested", "created": True}
