@@ -1,4 +1,4 @@
-name: Lint, Test, Build, and Push Docker Image
+name: Lint
 
 on:
   push:
