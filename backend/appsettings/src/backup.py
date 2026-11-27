@@ -221,11 +221,14 @@ class ElasticBackup:
 
         file_split = filename.split("-")
         if len(file_split) == 2:
-            timestamp = file_split[1].strip(".zip")
+            timestamp = file_split[1].removesuffix(".zip")
             reason = False
         elif len(file_split) == 3:
             timestamp = file_split[1]
-            reason = file_split[2].strip(".zip")
+            # removesuffix, not strip: strip(".zip") is a character set, so a reason
+            # like "zap" came back as "a" and a rotation policy keyed on "auto" could
+            # never match a name it had mangled.
+            reason = file_split[2].removesuffix(".zip")
         else:
             raise ValueError
 
@@ -366,7 +369,7 @@ class BackupCallback:
 
     def _write_es_json(self, file_content):
         """write nd-json file for es _bulk API to disk"""
-        index = self.index_name.lstrip("ta_")
+        index = self.index_name.removeprefix("ta_")
         file_name = f"es_{index}-{self.timestamp}-{self.counter}.json"
         file_path = os.path.join(self.cache_dir, "backup", file_name)
         with open(file_path, "a+", encoding="utf-8") as f:

@@ -90,7 +90,10 @@ class RedisArchivist(RedisBase):
         if not reply:
             return []
 
-        return [i.lstrip(self.NAME_SPACE) for i in reply]
+        # removeprefix, not lstrip: lstrip takes a character set, so the namespace
+        # "ta:" ate the first character of any key whose body starts with t, a or ':'
+        # ("ta:task..." -> "sk..."), and the caller then read a key that does not exist.
+        return [i.removeprefix(self.NAME_SPACE) for i in reply]
 
     def list_items(self, query: str) -> list:
         """list all matches"""

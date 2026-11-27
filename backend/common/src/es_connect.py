@@ -21,6 +21,23 @@ from common.src.env_settings import EnvironmentSettings
 logger = logging.getLogger(__name__)
 
 
+def decode_response(response) -> dict:
+    """The response body as JSON, or a dict that says why it was not.
+
+    Elasticsearch sits behind the same gateways and proxies as everything else: a 502
+    from a reverse proxy is HTML, and ``response.json()`` on HTML raises. That exception
+    used to surface from inside every caller -- turning an upstream hiccup into a 500 in
+    the API, or a dead indexing task, with no statement of what came back.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        text = (getattr(response, "text", "") or "")[:300]
+        logger.warning(f"non-JSON response from elasticsearch (http {response.status_code}): {text}")
+        return {"error": "non-JSON response", "http_status": response.status_code, "body": text}
+    return body
+
+
 class ElasticWrap:
     """makes all calls to elastic search
     returns response json and status code tuple
@@ -59,7 +76,7 @@ class ElasticWrap:
         if print_error and not response.ok:
             logger.warning(response.text)
 
-        return response.json(), response.status_code
+        return decode_response(response), response.status_code
 
     def post(
         self,
@@ -100,7 +117,7 @@ class ElasticWrap:
         if not response.ok:
             logger.warning(response.text)
 
-        return response.json(), response.status_code
+        return decode_response(response), response.status_code
 
     def put(
         self,
@@ -130,7 +147,7 @@ class ElasticWrap:
             logger.warning(data)
             raise ValueError("failed to add item to index")
 
-        return response.json(), response.status_code
+        return decode_response(response), response.status_code
 
     def delete(
         self,
@@ -156,7 +173,7 @@ class ElasticWrap:
         if print_error and not response.ok:
             logger.warning(response.text)
 
-        return response.json(), response.status_code
+        return decode_response(response), response.status_code
 
 
 def update_by_query(path: str, data: dict, label: str, timeout: int = 300) -> tuple[int, bool]:
@@ -214,8 +231,15 @@ class IndexPaginate:
         """get pit for index"""
         keep_alive = self.kwargs.get("pit_keep_alive", 15)
         path = f"{self.index_name}/_pit?keep_alive={keep_alive}m"
-        response, _ = ElasticWrap(path).post()
-        self.pit_id = response["id"]
+        response, status = ElasticWrap(path).post()
+        # The id was read with response["id"], so an ES error came back as KeyError --
+        # a crash with no statement of what the cluster said.
+        self.pit_id = (response or {}).get("id")
+        if not self.pit_id:
+            raise ValueError(
+                f"could not open a point-in-time search on {self.index_name} "
+                f"(http {status}): {str(response)[:200]}"
+            )
 
     def validate_data(self):
         """add pit and size to data"""
@@ -241,7 +265,7 @@ class IndexPaginate:
                 get_kwargs.update({"timeout": timeout_overwrite})
 
             response, _ = ElasticWrap("_search").get(**get_kwargs)
-            all_hits = response["hits"]["hits"]
+            all_hits = ((response or {}).get("hits") or {}).get("hits") or []
             if not all_hits:
                 break
 
@@ -270,8 +294,9 @@ class IndexPaginate:
     def _notify(self, processed):
         """send notification on task"""
         total = self.kwargs.get("total")
-        progress = processed / total
-        index_clean = self.index_name.lstrip("ta_").title()
+        # total is 0 for an empty index; dividing by it raised inside the task
+        progress = processed / total if total else 0
+        index_clean = self.index_name.removeprefix("ta_").title()
         message = [f"Processing {index_clean}s {processed}/{total}"]
         self.kwargs.get("task").send_progress(message, progress=progress)
 

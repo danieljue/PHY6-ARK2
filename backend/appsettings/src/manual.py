@@ -27,6 +27,17 @@ from yt_dlp.utils import ISO639Utils
 logger = logging.getLogger(__name__)
 
 
+def sibling_path(media_path: str, suffix: str) -> str:
+    """``media_path`` with its extension replaced by ``suffix``.
+
+    splitext, never ``rstrip(ext)``: rstrip takes a CHARACTER SET, so "clip4.mp4"
+    became "cli" (4, p and m all appear in ".mp4") and an extracted cover was written
+    to a name nothing else knows about -- silently losing the artwork.
+    """
+    stem, _ = os.path.splitext(media_path)
+    return f"{stem}{suffix}"
+
+
 class ImportFolderScanner:
     """import and indexing existing video files
     - identify all media files belonging to a video
@@ -267,8 +278,7 @@ class ImportFolderScanner:
     @staticmethod
     def dump_mpv_thumb(media_path, idx, thumb_type):
         """write cover to disk for mkv"""
-        _, media_ext = os.path.splitext(media_path)
-        new_path = f"{media_path.rstrip(media_ext)}{thumb_type}"
+        new_path = sibling_path(media_path, thumb_type)
         subprocess.run(
             [
                 "ffmpeg",
@@ -363,8 +373,7 @@ class ImportFolderScanner:
     @staticmethod
     def dump_mp4_thumb(media_path, thumb_type):
         """save cover to disk"""
-        _, ext = os.path.splitext(media_path)
-        new_path = f"{media_path.rstrip(ext)}.{thumb_type}"
+        new_path = sibling_path(media_path, f".{thumb_type}")
 
         subprocess.run(
             [
