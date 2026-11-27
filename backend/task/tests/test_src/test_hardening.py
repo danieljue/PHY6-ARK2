@@ -601,6 +601,6 @@ def test_a_sidecar_path_cannot_escape_the_media_root():
     root = "/youtube"
     assert media_path("Channel/video.info.json", root) == "/youtube/Channel/video.info.json"
     assert media_path("/Channel/v.info.json", root) == "/youtube/Channel/v.info.json"
-    for bad in ("../etc/passwd", "Channel/../../x.json", "..\..\x.json"):
+    for bad in ("../etc/passwd", "Channel/../../x.json", r"..\..\x.json"):
         with pytest.raises(ValueError):
             media_path(bad, root)
