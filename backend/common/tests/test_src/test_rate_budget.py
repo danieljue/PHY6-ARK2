@@ -101,3 +101,52 @@ def test_used_reports_the_current_count(budget):
     instance.take()
     instance.take()
     assert instance.used() == 2
+
+
+class _CounterWithoutDeadline:
+    """A redis counter that survived a failed EXPIRE: it has a value and no TTL."""
+
+    def __init__(self, ttl):
+        self.value = 0
+        self.ttl_seen = ttl
+        self.expiries = []
+
+    def incr(self, key):
+        self.value += 1
+        return self.value
+
+    def ttl(self, key):
+        return self.ttl_seen
+
+    def expire(self, key, seconds):
+        self.expiries.append(seconds)
+        self.ttl_seen = seconds
+
+    def decr(self, key):
+        self.value -= 1
+
+
+def test_a_counter_with_no_deadline_gets_one_again(monkeypatch):
+    """The expiry used to be armed only on the first increment. A key that lost its TTL
+    would never roll over, and the archive would stop downloading permanently."""
+    from common.src import rate_budget
+
+    fake = _CounterWithoutDeadline(ttl=-1)
+    monkeypatch.setattr(rate_budget.RedisBase, "__init__", lambda self: None, raising=True)
+    budget = rate_budget.RateBudget(per_hour=12)
+    budget.conn = fake
+
+    assert budget.take() is True
+    assert fake.expiries == [3600], fake.expiries
+
+
+def test_a_counter_that_still_has_a_deadline_is_left_alone(monkeypatch):
+    from common.src import rate_budget
+
+    fake = _CounterWithoutDeadline(ttl=1400)
+    monkeypatch.setattr(rate_budget.RedisBase, "__init__", lambda self: None, raising=True)
+    budget = rate_budget.RateBudget(per_hour=12)
+    budget.conn = fake
+
+    assert budget.take() is True
+    assert fake.expiries == []

@@ -48,9 +48,12 @@ class RateBudget(RedisBase):
 
         try:
             count = self.conn.incr(self.key)
-            if count == 1:
-                # First video of a new window: it now closes in one hour. Setting the
-                # expiry on the same key is why a stuck counter cannot last forever.
+            # Re-armed whenever the key has no expiry, not only when the counter is new.
+            # Arming it on count == 1 meant one failed EXPIRE -- a dropped connection, a
+            # process killed between the two calls -- left a counter with no deadline. It
+            # would never roll over, the allowance would stay spent, and the archive would
+            # stop downloading for good with nothing in the log to say why.
+            if self.conn.ttl(self.key) < 0:
                 self.conn.expire(self.key, 3600)
         except Exception as exc:  # noqa: BLE001 - redis trouble must not stop downloads
             logger.info("[budget] could not count this video, allowing it: %s", exc)
