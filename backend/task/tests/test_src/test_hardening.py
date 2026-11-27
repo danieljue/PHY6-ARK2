@@ -536,3 +536,42 @@ def test_the_sweep_does_nothing_when_no_worker_answers(monkeypatch):
 
     assert task_manager.clear_orphaned_run_messages() == []
     assert fake.deleted == []
+
+
+def test_the_reconcile_thread_waits_for_a_cluster_that_answers(monkeypatch):
+    """"Does not know yet" is not "nothing is running": the reconcile retries until inspect
+    answers, then retires the abandoned records and messages."""
+    from task import celery as celery_module
+
+    answers = iter([None, None, set()])
+    called = {"fail_pending": 0, "sweep": 0}
+
+    class _Manager:
+        def fail_pending(self):
+            called["fail_pending"] += 1
+
+    import task.src.task_manager as tm
+
+    monkeypatch.setattr(tm, "active_task_ids", lambda: next(answers, set()))
+    monkeypatch.setattr(tm, "TaskManager", _Manager, raising=False)
+
+    def _sweep():
+        called["sweep"] += 1
+        return ["message:download:run:dead"]
+
+    monkeypatch.setattr(tm, "clear_orphaned_run_messages", _sweep, raising=False)
+
+    got = celery_module._phy6_reconcile_abandoned_runs(attempts=4, delay=0)
+
+    assert got == ["message:download:run:dead"]
+    assert called["fail_pending"] == 1 and called["sweep"] == 1
+
+
+def test_the_reconcile_thread_gives_up_quietly(monkeypatch):
+    """A worker that cannot see itself must not be stopped by startup hygiene."""
+    from task import celery as celery_module
+    import task.src.task_manager as tm
+
+    monkeypatch.setattr(tm, "active_task_ids", lambda: None)
+
+    assert celery_module._phy6_reconcile_abandoned_runs(attempts=2, delay=0) == []

@@ -1,6 +1,7 @@
 """initiate celery"""
 
 import os
+import threading
 
 from celery import Celery
 from common.src.env_settings import EnvironmentSettings
@@ -88,19 +89,47 @@ def _phy6_release_gate_from_a_dead_worker(sender=None, **_kwargs):  # pylint: di
     except Exception:  # noqa: BLE001 - startup hygiene must never stop a worker
         pass
 
-    # Same reasoning, applied to the progress messages: the roll killed whatever was running,
-    # and nothing got to write a terminal message, so "Downloading, 34 seconds left" outlives
-    # the process that wrote it and the UI shows a run that is not happening.
-    try:
-        from task.src.task_manager import (  # pylint: disable=import-outside-toplevel
-            clear_orphaned_run_messages,
-        )
+    # Same reasoning, applied to the records and progress messages the roll abandoned: nothing
+    # got to write a terminal message, so "Downloading, 34 seconds left" outlives the process
+    # that wrote it and the UI shows a run that is not happening. Deferred, because inspect
+    # cannot see this worker until it has registered -- asking here always answers nothing,
+    # and the sweep's own safety rule then declines to touch anything.
+    threading.Thread(target=_phy6_reconcile_abandoned_runs, daemon=True).start()
 
-        cleared = clear_orphaned_run_messages()
-        if cleared:
-            logger = getattr(sender, "logger", None) or __import__("logging").getLogger(
-                __name__
+
+def _phy6_reconcile_abandoned_runs(attempts: int = 6, delay: float = 10.0):
+    """Retire records and messages left by a worker that was rolled.
+
+    Retries until the cluster answers inspect, because "does not know yet" is not "nothing is
+    running" and the sweep will not act on it. Gives up quietly after about a minute: a worker
+    that cannot see itself has bigger problems than a stale key, and startup hygiene must
+    never be the thing that stops a worker.
+    """
+    import time as _time  # pylint: disable=import-outside-toplevel
+
+    import logging  # pylint: disable=import-outside-toplevel
+
+    log = logging.getLogger(__name__)
+    for attempt in range(1, attempts + 1):
+        try:
+            from task.src.task_manager import (  # pylint: disable=import-outside-toplevel
+                TaskManager,
+                active_task_ids,
+                clear_orphaned_run_messages,
             )
-            logger.info(f"cleared {len(cleared)} orphaned progress message(s): {cleared}")
-    except Exception:  # noqa: BLE001 - startup hygiene must never stop a worker
-        pass
+
+            if active_task_ids() is None:
+                _time.sleep(delay)
+                continue
+
+            TaskManager().fail_pending()
+            cleared = clear_orphaned_run_messages()
+            log.info(
+                f"reconciled abandoned runs (attempt {attempt}): "
+                f"{len(cleared)} progress message(s) retired"
+            )
+            return cleared
+        except Exception as err:  # noqa: BLE001 - startup hygiene, never fatal
+            log.warning(f"abandoned-run reconcile attempt {attempt} failed: {err}")
+            _time.sleep(delay)
+    return []
