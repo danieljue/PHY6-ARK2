@@ -575,3 +575,15 @@ def test_the_reconcile_thread_gives_up_quietly(monkeypatch):
     monkeypatch.setattr(tm, "active_task_ids", lambda: None)
 
     assert celery_module._phy6_reconcile_abandoned_runs(attempts=2, delay=0) == []
+
+
+# --- the login endpoint must not be a free guessing surface --------------------------------
+
+def test_the_login_view_is_throttled():
+    """Upstream ships no throttle on /api/user/login/. Publishing a fork with an unthrottled
+    login, and a 400 that distinguishes a wrong password from a malformed request, hands every
+    deployment a credential-stuffing target."""
+    from user.views import LoginApiView, LoginRateThrottle
+
+    assert LoginRateThrottle in LoginApiView.throttle_classes
+    assert LoginRateThrottle().rate == "10/min"

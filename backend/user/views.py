@@ -9,6 +9,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.permissions import AllowAny
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from user.models import Account
@@ -76,6 +77,19 @@ class UserConfigView(ApiBaseView):
         return Response(serializer.data)
 
 
+class LoginRateThrottle(AnonRateThrottle):
+    """Ten attempts a minute per address.
+
+    Enough for a person who has forgotten which password this deployment uses, not enough to
+    walk a list of them. Upstream ships no throttle on the login endpoint, so every instance
+    of this fork would otherwise be a free credential-stuffing target -- and the failure path
+    answers 400 with a distinguishable body, which makes guessing cheap.
+    """
+
+    scope = "login"
+    rate = "10/min"
+
+
 @method_decorator(csrf_exempt, name="dispatch")
 class LoginApiView(APIView):
     """resolves to /api/user/login/
@@ -83,6 +97,7 @@ class LoginApiView(APIView):
     """
 
     permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
     SEC_IN_DAY = 60 * 60 * 24
 
     @extend_schema(
