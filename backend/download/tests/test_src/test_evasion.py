@@ -150,12 +150,25 @@ class TestHumanPause:
         monkeypatch.setattr(evasion.random, "random", lambda: 0.0)
         assert instance.pause_time() == 0
 
-    def test_evade_sleeps_the_interval_plus_the_pause(self, monkeypatch, evader):
-        """the pause adds to the interval rather than replacing it"""
-        slept = []
-        monkeypatch.setattr(evasion, "sleep", lambda seconds: slept.append(seconds))
+    def test_evade_sleeps_the_interval_plus_the_pause(self, monkeypatch):
+        """The pause adds to the interval rather than replacing it, and is served in slices
+        so a stop request can end it. It used to be one long sleep, which is exactly why a
+        stop pressed during a pause did nothing."""
+        monkeypatch.setattr(evasion, "AppConfig", lambda: _FakeAppConfig(10))
         monkeypatch.setattr(evasion.random, "random", lambda: 0.0)
         monkeypatch.setattr(evasion.random, "uniform", lambda low, high: high)
-        evader.evade()
-        assert len(slept) == 1
-        assert slept[0] >= evasion.PAUSE_MAX
+
+        clock = {"now": 0.0}
+        slept = []
+
+        def fake_sleep(seconds):
+            slept.append(seconds)
+            clock["now"] += seconds
+
+        monkeypatch.setattr(evasion, "sleep", fake_sleep)
+        instance = Evader("test", clock=lambda: clock["now"])
+
+        instance.evade()
+
+        assert sum(slept) >= evasion.PAUSE_MAX
+        assert max(slept) <= evasion.STOP_POLL_SECONDS
