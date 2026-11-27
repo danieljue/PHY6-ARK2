@@ -65,13 +65,17 @@ class Evader:
     so a healthy run is fast and a failing one widens out.
     """
 
-    def __init__(self, name="Evader", should_stop=None, on_pause=None):
+    def __init__(self, name="Evader", should_stop=None, on_pause=None, clock=None):
         self.name = name
         # Both optional, both about being deaf while asleep: the evader could sit in a
         # forty-minute pause with a stop request already recorded and never look, so the
         # operator's only way out was to wait or restart the worker.
         self.should_stop = should_stop
         self.on_pause = on_pause
+        # Monotonic seconds. Injectable so a test can drive the pause without patching the
+        # global time module -- replacing time.monotonic process-wide hangs pytest's own
+        # timing, which is how this fixture first failed.
+        self.clock = clock or time.monotonic
         self.base_sleep_time = 0
         self.update_base_sleep_from_config()
         self.current_penalty = 0
@@ -142,9 +146,9 @@ class Evader:
         between videos meant the button did nothing observable for that long, which reads
         as a broken button rather than a queued instruction.
         """
-        deadline = time.monotonic() + sleep_time
+        deadline = self.clock() + sleep_time
         while True:
-            remaining = deadline - time.monotonic()
+            remaining = deadline - self.clock()
             if remaining <= 0:
                 return
             if self.should_stop and self.should_stop():

@@ -14,11 +14,17 @@ from download.src.evasion import Evader, RunStopped
 
 
 def _evader(monkeypatch, stop_after=None, paused=None):
-    """An evader with no penalty and no config lookups, recording its sleeps."""
+    """An evader with no penalty, no config lookups, and a clock the test owns.
+
+    The sleep must advance time or the slice loop never reaches its deadline -- which is
+    exactly how this test hung the suite the first time it ran.
+    """
     slept = []
+    clock = {"now": 0.0}
 
     def fake_sleep(seconds):
         slept.append(seconds)
+        clock["now"] += seconds
 
     monkeypatch.setattr(evasion, "sleep", fake_sleep, raising=True)
     monkeypatch.setattr(Evader, "update_base_sleep_from_config", lambda self: None, raising=True)
@@ -32,7 +38,9 @@ def _evader(monkeypatch, stop_after=None, paused=None):
         calls["n"] += 1
         return stop_after is not None and calls["n"] >= stop_after
 
-    evader = Evader("test", should_stop=should_stop, on_pause=paused)
+    evader = Evader(
+        "test", should_stop=should_stop, on_pause=paused, clock=lambda: clock["now"]
+    )
     evader.base_sleep_time = 0
     return evader, slept
 
