@@ -403,10 +403,10 @@ def test_a_stop_during_the_start_up_delay_ends_it(monkeypatch):
     monkeypatch.setattr(tasks_module, "RedisArchivist", _RecordingArchivist, raising=True)
     monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
 
-    assert task._jitter_start() == "stopped"
+    assert task._jitter_start() is True
 
 
-def test_a_start_up_delay_with_no_stop_returns_the_delay(monkeypatch):
+def test_a_finished_start_up_delay_is_not_a_stop(monkeypatch):
     from task import tasks as tasks_module
 
     class _Task(tasks_module.BaseTask):
@@ -428,4 +428,4 @@ def test_a_start_up_delay_with_no_stop_returns_the_delay(monkeypatch):
     monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
     monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
 
-    assert task._jitter_start() == 0
+    assert task._jitter_start() is False

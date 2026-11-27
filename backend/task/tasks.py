@@ -124,7 +124,7 @@ class BaseTask(Task):
 
         delay = random.randint(0, window)
         if not delay:
-            return 0
+            return False
 
         logger.info(f"[task][{self.name}] scheduled start jitter: {delay}s")
         self.send_progress(
@@ -136,9 +136,12 @@ class BaseTask(Task):
         while time.monotonic() < deadline:
             if self.is_stopped():
                 logger.info(f"[task][{self.name}] stop requested during start-up delay")
-                return "stopped"
+                return True
             sleep(min(5, max(0.0, deadline - time.monotonic())))
-        return delay
+        # False means "the delay finished". Returning the delay here made every scheduled run
+        # exit the moment its wait ended: a 1103s delay is truthy, and the caller read it as
+        # "stopped", so the queue downloaded nothing at all for hours.
+        return False
 
     def send_progress(
         self, message_lines, progress=False, title=False, level="info"
