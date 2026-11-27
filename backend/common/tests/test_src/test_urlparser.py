@@ -156,3 +156,54 @@ def test_invalid_domains(invalid_value):
     parser = Parser(invalid_value, use_cache=False)
     with pytest.raises(ValueError, match="invalid domain"):
         parser.parse()
+
+
+# A host check is not a substring check. Each of these contains "youtube.com" and none
+# of them is YouTube; the URL is handed to yt-dlp, which fetches whatever it is given.
+SMUGGLED_HOSTS = [
+    "http://youtube.com@example.org/",  # userinfo: the host is example.org
+    "https://youtube.com.example.org/watch?v=7DKv5H5Frt0",
+    "https://notyoutube.com/watch?v=7DKv5H5Frt0",
+    "https://youtube.co/watch?v=7DKv5H5Frt0",
+    "https://youtu.be.example.org/7DKv5H5Frt0",
+]
+
+
+@pytest.mark.parametrize("url_str", SMUGGLED_HOSTS)
+def test_a_host_that_merely_contains_youtube_is_refused(url_str):
+    """no outbound fetch may be aimed by a caller-supplied authority"""
+    with pytest.raises(ValueError, match="invalid domain"):
+        len(Parser(url_str, use_cache=False).parse())
+
+
+# The id is appended to Elasticsearch paths and pipeline names, so a separator in it is
+# steerage rather than data.
+STEERING_IDS = [
+    "../../_cluster/health/?x",
+    "7DKv5H5Frt/",
+    "7DKv5H5Frt0;",
+    "../UCBa659QWEk1AI4Tg--mr",
+]
+
+
+@pytest.mark.parametrize("invalid_value", STEERING_IDS)
+def test_an_id_may_not_carry_path_or_query_characters(invalid_value):
+    with pytest.raises(ValueError, match="not a valid id_str"):
+        Parser(invalid_value, use_cache=False).parse()
+
+
+def test_youtube_domains_accept_the_real_ones():
+    """the tightening must not refuse links the app already handles"""
+    from common.src.urlparser import youtube_host
+
+    for netloc in (
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com:443",
+        "youtu.be",
+        "www.youtube-nocookie.com",
+    ):
+        assert youtube_host(netloc), netloc
+
+    for netloc in ("example.org", "youtube.com@example.org", "youtube.com.example.org"):
+        assert youtube_host(netloc) is None, netloc

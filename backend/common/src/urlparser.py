@@ -6,6 +6,8 @@ Functionality:
 
 import logging
 
+import re
+
 from typing import Literal, NotRequired, TypedDict
 from urllib.parse import parse_qs, urlparse
 
@@ -23,6 +25,38 @@ class ParsedURLType(TypedDict):
     url: str
     vid_type: VideoTypeEnum
     limit: NotRequired[int | None]
+
+
+#: Hosts whose pages yt-dlp may be pointed at. A substring test on ``netloc`` is not a
+#: host check: userinfo (``youtube.com@elsewhere``) and a suffixed name
+#: (``youtube.com.example.org``) both contain the string, so an authenticated caller
+#: could make the server fetch an address of their choosing.
+YOUTUBE_DOMAINS = ("youtube.com", "youtube-nocookie.com", "youtu.be")
+
+#: Characters an identifier YouTube issues can contain.
+ID_CHARS = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def youtube_host(netloc: str) -> str | None:
+    """Hostname of a URL that belongs to YouTube, or None.
+
+    Exact host or a subdomain of one of YOUTUBE_DOMAINS, and no userinfo: a password in
+    the authority is how a host check is smuggled past a naive comparison. Ports are
+    allowed because ``:443`` is harmless and some links carry it.
+    """
+    parsed = urlparse(f"//{netloc}")
+    if parsed.username or parsed.password:
+        return None
+
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if not host:
+        return None
+
+    for domain in YOUTUBE_DOMAINS:
+        if host == domain or host.endswith(f".{domain}"):
+            return host
+
+    return None
 
 
 class Parser:
@@ -56,14 +90,15 @@ class Parser:
 
     def process_url(self, parsed):
         """process as url"""
-        if parsed.netloc == "youtu.be":
+        host = youtube_host(parsed.netloc)
+        if host is None:
+            message = f"invalid domain: {parsed.netloc}"
+            raise ValueError(message)
+
+        if host == "youtu.be":
             # shortened
             youtube_id = parsed.path.strip("/")
             return self._validate_expected(youtube_id, "video")
-
-        if "youtube.com" not in parsed.netloc:
-            message = f"invalid domain: {parsed.netloc}"
-            raise ValueError(message)
 
         query_parsed = parse_qs(parsed.query)
         if "v" in query_parsed:
@@ -77,16 +112,16 @@ class Parser:
             return self._validate_expected(youtube_id, "playlist")
 
         all_paths = parsed.path.strip("/").split("/")
-        if all_paths[0] == "shorts":
+        if all_paths[0] == "shorts" and len(all_paths) > 1:
             # is shorts video
             item = self._validate_expected(all_paths[1], "video")
             item.update({"vid_type": VideoTypeEnum.SHORTS.value})
             return item
 
-        if all_paths[0] == "channel":
+        if all_paths[0] == "channel" and len(all_paths) > 1:
             return self._validate_expected(all_paths[1], "channel")
 
-        if all_paths[0] == "live":
+        if all_paths[0] == "live" and len(all_paths) > 1:
             return self._validate_expected(all_paths[1], "video")
 
         # detect channel
@@ -112,6 +147,13 @@ class Parser:
             url = f"https://www.youtube.com/{id_str}"
             channel_id = self._extract_channel_name(url)
             return {"type": "channel", "url": channel_id}
+
+        if not ID_CHARS.fullmatch(id_str):
+            # An id is endogenous to YouTube: letters, digits, dash and underscore.
+            # Anything else (a slash, a dot, a query mark) is steerage for the
+            # Elasticsearch path this id gets appended to, so it is refused here rather
+            # than trusted by every caller that concatenates it.
+            raise ValueError(f"not a valid id_str: {id_str}")
 
         len_id_str = len(id_str)
         if len_id_str == 11:
