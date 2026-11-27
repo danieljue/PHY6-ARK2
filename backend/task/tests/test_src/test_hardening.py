@@ -62,18 +62,28 @@ class _NullVideoAggs(VideoAggs):
             "video_count": {"value": 1},
             "video_media_size": {"value": None},
             "duration": {"value": None},
-            "video_type": [
-                {"key": "videos", "doc_count": 1, "duration": {"value": None}, "media_size": {"value": None}}
-            ],
-            "video_active": [
-                {
-                    "key": "2026-11",
-                    "key_as_string": "November 2026",
-                    "doc_count": 1,
-                    "duration": {"value": None},
-                    "media_size": {"value": None},
-                }
-            ],
+            # ES nests bucket lists under "buckets", the way the code reads them
+            "video_type": {
+                "buckets": [
+                    {
+                        "key": "videos",
+                        "doc_count": 1,
+                        "duration": {"value": None},
+                        "media_size": {"value": None},
+                    }
+                ]
+            },
+            "video_active": {
+                "buckets": [
+                    {
+                        "key": "2026-11",
+                        "key_as_string": "November 2026",
+                        "doc_count": 1,
+                        "duration": {"value": None},
+                        "media_size": {"value": None},
+                    }
+                ]
+            },
         }
 
 
