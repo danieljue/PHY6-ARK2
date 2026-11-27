@@ -653,6 +653,11 @@ class DownloadPriorityApiView(ApiBaseView):
                     },
                     status=400,
                 )
+            if int(value) == 0:
+                # A priority of 0 is what an untouched row carries, and the download
+                # loop reads it as "no opinion" -- so `set 0` used to stamp every
+                # selected row and change nothing, while reporting them as updated.
+                action = "clear"
 
         youtube_ids = validated_data.get("ids")
         page = validated_data.get("page")
