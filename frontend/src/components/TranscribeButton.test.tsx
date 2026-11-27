@@ -57,7 +57,10 @@ describe('TranscribeButton', () => {
 
   it('stops saying queued once the transcript actually exists', async () => {
     mockedClient
-      .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', status: 'requested' } } as never)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { video_id: 'abc', status: 'requested' },
+      } as never)
       .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', state: 'done' } } as never);
 
     render(<TranscribeButton videoId="abc" />);
@@ -69,7 +72,10 @@ describe('TranscribeButton', () => {
 
   it('says it is working while a GPU holds the request', async () => {
     mockedClient
-      .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', status: 'requested' } } as never)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { video_id: 'abc', status: 'requested' },
+      } as never)
       .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', state: 'claimed' } } as never);
 
     render(<TranscribeButton videoId="abc" />);
@@ -81,7 +87,10 @@ describe('TranscribeButton', () => {
   it('says there was no speech rather than claiming a transcript exists', async () => {
     mockedClient
       .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', status: 'done' } } as never)
-      .mockResolvedValueOnce({ status: 200, data: { video_id: 'abc', state: 'no-speech' } } as never);
+      .mockResolvedValueOnce({
+        status: 200,
+        data: { video_id: 'abc', state: 'no-speech' },
+      } as never);
 
     render(<TranscribeButton videoId="abc" />);
     await userEvent.click(screen.getByRole('button', { name: /transcribe this video/i }));

@@ -99,7 +99,7 @@ const QueueStats = () => {
               .{' '}
             </>
           ) : (
-            <>Pace: no hourly ceiling set.{' '}</>
+            <>Pace: no hourly ceiling set. </>
           )}
           {pacing.gate.held
             ? 'A download is talking to YouTube right now, so other tasks are waiting.'
@@ -119,16 +119,17 @@ const QueueStats = () => {
 
       {stats.never_prioritised > 0 && (
         <p className="queue-stats-note">
-          {formatNumber(stats.never_prioritised)} items have never been prioritised, so
-          they sit behind everything that has. Downloads are working — they are simply
-          this far back.
+          {formatNumber(stats.never_prioritised)} items have never been prioritised, so they sit
+          behind everything that has. Downloads are working — they are simply this far back.
         </p>
       )}
 
       {topRules.length > 0 && (
         <p className="queue-stats-note">
           Rules promoting items:{' '}
-          {topRules.map(rule => `${rule.label} (${rule.value}, priority ${rule.priority})`).join(' · ')}
+          {topRules
+            .map(rule => `${rule.label} (${rule.value}, priority ${rule.priority})`)
+            .join(' · ')}
         </p>
       )}
 
@@ -146,7 +147,9 @@ const QueueStats = () => {
           Largest backlogs:{' '}
           {stats.top_channels
             .slice(0, 3)
-            .map(channel => `${channel.channel || channel.channel_id} ${formatNumber(channel.count)}`)
+            .map(
+              channel => `${channel.channel || channel.channel_id} ${formatNumber(channel.count)}`,
+            )
             .join(' · ')}
         </p>
       )}

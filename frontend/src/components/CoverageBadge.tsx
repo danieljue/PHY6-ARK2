@@ -59,11 +59,16 @@ const CoverageBadge = ({ channelId }: CoverageBadgeProps) => {
         {formatNumber(captioned)} of {formatNumber(videos)} videos have a caption track
       </span>
       {silent > 0 && (
-        <span className="coverage-silent" title="No caption track: phrase search cannot reach these">
+        <span
+          className="coverage-silent"
+          title="No caption track: phrase search cannot reach these"
+        >
           {formatNumber(silent)} silent
         </span>
       )}
-      {asr > 0 && <span title="Transcribed on the local GPUs">{formatNumber(asr)} transcribed</span>}
+      {asr > 0 && (
+        <span title="Transcribed on the local GPUs">{formatNumber(asr)} transcribed</span>
+      )}
       {manual > 0 && <span>{formatNumber(manual)} manual</span>}
       {auto > 0 && <span>{formatNumber(auto)} auto</span>}
     </div>

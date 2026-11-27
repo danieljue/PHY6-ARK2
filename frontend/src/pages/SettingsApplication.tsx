@@ -358,10 +358,10 @@ const SettingsApplication = () => {
               {userConfig.show_help_text && (
                 <div className="help-text">
                   <p>
-                    How this archive looks from YouTube&apos;s side. Spacing keeps requests
-                    inside one download apart; the pause makes the gaps irregular the way a
-                    person&apos;s are; the ceiling bounds a whole hour. A ceiling of 0 removes
-                    it, and a pause of 0 keeps the gaps uniform.
+                    How this archive looks from YouTube&apos;s side. Spacing keeps requests inside
+                    one download apart; the pause makes the gaps irregular the way a person&apos;s
+                    are; the ceiling bounds a whole hour. A ceiling of 0 removes it, and a pause of
+                    0 keeps the gaps uniform.
                   </p>
                 </div>
               )}

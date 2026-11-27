@@ -47,10 +47,13 @@ const sourceLabel = (source: string) => {
 const TranscriptPanel = ({ videoId, hasCaptions }: TranscriptPanelProps) => {
   const [open, setOpen] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptType>();
-  const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
+  // Derived, not stored: setting a flag synchronously at the top of the effect is a
+  // cascading render (the lint rule), and "we are waiting for the track we do not have
+  // yet" is already computable from what we hold.
+  const loading = open && hasCaptions && !transcript && !failed;
 
   useEffect(() => {
     if (!open || transcript || !hasCaptions) {
@@ -58,9 +61,10 @@ const TranscriptPanel = ({ videoId, hasCaptions }: TranscriptPanelProps) => {
     }
 
     let active = true;
-    setLoading(true);
 
-    APIClient<TranscriptType>(`/api/transcript/?video=${encodeURIComponent(videoId)}&max_chars=200000`)
+    APIClient<TranscriptType>(
+      `/api/transcript/?video=${encodeURIComponent(videoId)}&max_chars=200000`,
+    )
       .then(response => {
         if (!active) return;
         if (response.status === 200 && response.data) {
@@ -71,9 +75,6 @@ const TranscriptPanel = ({ videoId, hasCaptions }: TranscriptPanelProps) => {
       })
       .catch(() => {
         if (active) setFailed(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
       });
 
     return () => {
@@ -136,7 +137,9 @@ const TranscriptPanel = ({ videoId, hasCaptions }: TranscriptPanelProps) => {
               onChange={event => setFilter(event.currentTarget.value)}
             />
             <span className="transcript-hint">
-              {transcript ? `${segments.length} lines · ${sourceLabel(transcript.caption_source)}` : ''}
+              {transcript
+                ? `${segments.length} lines · ${sourceLabel(transcript.caption_source)}`
+                : ''}
             </span>
             <a href={exportHref('vtt')} download>
               .vtt

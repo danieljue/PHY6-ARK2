@@ -34,9 +34,7 @@ export type SaidResultsType = {
 };
 
 const loadSaid = async (query: string, limit = 8) => {
-  return APIClient<SaidResultsType>(
-    `/api/said/?q=${encodeURIComponent(query)}&limit=${limit}`,
-  );
+  return APIClient<SaidResultsType>(`/api/said/?q=${encodeURIComponent(query)}&limit=${limit}`);
 };
 
 export default loadSaid;

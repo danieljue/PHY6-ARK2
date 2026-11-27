@@ -35,38 +35,35 @@ const sourceLabel = (source: string) => {
  * transcript search must never take the page down with it.
  */
 const TranscriptMatches = ({ query, limit = 8 }: TranscriptMatchesProps) => {
+  const term = query.trim();
   const [results, setResults] = useState<SaidResultsType>();
-  const [failed, setFailed] = useState(false);
-  const [loading, setLoading] = useState(false);
+  // Failure is recorded against the term it belongs to, so a search that failed for one
+  // phrase cannot hide the results of the next. Nothing is reset synchronously inside the
+  // effect: that is a cascading render, which is what the lint rule objects to, and it
+  // also made the component render once with the previous phrase's hits highlighted with
+  // the new words.
+  const [failedFor, setFailedFor] = useState<string>();
 
   useEffect(() => {
-    const term = query.trim();
-    if (term === '') {
-      setResults(undefined);
-      setFailed(false);
+    const current = query.trim();
+    if (current === '') {
       return;
     }
 
     let active = true;
-    setLoading(true);
 
-    loadSaid(term, limit)
+    loadSaid(current, limit)
       .then(response => {
         if (!active) return;
         if (response.status === 200 && response.data) {
           setResults(response.data);
-          setFailed(false);
         } else {
           setResults(undefined);
-          setFailed(true);
+          setFailedFor(current);
         }
       })
       .catch(() => {
-        if (!active) return;
-        setFailed(true);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        if (active) setFailedFor(current);
       });
 
     return () => {
@@ -74,11 +71,14 @@ const TranscriptMatches = ({ query, limit = 8 }: TranscriptMatchesProps) => {
     };
   }, [query, limit]);
 
+  const failed = term !== '' && failedFor === term;
+  const loading = term !== '' && !failed && results?.query !== term;
+
   if (failed) {
     return null;
   }
 
-  if (loading && !results) {
+  if (loading) {
     return (
       <div className="multi-search-result">
         <h2>Mentions in transcripts</h2>
@@ -105,11 +105,7 @@ const TranscriptMatches = ({ query, limit = 8 }: TranscriptMatchesProps) => {
       </h2>
       <div id="transcript-results" className="transcript-list">
         {hits.map(hit => (
-          <TranscriptHit
-            key={`${hit.youtube_id}-${hit.start_seconds}`}
-            hit={hit}
-            query={query}
-          />
+          <TranscriptHit key={`${hit.youtube_id}-${hit.start_seconds}`} hit={hit} query={query} />
         ))}
       </div>
     </div>
@@ -133,7 +129,10 @@ const TranscriptHit = ({ hit, query }: { hit: SaidHitType; query: string }) => {
         )}
       </div>
       <div className="transcript-hit-body">
-        <Link className="transcript-hit-title" to={Routes.VideoAtTimestamp(hit.youtube_id, hit.start)}>
+        <Link
+          className="transcript-hit-title"
+          to={Routes.VideoAtTimestamp(hit.youtube_id, hit.start)}
+        >
           {hit.title || hit.youtube_id}
         </Link>
         <div className="transcript-hit-meta">

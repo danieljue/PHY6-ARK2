@@ -27,14 +27,7 @@ const POLL_MS = 15000;
 
 const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
   const [state, setState] = useState<
-    | 'idle'
-    | 'sending'
-    | 'queued'
-    | 'working'
-    | 'done'
-    | 'no-speech'
-    | 'failed'
-    | 'has-captions'
+    'idle' | 'sending' | 'queued' | 'working' | 'done' | 'no-speech' | 'failed' | 'has-captions'
   >('idle');
 
   // A request is not a transcript. While one is outstanding, ask the archive what
@@ -94,8 +87,8 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
   if (state === 'queued') {
     return (
       <p className="transcribe-state">
-        Queued for transcription — the GPUs pick it up within a minute or two. This page
-        will update itself when the words arrive.
+        Queued for transcription — the GPUs pick it up within a minute or two. This page will update
+        itself when the words arrive.
       </p>
     );
   }
@@ -107,9 +100,8 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
   if (state === 'no-speech') {
     return (
       <p className="transcribe-state">
-        Transcription finished with nothing to write — there is no speech in this audio,
-        so it will stay unsearchable by phrase. That is a property of the video, not a
-        failure.
+        Transcription finished with nothing to write — there is no speech in this audio, so it will
+        stay unsearchable by phrase. That is a property of the video, not a failure.
       </p>
     );
   }
@@ -131,12 +123,7 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
       <p className="transcribe-state">
         No caption track. Phrase search cannot reach this video yet.
       </p>
-      <button
-        type="button"
-        onClick={request}
-        disabled={state === 'sending'}
-        aria-live="polite"
-      >
+      <button type="button" onClick={request} disabled={state === 'sending'} aria-live="polite">
         {state === 'sending' ? 'Requesting…' : 'Transcribe this video'}
       </button>
       {state === 'failed' && <span className="transcribe-error"> — request failed</span>}
