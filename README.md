@@ -73,8 +73,8 @@ use, so "I moved these to the top" is a claim the API can be asked to confirm.
 
 ## Answers, not just titles
 
-- `GET /api/said/` — phrase search over caption text, returning video, timestamp and a
-  ready-to-play link per hit.
+- `GET /api/said/?q=<phrase>` — phrase search over caption text, returning video,
+  timestamp and a ready-to-play link per hit.
 - `GET /api/comments/search/` — comments by text or author, with the thread they belong
   to.
 - `GET /api/transcript/?video=<id>` — one video's full track, ordered and bounded, for
