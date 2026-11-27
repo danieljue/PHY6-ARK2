@@ -9,12 +9,16 @@ const updateDownloadQueueByFilter = async (
   vid_type: string | null,
   error: string | null,
   status: DownloadQueueStatus,
+  q: string,
 ) => {
   const searchParams = new URLSearchParams();
   if (filter) searchParams.append('filter', filter);
   if (channel) searchParams.append('channel', channel);
   if (vid_type) searchParams.append('vid_type', vid_type);
   if (error) searchParams.append('error', error);
+  // Without this the action applies to the whole filtered queue, not to the rows the
+  // search has narrowed the page to -- PATCH is evaluated server-side against the filter.
+  if (q.trim()) searchParams.append('q', q.trim());
 
   return APIClient(`/api/download/?${searchParams.toString()}`, {
     method: 'PATCH',

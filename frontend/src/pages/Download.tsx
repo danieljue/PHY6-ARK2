@@ -217,6 +217,7 @@ const Download = () => {
       showIgnoredFilter,
       channelFilterFromUrl,
       vidTypeFilterFromUrl,
+      searchInput,
     );
     refreshDownloadQueue();
   };
@@ -228,6 +229,7 @@ const Download = () => {
       vidTypeFilterFromUrl,
       errorFilterFromUrl,
       status,
+      searchInput,
     );
     refreshDownloadQueue();
   };

@@ -476,6 +476,7 @@ const Video = () => {
         {/* The caption track as text: jump to a line, find inside it, cite it, export it.
             When there is no track, this is where the transcription request lives. */}
         <TranscriptPanel
+          key={video.youtube_id}
           videoId={video.youtube_id}
           hasCaptions={Number(video.subtitles?.length) > 0}
         />
