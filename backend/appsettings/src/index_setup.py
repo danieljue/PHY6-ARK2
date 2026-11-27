@@ -18,6 +18,26 @@ from django.conf import settings
 logger = logging.getLogger(__name__)
 
 
+def parse_alias_version(name: str, namespace: str) -> int | None:
+    """Version number from the single index name ``GET <index>/_alias`` answers with.
+
+    ES returns the INDEX as the key, not the alias:
+        {"ta_video_v2": {"aliases": {"ta_video": ...}}}   -> 2
+        {"ta_subtitle": {"aliases": {}}}                  -> None (never reindexed)
+    The old code stripped a character set here, so the plain name happened to come back
+    empty and mean "initial version"; with a real prefix removal that case has to be
+    stated, or an index that was never reindexed raises on startup.
+    """
+    if name == namespace:
+        return None
+
+    version_str = name.removeprefix(f"{namespace}_v")
+    if not version_str.isdigit():
+        raise ValueError(f"unexpected index name {name!r} for {namespace!r}")
+
+    return int(version_str)
+
+
 class MappingAction(Enum):
     """index action options"""
 
@@ -79,15 +99,7 @@ class ElasticIndex:
         if not alias_name:
             return None
 
-        version_str = alias_name[0].removeprefix(f"{self.index_namespace}_v")
-        if not version_str:
-            # is initial version
-            return None
-
-        if not version_str.isdigit():
-            raise ValueError("unexpected version_str: ", version_str)
-
-        return int(version_str)
+        return parse_alias_version(alias_name[0], self.index_namespace)
 
     def validate(self) -> tuple[MappingAction, set[str]]:
         """

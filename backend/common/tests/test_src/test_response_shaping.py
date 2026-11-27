@@ -172,6 +172,29 @@ class TestVersionParsing:
         assert ReleaseVersion._parse_version(raw) == expected
 
 
+class TestAliasVersion:
+    """ES answers GET <index>/_alias with the INDEX name as the key, not the alias."""
+
+    @pytest.mark.parametrize(
+        "name,namespace,expected",
+        [
+            ("ta_video_v2", "ta_video", 2),
+            ("ta_video_v12", "ta_video", 12),
+            ("ta_subtitle", "ta_subtitle", None),  # never reindexed
+        ],
+    )
+    def test_the_two_shapes(self, name, namespace, expected):
+        from appsettings.src.index_setup import parse_alias_version
+
+        assert parse_alias_version(name, namespace) == expected
+
+    def test_a_foreign_name_is_refused(self):
+        from appsettings.src.index_setup import parse_alias_version
+
+        with pytest.raises(ValueError):
+            parse_alias_version("something_else", "ta_video")
+
+
 class TestSearchHighlights:
     def test_a_highlight_without_a_subtitle_line(self):
         """the match can land on another field; subscripting it was a 500"""
