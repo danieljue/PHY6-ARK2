@@ -399,6 +399,8 @@ def test_a_stop_during_the_start_up_delay_ends_it(monkeypatch):
     task = object.__new__(_Task)
     monkeypatch.setattr(tasks_module.random, "randint", lambda a, b: 30, raising=True)
     monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
+    # the delay announces itself, which writes a progress message
+    monkeypatch.setattr(tasks_module, "RedisArchivist", _RecordingArchivist, raising=True)
     monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
 
     assert task._jitter_start() == "stopped"
