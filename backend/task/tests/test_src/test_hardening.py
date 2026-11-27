@@ -373,3 +373,49 @@ def test_a_channel_youtube_says_is_gone_still_deactivates(monkeypatch):
     reindex._reindex_single_channel("UC_test")
 
     assert deactivated == ["UC_test"]
+
+
+# --- a run must be addressable before it starts working ------------------------------------
+
+def test_a_stop_during_the_start_up_delay_ends_it(monkeypatch):
+    """The record was written after the jitter, so during the delay there was no task id
+    for the Stop button to address -- the run simply appeared not to be running."""
+    from task import tasks as tasks_module
+
+    class _Task(tasks_module.BaseTask):
+        name = "download_pending"
+
+        def is_stopped(self):
+            return True
+
+        def _build_message(self, level="info"):
+            return {}, "message:download:run:abc12345"
+
+    task = object.__new__(_Task)
+    task.request = type("R", (), {"periodic_task_name": "download_pending", "id": "x"})()
+    monkeypatch.setattr(tasks_module.random, "randint", lambda a, b: 30, raising=True)
+    monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
+    monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
+
+    assert task._jitter_start() == "stopped"
+
+
+def test_a_start_up_delay_with_no_stop_returns_the_delay(monkeypatch):
+    from task import tasks as tasks_module
+
+    class _Task(tasks_module.BaseTask):
+        name = "download_pending"
+
+        def is_stopped(self):
+            return False
+
+        def _build_message(self, level="info"):
+            return {}, "message:download:run:abc12345"
+
+    task = object.__new__(_Task)
+    task.request = type("R", (), {"periodic_task_name": "download_pending", "id": "x"})()
+    monkeypatch.setattr(tasks_module.random, "randint", lambda a, b: 0, raising=True)
+    monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
+    monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
+
+    assert task._jitter_start() == 0

@@ -9,6 +9,7 @@ Functionality:
 import logging
 
 import random
+import time
 from datetime import datetime, timezone
 from time import sleep
 
@@ -122,9 +123,21 @@ class BaseTask(Task):
             return 0
 
         delay = random.randint(0, window)
-        if delay:
-            logger.info(f"[task][{self.name}] scheduled start jitter: {delay}s")
-            sleep(delay)
+        if not delay:
+            return 0
+
+        logger.info(f"[task][{self.name}] scheduled start jitter: {delay}s")
+        self.send_progress(
+            ["Waiting to start", f"Starting in about {max(1, delay // 60)} min - Stop cancels"]
+        )
+        # Sliced, not one sleep: the record exists from before this call, so a stop pressed
+        # during the delay has something to address and must not wait it out.
+        deadline = time.monotonic() + delay
+        while time.monotonic() < deadline:
+            if self.is_stopped():
+                logger.info(f"[task][{self.name}] stop requested during start-up delay")
+                return "stopped"
+            sleep(min(5, max(0.0, deadline - time.monotonic())))
         return delay
 
     def send_progress(
@@ -175,8 +188,14 @@ def update_subscribed(self):
         self.send_progress(["Rescan already in progress."])
         return None
 
-    self._jitter_start()
+    # Record first, then jitter. Reversed, the run was invisible for up to half an hour:
+    # no record meant no task id on the tasks page, so there was nothing for a Stop button
+    # to address while the run sat in its start-up delay.
     manager.init(self)
+    if self._jitter_start():
+        # Stopped during the start-up delay. The record was just written, so it says so.
+        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        return "stopped by operator before start"
     handler = SubscriptionScanner(task=self)
     added = handler.scan()
     auto_start = handler.auto_start
@@ -211,8 +230,11 @@ def download_pending(self, auto_only=False):
         self.send_progress(["Download Queue is already running."])
         return None
 
-    self._jitter_start()
+    # Record first, then jitter: a run that exists has a task id for the Stop button.
     manager.init(self)
+    if self._jitter_start():
+        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        return
 
     # PHY6: never start a run that would eat the last of the pool. This is a pause,
     # not a skip - the queue keeps every item at status=pending.
@@ -287,8 +309,11 @@ def check_reindex(self, data=False, extract_videos=False):
         self.send_progress(["Reindex Queue is already running."])
         return
 
-    self._jitter_start()
+    # Record first, then jitter: a run that exists has a task id for the Stop button.
     manager.init(self)
+    if self._jitter_start():
+        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        return
     if not data:
         # started from scheduler
         populate = ReindexPopulate()
@@ -385,8 +410,11 @@ def thumbnail_check(self):
         self.send_progress(["Thumbnail check is already running."])
         return
 
-    self._jitter_start()
+    # Record first, then jitter: a run that exists has a task id for the Stop button.
     manager.init(self)
+    if self._jitter_start():
+        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        return
     thumbnail = ThumbValidator(task=self)
     thumbnail.validate()
     thumbnail.clean_up()
