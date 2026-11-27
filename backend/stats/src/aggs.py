@@ -69,17 +69,17 @@ class Video(AggBase):
         duration = int(aggregations["duration"]["value"])
         response = {
             "doc_count": aggregations["video_count"]["value"],
-            "media_size": int(aggregations["video_media_size"]["value"]),
+            "media_size": int(aggregations["video_media_size"]["value"] or 0),
             "duration": duration,
             "duration_str": get_duration_str(duration),
         }
         for bucket in aggregations["video_type"]["buckets"]:
-            duration = int(bucket["duration"].get("value"))
+            duration = int(bucket["duration"].get("value") or 0)
             response.update(
                 {
                     f"type_{bucket['key']}": {
                         "doc_count": bucket.get("doc_count"),
-                        "media_size": int(bucket["media_size"].get("value")),
+                        "media_size": int(bucket["media_size"].get("value") or 0),
                         "duration": duration,
                         "duration_str": get_duration_str(duration),
                     }
@@ -87,12 +87,12 @@ class Video(AggBase):
             )
 
         for bucket in aggregations["video_active"]["buckets"]:
-            duration = int(bucket["duration"].get("value"))
+            duration = int(bucket["duration"].get("value") or 0)
             response.update(
                 {
                     f"active_{bucket['key_as_string']}": {
                         "doc_count": bucket.get("doc_count"),
-                        "media_size": int(bucket["media_size"].get("value")),
+                        "media_size": int(bucket["media_size"].get("value") or 0),
                         "duration": duration,
                         "duration_str": get_duration_str(duration),
                     }

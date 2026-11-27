@@ -76,8 +76,16 @@ class YouTubeItem:
         self.json_data = source
 
     def upload_to_es(self):
-        """add json_data to elastic"""
-        _, _ = ElasticWrap(self.es_path).put(self.json_data, refresh=True)
+        """add json_data to elastic; returns the HTTP status
+
+        The status used to be thrown away, which made a rejected write indistinguishable
+        from a stored one: the caller carried on believing the document was saved and
+        nothing retried. Callers that report success check this now.
+        """
+        data, status = ElasticWrap(self.es_path).put(self.json_data, refresh=True)
+        if status not in (200, 201):
+            logger.error(f"{self.youtube_id}: index write failed ({status}) {data}")
+        return status
 
     def deactivate(self):
         """deactivate document in es"""

@@ -194,8 +194,14 @@ class TaskManager:
         return cleared
 
     def is_stopped(self, task_id):
-        """check if task_id has received STOP command"""
-        task = self.get_task(task_id)
+        """check if task_id has received STOP command
+
+        A record can be missing -- expired, cleared, or never written -- and this is called
+        inside the download loop on every video. Reading .get() off None killed the run
+        instead of answering the question, so the absence of a record now means "not
+        stopped" rather than an AttributeError.
+        """
+        task = self.get_task(task_id) or {}
 
         return task.get("command") == "STOP"
 

@@ -153,7 +153,9 @@ def fix_subtitles(yt_id: str) -> str:
     video.check_subtitles()
     subs = video.json_data.get("subtitles") or []
     if subs:
-        video.upload_to_es()
+        write_status = video.upload_to_es()
+        if write_status not in (200, 201):
+            return f"es-write-failed ({write_status})"
         return f"ok ({len(subs)} tracks)"
     if wanted:
         return f"captions-listed-but-fetch-failed ({len(wanted)})"

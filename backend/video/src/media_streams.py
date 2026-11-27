@@ -54,12 +54,12 @@ class MediaStreamExtractor:
 
         self.metadata.append(
             {
-                "bitrate": int(stream.get("bit_rate", 0)),
-                "codec": stream["codec_name"],
-                "height": stream["height"],
-                "index": stream["index"],
+                "bitrate": int(stream.get("bit_rate") or 0),
+                "codec": stream.get("codec_name", "undefined"),
+                "height": stream.get("height", 0),
+                "index": stream.get("index", 0),
                 "type": "video",
-                "width": stream["width"],
+                "width": stream.get("width", 0),
             }
         )
 
@@ -67,7 +67,7 @@ class MediaStreamExtractor:
         """extract audio metadata"""
         self.metadata.append(
             {
-                "bitrate": int(stream.get("bit_rate", 0)),
+                "bitrate": int(stream.get("bit_rate") or 0),
                 "codec": stream.get("codec_name", "undefined"),
                 "index": stream["index"],
                 "type": "audio",

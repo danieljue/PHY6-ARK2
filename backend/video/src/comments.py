@@ -39,6 +39,11 @@ class Comments:
 
         comments_raw, channel_id = self.get_yt_comments()
         if not comments_raw and not channel_id:
+            # No comments and no channel id together means the extract never happened:
+            # a video with comments turned off still reports a channel. Marked so the
+            # caller can put the video back instead of treating it as answered.
+            self.fetch_failed = True
+            logger.info(f"{self.youtube_id}: comment extract failed")
             return
 
         self.format_comments(comments_raw)
@@ -148,15 +153,28 @@ class Comments:
         return cleaned_comment
 
     def upload_comments(self):
-        """upload comments to es"""
+        """upload comments to es; returns the write status
+
+        The count on the video document used to be bumped whether or not the comments
+        themselves landed, so the archive could show "412 comments" with nothing behind
+        it. The count follows the evidence now.
+        """
         logger.info(f"{self.youtube_id}: upload comments")
-        _, _ = ElasticWrap(self.es_path).put(self.json_data)
+        data, status = ElasticWrap(self.es_path).put(self.json_data)
+        if status not in (200, 201):
+            logger.error(f"{self.youtube_id}: comment index write failed ({status}) {data}")
+            return status
 
         vid_path = f"ta_video/_update/{self.youtube_id}"
-        data = {
+        update = {
             "doc": {"comment_count": len(self.json_data["comment_comments"])}
         }
-        _, _ = ElasticWrap(vid_path).post(data=data)
+        _, update_status = ElasticWrap(vid_path).post(data=update)
+        if update_status not in (200, 201):
+            logger.error(
+                f"{self.youtube_id}: comment count update failed ({update_status})"
+            )
+        return status
 
     def delete_comments(self):
         """delete comments from es"""
@@ -203,6 +221,9 @@ class CommentList:
     def __init__(self, task=False):
         self.task = task
         self.config = AppConfig().config
+        # Set when YouTube could not be asked at all. "No comments came back" and "we never
+        # got an answer" look identical afterwards, and only one of them is a result.
+        self.fetch_failed = False
 
     def add(self, video_ids: list[str]) -> None:
         """add list of videos to get comments, if enabled in config"""
@@ -232,6 +253,12 @@ class CommentList:
                     logger.info(f"comments for {youtube_id} deferred, YouTube busy")
                     break
                 comment.build_json()
+            if comment.fetch_failed:
+                # get_next popped this id, so leaving it out would lose it. Put it back and
+                # stop the pass rather than spin on a YouTube that is refusing.
+                queue.requeue(youtube_id, idx)
+                logger.info(f"comments for {youtube_id} deferred, extract failed")
+                break
             if comment.json_data:
                 comment.upload_comments()
 

@@ -78,9 +78,15 @@ class ChannelApiListView(ApiBaseView):
             return Response({"message": message}, status=400)
 
         pending = []
-        for channel_item in to_add:
-            channel_id = channel_item["channel_id"]
-            if channel_item["channel_subscribed"]:
+        for position, channel_item in enumerate(to_add):
+            # Indexing the request body directly turned one malformed entry into a 500 and
+            # left the client no way to know which. Name the entry instead.
+            channel_id = (channel_item or {}).get("channel_id")
+            if not channel_id:
+                message = f"item {position}: missing channel_id"
+                logger.info(message)
+                return Response({"message": message}, status=400)
+            if (channel_item or {}).get("channel_subscribed"):
                 pending.append(channel_id)
             else:
                 self._unsubscribe(channel_id)

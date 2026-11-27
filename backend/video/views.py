@@ -228,6 +228,11 @@ class VideoProgressView(ApiBaseView):
             expire = False
 
         current_progress.update({"watched": watched})
+        if not expire:
+            # Unwatched playback progress used to be written with no expiry at all: one key
+            # per viewer per video, growing forever. A month is longer than anyone resumes
+            # from and shorter than forever.
+            expire = 30 * 24 * 60 * 60
         if position > 5:
             redis_con.set_message(key, current_progress, expire=expire)
 

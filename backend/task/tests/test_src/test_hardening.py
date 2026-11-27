@@ -1,0 +1,245 @@
+"""Regression tests for the honesty and robustness passes.
+
+Each test here is one way the archive could previously lie about what it had done, or die
+on a value it should have tolerated. They are grouped because they share one subject: a
+claim must be backed by evidence, and a missing piece of evidence must not be a crash.
+"""
+
+import pathlib
+
+import pytest
+
+from common.src import index_generic
+from stats.src.aggs import Video as VideoAggs
+from task.src import tasks as tasks_module
+from task.src.task_manager import TaskManager
+from video.src.media_streams import MediaStreamExtractor
+
+
+# --- a missing record is not a crash -------------------------------------------------------
+
+def test_a_stop_check_on_a_missing_record_answers_no(monkeypatch):
+    """is_stopped runs on every video in the download loop; a cleaned-up record used to
+    raise AttributeError and take the run down with it."""
+    monkeypatch.setattr(TaskManager, "get_task", lambda self, task_id: None, raising=True)
+
+    assert TaskManager().is_stopped("no-such-task") is False
+
+
+def test_a_stop_command_is_still_read(monkeypatch):
+    monkeypatch.setattr(
+        TaskManager, "get_task", lambda self, task_id: {"command": "STOP"}, raising=True
+    )
+
+    assert TaskManager().is_stopped("t") is True
+
+
+# --- an unguarded index into a list of options ---------------------------------------------
+
+def test_a_move_for_a_video_that_is_not_in_the_playlist_changes_nothing():
+    """get_video_index answers -1, and -1 is a valid index: the previous code popped the
+    last entry of the playlist and saved the result."""
+    from playlist.src.index import YoutubePlaylist
+
+    playlist = object.__new__(YoutubePlaylist)
+    entries = [{"youtube_id": "aaa", "idx": 0}, {"youtube_id": "bbb", "idx": 1}]
+    playlist.youtube_id = "PL_test"
+    playlist.json_data = {"playlist_entries": [dict(i) for i in entries]}
+    playlist.get_from_es = lambda: playlist.json_data
+
+    assert playlist.move_video("not-here", "up") is False
+    assert [i["youtube_id"] for i in playlist.json_data["playlist_entries"]] == ["aaa", "bbb"]
+
+
+# --- empty aggregation buckets ------------------------------------------------------------
+
+class _NullVideoAggs(VideoAggs):
+    """An ES answer where the buckets exist but their values are null, which is what an
+    aggregation over documents missing the field returns."""
+
+    def get(self):
+        return {
+            "video_count": {"value": 1},
+            "video_media_size": {"value": None},
+            "duration": {"value": None},
+            "video_type": [
+                {"key": "videos", "doc_count": 1, "duration": {"value": None}, "media_size": {"value": None}}
+            ],
+            "video_active": [
+                {
+                    "key": "2026-11",
+                    "key_as_string": "November 2026",
+                    "doc_count": 1,
+                    "duration": {"value": None},
+                    "media_size": {"value": None},
+                }
+            ],
+        }
+
+
+def test_null_aggregation_values_are_zero_not_a_crash(monkeypatch):
+    """int(None) used to take the whole dashboard down when a bucket had nothing to add."""
+    monkeypatch.setattr(_NullVideoAggs, "get_duration_str", lambda self, value: "0s", raising=False)
+
+    response = _NullVideoAggs().process()
+
+    assert response["media_size"] == 0
+    assert response["duration"] == 0
+    assert response["type_videos"]["media_size"] == 0
+    assert response["active_November 2026"]["duration"] == 0
+
+
+# --- metadata that is absent rather than malformed ----------------------------------------
+
+def test_a_video_without_an_upload_date_raises_something_readable():
+    """It was a KeyError with no message; the error the caller already handles is the
+    ValueError below it."""
+    from video.src.index import YoutubeVideo
+
+    video = object.__new__(YoutubeVideo)
+    video.youtube_id = "abc12345678"
+    video.youtube_meta = {"id": "abc12345678"}
+
+    with pytest.raises(ValueError, match="Could not extract published date"):
+        video._build_published()
+
+
+def test_a_partial_video_stream_does_not_raise(monkeypatch):
+    """yt metadata carries streams with no height or width; indexing them killed the
+    document build."""
+    extractor = MediaStreamExtractor.__new__(MediaStreamExtractor)
+    extractor.metadata = []
+
+    extractor._extract_video_metadata({"bit_rate": 1000, "codec_type": "video"})
+
+    assert extractor.metadata[0]["height"] == 0
+    assert extractor.metadata[0]["codec"] == "undefined"
+
+
+# --- a write that failed is not a write that happened -------------------------------------
+
+class _FakePut:
+    def __init__(self, status):
+        self.status = status
+        self.seen = []
+
+    def put(self, data, refresh=False):
+        self.seen.append(data)
+        return {"error": "rejected"}, self.status
+
+
+def test_an_index_write_returns_its_status(monkeypatch):
+    """The status used to be discarded, so a rejected write looked stored."""
+    fake = _FakePut(400)
+
+    class _Doc(index_generic.YouTubeItem):
+        pass
+
+    doc = object.__new__(_Doc)
+    doc.youtube_id = "abc12345678"
+    doc.es_path = "ta_video/_doc/abc12345678"
+    doc.json_data = {"title": "x"}
+
+    monkeypatch.setattr(index_generic, "ElasticWrap", lambda path: fake, raising=True)
+
+    assert doc.upload_to_es() == 400
+
+
+def test_a_successful_write_returns_its_status(monkeypatch):
+    class _Doc(index_generic.YouTubeItem):
+        pass
+
+    doc = object.__new__(_Doc)
+    doc.youtube_id = "abc12345678"
+    doc.es_path = "ta_video/_doc/abc12345678"
+    doc.json_data = {"title": "x"}
+
+    monkeypatch.setattr(index_generic, "ElasticWrap", lambda path: _FakePut(200), raising=True)
+
+    assert doc.upload_to_es() == 200
+
+
+# --- messages that outlive their run -------------------------------------------------------
+
+class _RecordingArchivist:
+    writes = []
+
+    def set_message(self, key, message, expire=False, save=False):
+        _RecordingArchivist.writes.append({"key": key, "expire": expire})
+
+
+def test_progress_and_start_messages_carry_an_expiry(monkeypatch):
+    """Without one, "New task received." outlives the task and the UI shows work that
+    stopped an hour ago."""
+    _RecordingArchivist.writes = []
+    monkeypatch.setattr(tasks_module, "RedisArchivist", _RecordingArchivist, raising=True)
+
+    class _Task(tasks_module.BaseTask):
+        name = "download_pending"
+
+        def _build_message(self, level="info"):
+            return {"messages": []}, "message:download:run:abc12345"
+
+    task = object.__new__(_Task)
+    task.send_progress(["Downloading"])
+    task.before_start("task-id", (), {})
+
+    assert len(_RecordingArchivist.writes) == 2
+    for write in _RecordingArchivist.writes:
+        assert write["expire"], write
+
+
+# --- queue items that must not be dropped -------------------------------------------------
+
+def test_a_failed_comment_extract_puts_the_video_back(monkeypatch):
+    """get_next pops; an extract failure used to look exactly like a video with no comments
+    and the id was simply gone."""
+    from video.src import comments as comments_module
+
+    requeued = []
+    popped = [("vid12345678", 1.0), (None, None)]
+
+    class _Queue:
+        def __init__(self, key):
+            pass
+
+        def max_score(self):
+            return 2
+
+        def get_next(self):
+            return popped.pop(0)
+
+        def requeue(self, youtube_id, idx):
+            requeued.append(youtube_id)
+
+    class _Comment:
+        def __init__(self, youtube_id, config=None):
+            self.youtube_id = youtube_id
+            self.json_data = {}
+            self.fetch_failed = True
+
+        def build_json(self):
+            pass
+
+    monkeypatch.setattr(comments_module, "RedisQueue", _Queue, raising=True)
+    monkeypatch.setattr(comments_module, "Comments", _Comment, raising=True)
+    monkeypatch.setattr(comments_module, "throttle_evade", lambda *a, **k: None, raising=True)
+
+    handler = object.__new__(comments_module.CommentList)
+    handler.task = False
+    handler.config = {"downloads": {"comment_max": None}}
+
+    class _Gate:
+        acquired = True
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(comments_module, "YouTubeGate", _Gate, raising=True)
+
+    handler.index()
+
+    assert requeued == ["vid12345678"]

@@ -166,8 +166,35 @@ class VideoDownloader(DownloaderBase):
             RedisQueue(self.VIDEO_QUEUE).add(youtube_id)
 
             self._notify(video_data, "Move downloaded file to archive")
-            self.move_to_archive(vid_dict)
-            self._delete_from_pending(youtube_id)
+            # The commit is guarded because an exception here used to end the entire run:
+            # a file was downloaded, indexed, and then move_to_archive raised, killing the
+            # task mid-loop and leaving a PENDING record behind that stopped every later
+            # start ("download queue already running") for hours. One video that cannot be
+            # filed must not take the archive offline.
+            try:
+                self.move_to_archive(vid_dict)
+                self._delete_from_pending(youtube_id)
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.error(f"[download] commit failed for {youtube_id}: {exc}")
+                if self._archived_yet(youtube_id):
+                    # The file landed even though the commit complained. Say so and keep
+                    # the video rather than downloading it again.
+                    logger.warning(
+                        f"[download] {youtube_id} is in the archive despite that error"
+                    )
+                    self._delete_from_pending(youtube_id)
+                else:
+                    failed += 1
+                    self.evader.recent_failure()
+                    if self.task:
+                        self.task.send_progress(
+                            ["Commit failed", f"{youtube_id}: {exc} - left queued"],
+                            level="error",
+                        )
+                    # Stop this run instead of retrying the same video in a hot loop; it
+                    # stays queued and the next run picks it up.
+                    self._reset_auto()
+                    break
             # Write the .info.json sidecar immediately, so a new video has its
             # metadata next to the media from the moment it lands. A sidecar
             # failure must never fail the download itself.
@@ -362,7 +389,24 @@ class VideoDownloader(DownloaderBase):
     def _delete_from_pending(youtube_id):
         """delete downloaded video from pending index if its there"""
         path = f"ta_download/_doc/{youtube_id}?refresh=true"
-        _, _ = ElasticWrap(path).delete()
+        data, status = ElasticWrap(path).delete()
+        if status not in (200, 404):
+            # It stays queued and would be downloaded twice. Loud, not silent.
+            logger.error(
+                f"[download] could not clear {youtube_id} from the queue: {status} {data}"
+            )
+
+    @staticmethod
+    def _archived_yet(youtube_id) -> bool:
+        """Is this video actually in the archive, media and all?
+
+        Used to decide what a failed commit means: if the file is there, the error was
+        noise and the video is done; if it is not, the video stays queued.
+        """
+        data, status = ElasticWrap(f"ta_video/_doc/{youtube_id}").get()
+        if status != 200:
+            return False
+        return bool(((data or {}).get("_source") or {}).get("media_url"))
 
     def _reset_auto(self):
         """reset autostart to defaults after queue stop"""

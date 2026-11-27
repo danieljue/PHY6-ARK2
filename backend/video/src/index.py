@@ -263,7 +263,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
             except (TypeError, ValueError):
                 pass
 
-        upload_date = self.youtube_meta["upload_date"]
+        upload_date = self.youtube_meta.get("upload_date")
         if not upload_date:
             raise ValueError(
                 f"Could not extract published date for {self.youtube_id}"

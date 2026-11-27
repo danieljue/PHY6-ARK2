@@ -37,6 +37,10 @@ logger = logging.getLogger(__name__)
 
 
 class BaseTask(Task):
+    # How long a progress message may outlive its last write. Longer than any gap between
+    # two progress writes, short enough that a dead run stops looking alive.
+    MESSAGE_TTL = 1800
+
     """base class to inherit each class from"""
 
     # pylint: disable=abstract-method
@@ -83,7 +87,10 @@ class BaseTask(Task):
         logger.info(f"{self.name} create callback")
         message, key = self._build_message()
         message.update({"messages": ["New task received."]})
-        RedisArchivist().set_message(key, message)
+        # Expiry, always: without one this key outlives the run and the UI shows "New task
+        # received." for a task that died an hour ago. It also lets a dead record vanish
+        # instead of sitting there looking like work in progress.
+        RedisArchivist().set_message(key, message, expire=self.MESSAGE_TTL)
 
     def after_return(self, status, retval, task_id, args, kwargs, einfo):
         """callback after task returns"""
@@ -139,7 +146,7 @@ class BaseTask(Task):
         if title:
             message["title"] = title
 
-        RedisArchivist().set_message(key, message)
+        RedisArchivist().set_message(key, message, expire=self.MESSAGE_TTL)
 
     def _build_message(self, level="info"):
         """build message dict"""

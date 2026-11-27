@@ -413,7 +413,13 @@ class YoutubePlaylist(YouTubeItem):
         """move video within custion playlist based on action"""
         self.get_from_es()
         video_index = self.get_video_index(video_id)
-        playlist = self.json_data["playlist_entries"]
+        if video_index < 0:
+            # get_video_index answers -1 for "not here", and -1 is a perfectly valid index
+            # into the last entry: moving a video that was never in the playlist used to
+            # pop somebody else's video, reinsert it somewhere else and save that.
+            logger.warning(f"{self.youtube_id}: {video_id} is not in this playlist")
+            return False
+        playlist = self.json_data.get("playlist_entries") or []
         item = playlist[video_index]
         playlist.pop(video_index)
         if action == "remove":
