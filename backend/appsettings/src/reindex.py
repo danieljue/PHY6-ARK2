@@ -402,6 +402,14 @@ class Reindex(ReindexBase):
         # get new
         channel.get_from_youtube()
         if not channel.youtube_meta:
+            if channel.deferred:
+                # Nothing was learned about this channel: the gate was held by a download.
+                # Deactivating here marks a healthy channel and every one of its videos
+                # inactive, which is a verdict nobody reached.
+                logger.info(
+                    f"{channel_id}: channel refresh deferred, YouTube busy - left active"
+                )
+                return
             channel.deactivate()
             channel.get_from_es()
             channel.sync_to_videos()
@@ -432,6 +440,9 @@ class Reindex(ReindexBase):
             return
 
         is_active = playlist.update_playlist()
+        if is_active is None:
+            logger.info(f"{playlist_id}: playlist refresh deferred, YouTube busy - left active")
+            return
         if not is_active:
             playlist.deactivate()
             return

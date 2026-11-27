@@ -17,6 +17,11 @@ from user.src.user_config import UserConfig
 logger = logging.getLogger(__name__)
 
 
+#: Set on .error when a request never reached YouTube because the gate was held. Callers
+#: must not read a deferred request as an answer about the thing they asked for.
+YOUTUBE_BUSY = "youtube busy"
+
+
 class YouTubeItem:
     """base class for youtube"""
 
@@ -61,12 +66,21 @@ class YouTubeItem:
         # fetches metadata inside its own hold still works.
         with YouTubeGate() as gate:
             if not gate.acquired:
-                self.error = "youtube busy"
+                self.error = YOUTUBE_BUSY
                 logger.info(f"{self.youtube_id}: metadata deferred, YouTube busy")
                 return
             self.youtube_meta, self.error = YtWrap(
                 obs_request, self.config
             ).extract(url)
+
+    @property
+    def deferred(self) -> bool:
+        """True when YouTube was never asked, because another request held the gate.
+
+        This is the difference between "the channel is gone" and "we did not find out yet",
+        and one of those used to deactivate a healthy channel.
+        """
+        return self.error == YOUTUBE_BUSY
 
     def get_from_es(self, print_error: bool = True) -> None:
         """get indexed data from elastic search"""

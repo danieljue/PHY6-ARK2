@@ -255,3 +255,121 @@ def test_a_failed_comment_extract_puts_the_video_back(monkeypatch):
     handler.index()
 
     assert requeued == ["vid12345678"]
+
+
+# --- a deferred request is not an answer ---------------------------------------------------
+
+def test_deferred_means_youtube_was_never_asked():
+    from common.src.index_generic import YOUTUBE_BUSY, YouTubeItem
+
+    item = object.__new__(YouTubeItem)
+    item.error = YOUTUBE_BUSY
+
+    assert item.deferred is True
+
+    item.error = "ERROR: [youtube] x: This video is unavailable"
+    assert item.deferred is False
+
+
+def test_a_deferred_playlist_refresh_returns_no_verdict():
+    """A reindex that overlaps a download used to deactivate a healthy playlist, because
+    "could not ask" and "does not exist" both arrived as False."""
+    from playlist.src.index import YoutubePlaylist
+
+    playlist = object.__new__(YoutubePlaylist)
+    playlist.youtube_id = "PL_test"
+    playlist.error = "youtube busy"
+    playlist.json_data = False
+    playlist.build_json = lambda scrape=False: None
+
+    assert playlist.update_playlist() is None
+
+
+def test_a_vanished_playlist_is_still_deactivated():
+    from playlist.src.index import YoutubePlaylist
+
+    playlist = object.__new__(YoutubePlaylist)
+    playlist.youtube_id = "PL_test"
+    playlist.error = "ERROR: [youtube] PL_test: The playlist does not exist"
+    playlist.json_data = False
+    playlist.build_json = lambda scrape=False: None
+
+    assert playlist.update_playlist() is False
+
+
+def test_a_deferred_channel_refresh_leaves_the_channel_active(monkeypatch):
+    """Deactivating on a busy gate marked a healthy channel and every one of its videos
+    inactive -- a verdict nothing had reached."""
+    from appsettings.src import reindex as reindex_module
+
+    deactivated = []
+
+    class _Channel:
+        json_data = {"channel_subscribed": True}
+
+        def __init__(self, channel_id):
+            self.channel_id = channel_id
+            self.youtube_meta = False
+            self.error = "youtube busy"
+
+        def get_from_es(self):
+            pass
+
+        def get_from_youtube(self):
+            pass
+
+        @property
+        def deferred(self):
+            return True
+
+        def deactivate(self):
+            deactivated.append(self.channel_id)
+
+        def sync_to_videos(self):
+            deactivated.append(f"sync:{self.channel_id}")
+
+    monkeypatch.setattr(reindex_module, "YoutubeChannel", _Channel, raising=True)
+
+    reindex = object.__new__(reindex_module.Reindex)
+    reindex.config = {}
+    reindex._reindex_single_channel("UC_test")
+
+    assert deactivated == []
+
+
+def test_a_channel_youtube_says_is_gone_still_deactivates(monkeypatch):
+    from appsettings.src import reindex as reindex_module
+
+    deactivated = []
+
+    class _Channel:
+        json_data = {"channel_subscribed": True}
+
+        def __init__(self, channel_id):
+            self.channel_id = channel_id
+            self.youtube_meta = False
+            self.error = "ERROR: [youtube] UC_test: This channel does not exist"
+
+        def get_from_es(self):
+            pass
+
+        def get_from_youtube(self):
+            pass
+
+        @property
+        def deferred(self):
+            return False
+
+        def deactivate(self):
+            deactivated.append(self.channel_id)
+
+        def sync_to_videos(self):
+            pass
+
+    monkeypatch.setattr(reindex_module, "YoutubeChannel", _Channel, raising=True)
+
+    reindex = object.__new__(reindex_module.Reindex)
+    reindex.config = {}
+    reindex._reindex_single_channel("UC_test")
+
+    assert deactivated == ["UC_test"]

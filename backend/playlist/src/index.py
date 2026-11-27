@@ -234,6 +234,11 @@ class YoutubePlaylist(YouTubeItem):
         """update metadata for playlist with data from YouTube"""
         self.build_json(scrape=True)
         if not self.json_data:
+            if self.deferred:
+                # The gate was held, so nothing was learned. Returning False here gets the
+                # playlist deactivated by a reindex that merely overlapped a download.
+                logger.info(f"{self.youtube_id}: playlist refresh deferred, YouTube busy")
+                return None
             # return false to deactivate
             return False
 
