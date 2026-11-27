@@ -6,7 +6,7 @@
 # This file value is only used to (a) seed the superuser on a FRESH database and
 # (b) seed Django's SECRET_KEY. Running this gives you a dead credential.
 #
-# It authenticates with the existing automation key on this PC
+# It authenticates with the automation key configured in deploy/ops/ops.env
 # (passwordless sudo on the NAS), so it needs no SSH login of your own.
 #
 #   WSL:      bash /srv/archive/deploy/ops/get-ta-password.sh
@@ -18,17 +18,23 @@
 
 set -euo pipefail
 
-NAS_HOST="192.0.2.10"
-NAS_USER="admin"
-ENV_FILE="/srv/archive/.env"
+# Nothing personal is committed. Put these in deploy/ops/ops.env (git-ignored, mode 600):
+#   NAS_HOST=<address>  NAS_USER=<ssh user>  NAS_KEY=<path to the ssh private key>
+#   ENV_FILE=<path to the stack .env on the NAS>
+_ops_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+[ -r "$_ops_dir/ops.env" ] && . "$_ops_dir/ops.env"
+: "${NAS_HOST:?set NAS_HOST in deploy/ops/ops.env}"
+: "${NAS_USER:?set NAS_USER in deploy/ops/ops.env}"
+ENV_FILE=${ENV_FILE:-/srv/archive/.env}
+NAS_KEY=${NAS_KEY:-}
 
 # The key lives on the Windows side. WSL sees it under /mnt/c, git-bash under ~.
-if [ -r ~/.ssh/id_ed25519 ]; then
-  SRC_KEY="~/.ssh/id_ed25519"
+if [ -n "$NAS_KEY" ] && [ -r "$NAS_KEY" ]; then
+  SRC_KEY="$NAS_KEY"
 elif [ -r "${HOME}/.ssh/id_ed25519" ]; then
   SRC_KEY="${HOME}/.ssh/id_ed25519"
 else
-  echo "ERROR: cannot find id_ed25519 (looked in /mnt/c/Users/operator/.ssh and ~/.ssh)" >&2
+  echo "ERROR: cannot find an ssh key (set NAS_KEY in deploy/ops/ops.env)" >&2
   exit 1
 fi
 

@@ -8,7 +8,7 @@ SCRIPT="$1"
 T=$(mktemp -d /tmp/beattest.XXXXXX)
 DEST="$T/backups/beat"
 LOG="$T/beat.log"
-DB=/srv/archive/data/cache/db.sqlite3
+DB=${BEAT_DB:-/srv/archive/data/cache/db.sqlite3}
 pass=0; fail=0
 ok()  { printf '  PASS  %s%s\n' "$1" "${2:+  ($2)}"; pass=$((pass+1)); }
 bad() { printf '  FAIL  %s%s\n' "$1" "${2:+  ($2)}"; fail=$((fail+1)); }

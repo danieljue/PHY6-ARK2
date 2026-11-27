@@ -38,8 +38,8 @@ Vault: `(private ops notes)\`
 
 ## Secrets
 
-**Never in this repository.** They live in `$SECRETS_DIR\` (outside all git repos) and on the NAS at
-`/srv/archive/.env` (mode `600 root:root`).
+**Never in this repository.** They live in a secrets directory outside every git repository and on the NAS at
+the stack's `.env` next to the compose file (mode `600 root:root`).
 
 `compose-v060-vpn.yaml` reads them from `.env` via `${VAR}` interpolation — `docker inspect` would
 otherwise expose them.
@@ -151,8 +151,8 @@ Nothing to do by hand any more — commit it and run a deploy; gate 1b installs 
 must install it without a deploy:
 
 ```sh
-scp deploy/compose-v060-vpn.yaml nas:/tmp/
-ssh nas 'sudo cp -a /srv/archive/compose-v060-vpn.yaml{,.bak-manual} && \
-  sudo cp /tmp/compose-v060-vpn.yaml /srv/archive/ && \
-  sudo docker compose -f /srv/archive/compose-v060-vpn.yaml config -q'
+scp deploy/compose-v060-vpn.yaml "$HOST":/tmp/
+ssh "$HOST" 'sudo cp -a "$STACK"/compose-v060-vpn.yaml{,.bak-manual} && \
+  sudo cp /tmp/compose-v060-vpn.yaml "$STACK"/ && \
+  sudo docker compose -f "$STACK"/compose-v060-vpn.yaml config -q'
 ```

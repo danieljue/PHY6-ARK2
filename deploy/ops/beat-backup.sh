@@ -3,7 +3,7 @@
 #
 # WHY
 # ---
-# /srv/archive/data/cache/db.sqlite3 holds every scheduled task, every application
+# The beat database holds every scheduled task, every application
 # setting (downloads.dl_order, the whitelists) and every queue-priority rule.
 # redeploy.sh takes a snapshot before each deploy, which is the right moment - but
 # deploys can be days apart, and the file changes continuously. This takes one on a
@@ -36,7 +36,7 @@
 #   3  backup or integrity check failed (existing backups untouched)
 #
 # CONFIG (env, all optional)
-#   BEAT_DB           source            default /srv/archive/data/cache/db.sqlite3
+#   BEAT_DB           source            default /srv/archive/cache/db.sqlite3
 #   BEAT_BACKUP_DIR   destination       default .../tubearchivist/backups/beat
 #   BEAT_BACKUP_KEEP  how many to keep  default 96  (= 24 h at */15)
 #   BEAT_BACKUP_LOG   log file          default /root/phy6-beat-backup.log
@@ -44,8 +44,20 @@
 
 set -eu
 
-DB="${BEAT_DB:-/srv/archive/data/cache/db.sqlite3}"
-DEST="${BEAT_BACKUP_DIR:-/srv/archive/backups/beat}"
+# Site configuration from deploy/ops/ops.env next to this script (git-ignored) when present;
+# anything already in the environment wins. Nothing host-specific is committed.
+_self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || _self_dir=
+if [ -n "${_self_dir:-}" ] && [ -r "$_self_dir/ops.env" ]; then
+    set -a
+    . "$_self_dir/ops.env"
+    set +a
+fi
+
+DB="${BEAT_DB:-/srv/archive/cache/db.sqlite3}"
+# The destination follows the checkout this script lives in; override with BEAT_BACKUP_DIR.
+_ops_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P)
+_stack=$(dirname -- "$(dirname -- "$_ops_dir")")
+DEST="${BEAT_BACKUP_DIR:-$_stack/backups/beat}"
 KEEP="${BEAT_BACKUP_KEEP:-96}"
 LOG="${BEAT_BACKUP_LOG:-/root/phy6-beat-backup.log}"
 PYTHON="${PYTHON:-python3}"

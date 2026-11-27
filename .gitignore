@@ -28,3 +28,6 @@ db.sqlite3
 
 # runtime logs and scratch from deploy/ops scripts -- never part of a release
 deploy/ops/data/
+
+# PHY6: host configuration for the deployment scripts (see ops.env.example)
+deploy/ops/ops.env

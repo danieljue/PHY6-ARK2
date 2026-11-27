@@ -26,8 +26,17 @@
 
 set -eu
 
-STACK_DIR=${STACK_DIR:-/srv/archive}
-APP_DIR=${APP_DIR:-$STACK_DIR/app-v060}
+# Site configuration from deploy/ops/ops.env next to this script (git-ignored) when present;
+# anything already in the environment wins. Nothing host-specific is committed.
+_self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || _self_dir=
+if [ -n "${_self_dir:-}" ] && [ -r "$_self_dir/ops.env" ]; then
+    set -a
+    . "$_self_dir/ops.env"
+    set +a
+fi
+
+APP_DIR=${PHY6_APP_DIR:-${APP_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd -P)}}
+STACK_DIR=${PHY6_STACK_DIR:-${STACK_DIR:-$(dirname -- "${APP_DIR:-/nonexistent}")}}
 AUDIT=${AUDIT:-$STACK_DIR/deploy-history.jsonl}
 SRC=${SRC:-$APP_DIR/backend}
 CT_WEB=${CT_WEB:-ta-v060}

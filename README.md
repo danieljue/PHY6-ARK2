@@ -1,3 +1,28 @@
+# PHY6 ARK2
+
+**A fork of [TubeArchivist](https://github.com/tubearchivist/tubearchivist), forked from
+v0.6.0.** TubeArchivist is a self-hosted YouTube archive by the TubeArchivist project; all of
+the application design and the vast majority of this code is theirs. This fork keeps their
+licence (GPL-3.0, see [LICENSE](LICENSE)) and their attribution.
+
+What this fork adds, on top of v0.6.0:
+
+- curated acquisition instead of completeness: a per-hour download ceiling, a shared YouTube
+  gate, jittered schedules and pacing so the archive looks like ordinary traffic
+- an honest task layer: every run records why it stopped, a refused write is never reported as
+  a success, and abandoned runs are reconciled instead of sitting in the UI as if alive
+- speech recognition for videos with no caption track (faster-whisper, additive only — existing
+  captions are never touched)
+- a citation cue map so a search hit points at the second it was spoken
+- deployment and operations scripts under `deploy/` (site-specific values live in a git-ignored
+  `deploy/ops/ops.env`, never here)
+
+**Not affiliated with the TubeArchivist project.** Please do not report bugs in this fork
+upstream; open them here instead. Upstream documentation at
+[docs.tubearchivist.com](https://docs.tubearchivist.com/) still applies to most of the UI.
+
+---
+
 ![Tube Archivist](assets/tube-archivist-front.jpg?raw=true "Tube Archivist Banner")
 [*more screenshots and video*](SHOWCASE.MD)
 

@@ -24,8 +24,18 @@
 
 set -eu
 
-STACK_DIR=/srv/archive
-APP_DIR=$STACK_DIR/app-v060
+# Site configuration from deploy/ops/ops.env next to this script (git-ignored) when present;
+# anything already in the environment wins. Nothing host-specific is committed.
+_self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || _self_dir=
+if [ -n "${_self_dir:-}" ] && [ -r "$_self_dir/ops.env" ]; then
+    set -a
+    . "$_self_dir/ops.env"
+    set +a
+fi
+
+APP_DIR=${PHY6_APP_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd -P)}
+STACK_DIR=${PHY6_STACK_DIR:-$(dirname -- "${APP_DIR:-/nonexistent}")}
+[ -d "$APP_DIR/backend" ] || { echo "cutover-tiers: set PHY6_APP_DIR" >&2; exit 78; }
 COMPOSE=$STACK_DIR/compose-v060-vpn.yaml
 FE_DIR=$STACK_DIR/frontend
 CT=ta-v060
@@ -57,7 +67,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$(id -u)" != 0 ]; then
-    die "run as root on the NAS (docker needs it): ssh nas \"sudo sh $0\""
+    die "run as root on the NAS (docker needs it): ssh <nas> \"sudo sh $0\""
 fi
 [ -d "$APP_DIR" ] || die "$APP_DIR does not exist"
 docker inspect "$CT" >/dev/null 2>&1 || die "$CT is not running - nothing to migrate"

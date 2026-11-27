@@ -76,8 +76,8 @@ services:
     ulimits:
       memlock: {soft: -1, hard: -1}
     volumes:
-      - /srv/archive/data/es9:/usr/share/elasticsearch/data
-      - /srv/archive/data/es/snapshot:/snaprepo:ro
+      - ${TA_ES_DATA:-/srv/archive/data/es9}:/usr/share/elasticsearch/data
+      - ${TA_ES_SNAPSHOT:-/srv/archive/data/snapshot}:/snaprepo:ro
     healthcheck:
       test: ["CMD-SHELL", "curl -sS -u elastic:$$ELASTIC_PASSWORD http://localhost:9200/_cluster/health || exit 1"]
       interval: 10s
@@ -125,13 +125,13 @@ services:
     network_mode: "service:vpn"
     # NOTE: no ports: here - they are published by `vpn`.
     volumes:
-      - /srv/archive/data/media:/youtube
-      - /srv/archive/data/cache:/cache
+      - ${TA_MEDIA:-/srv/archive/data/media}:/youtube
+      - ${TA_CACHE:-/srv/archive/data/cache}:/cache
       # Frontend is deployable WITHOUT touching the container. The host dir was
       # seeded once from the image, then deploy/ops/frontend-deploy.sh swaps
       # hashed assets + index.html in place. A UI fix therefore never needs a
       # recreate, so an in-flight download can no longer block it.
-      - /srv/archive/frontend:/app/static
+      - ${TA_STATIC:-/srv/archive/frontend}:/app/static
     environment:
       # 127.0.0.1 because every service lives in gluetun's namespace.
       - "ES_URL=http://127.0.0.1:9200"
@@ -200,8 +200,8 @@ services:
     restart: unless-stopped
     network_mode: "service:vpn"
     volumes:
-      - /srv/archive/data/media:/youtube
-      - /srv/archive/data/cache:/cache
+      - ${TA_MEDIA:-/srv/archive/data/media}:/youtube
+      - ${TA_CACHE:-/srv/archive/data/cache}:/cache
     environment:
       - "ES_URL=http://127.0.0.1:9200"
       - "REDIS_CON=redis://127.0.0.1:6379"

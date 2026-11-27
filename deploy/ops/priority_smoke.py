@@ -5,8 +5,8 @@ Runs INSIDE the ta-v060 container (it talks to localhost:8000 and to ES on
 actually loaded in the running process, not a local checkout:
 
     base64 -w0 deploy/ops/priority_smoke.py > /tmp/p.b64
-    ssh nas "sudo -n docker exec -i ta-v060 sh -c 'base64 -d > /tmp/p.py'" < /tmp/p.b64
-    ssh nas "sudo -n docker exec -e TOK=<admin token> ta-v060 python /tmp/p.py"
+    ssh <nas> "sudo -n docker exec -i ta-v060 sh -c 'base64 -d > /tmp/p.py'" < /tmp/p.b64
+    ssh <nas> "sudo -n docker exec -e TOK=<admin token> ta-v060 python /tmp/p.py"
 
 Every check prints PASS/FAIL. Exit code is the number of failures, so a caller
 can gate on it. It WRITES to the queue: it bumps two pending ids and clears them

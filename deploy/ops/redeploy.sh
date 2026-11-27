@@ -41,8 +41,31 @@ set -u
 # so $0 is not the name an operator can retype. Keep the real one for the hints.
 case ${0##*/} in phy6-redeploy.*) ME=deploy/ops/redeploy.sh ;; *) ME=$0 ;; esac
 
-STACK_DIR=/srv/archive
-APP_DIR=$STACK_DIR/app-v060
+# Site configuration from deploy/ops/ops.env next to this script (git-ignored) when present;
+# anything already in the environment wins. Nothing host-specific is committed.
+_self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || _self_dir=
+if [ -n "${_self_dir:-}" ] && [ -r "$_self_dir/ops.env" ]; then
+    set -a
+    . "$_self_dir/ops.env"
+    set +a
+fi
+
+# Paths are derived from where this script lives, so the repository carries no host layout:
+# on the NAS the checkout is <stack>/app-<version>/deploy/ops/redeploy.sh. Override with
+# PHY6_APP_DIR when the script is copied out of the tree (it is piped over ssh, for one).
+# Two path identities: where this copy of the script lives, and where the stack lives. They are
+# the same when run on the NAS as root, and differ when run from a workstation (this file is
+# piped over ssh, and the paths it hands over must be the remote ones).
+# This script copies itself to /tmp and re-execs, so $0 stops being inside the tree: the
+# checkout is carried across that in PHY6_SELF_APP_DIR, and passed explicitly over ssh.
+SELF_APP_DIR=${PHY6_SELF_APP_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd -P)}
+export PHY6_SELF_APP_DIR=$SELF_APP_DIR
+if [ -z "${SELF_APP_DIR:-}" ] || [ ! -d "$SELF_APP_DIR/backend" ]; then
+    echo "redeploy: cannot locate the checkout - run it from the tree, or set PHY6_STACK_DIR" >&2
+    exit 78
+fi
+STACK_DIR=${PHY6_STACK_DIR:-$(dirname -- "$SELF_APP_DIR")}
+APP_DIR=${PHY6_APP_DIR:-$STACK_DIR/app-v060}
 COMPOSE=$STACK_DIR/compose-v060-vpn.yaml   # absolute: the git work happens in APP_DIR
 CT=ta-v060                                 # app container (compose service: ta) - WEB TIER
 CT_WORKER=ta-v060-worker                   # celery+beat container (compose service: ta-worker)
@@ -50,7 +73,8 @@ HOME_IP_FILE=/root/.phy6-home-ip
 AUDIT=$STACK_DIR/deploy-history.jsonl      # append-only, one JSON object per run
 BK_DIR=$STACK_DIR/backups                  # tank: a DIFFERENT pool than the live DB
 LOCK=$STACK_DIR/.redeploy.lock
-SSH_HOST=${PHY6_SSH_HOST:-nas}
+SSH_HOST=${PHY6_SSH_HOST:-}
+OPS_NEEDED_ENV="PHY6_SSH_HOST"
 
 BRANCH=upgrade/v0.6.0
 TAG=phy6-archive:0.6.0-phy6
@@ -287,6 +311,7 @@ verify_live() {
 # script is copied to a temp file over ssh rather than installed, so what runs is
 # always the repo copy, never a stale /root one.
 if [ "$(id -u)" != 0 ] || [ ! -d "$APP_DIR" ]; then
+    [ -n "$SSH_HOST" ] || die "set PHY6_SSH_HOST (the NAS as ssh knows it), or run this as root on the NAS"
     command -v ssh >/dev/null 2>&1 || die "needs ssh to reach $SSH_HOST, or root on the NAS"
     if [ "$PUSH" = 1 ]; then
         git rev-parse --show-toplevel >/dev/null 2>&1 || die "--push needs a local git clone"
@@ -322,7 +347,8 @@ if [ "$(id -u)" != 0 ] || [ ! -d "$APP_DIR" ]; then
     # a stale /root one.
     REMOTE="t=\$(mktemp /tmp/phy6-redeploy.XXXXXX) && cat >\"\$t\" && sh \"\$t\"$args; rc=\$?; rm -f \"\$t\"; exit \$rc"
     # shellcheck disable=SC2086
-    exec ssh -T "$SSH_HOST" "sudo sh -c '$REMOTE'" <"$0"
+    exec ssh -T "$SSH_HOST" \
+        "sudo env PHY6_SELF_APP_DIR='$APP_DIR' PHY6_APP_DIR='$APP_DIR' PHY6_STACK_DIR='$STACK_DIR' sh -c '$REMOTE'" <"$0"
 fi
 
 cd "$APP_DIR" || die "cannot cd $APP_DIR"

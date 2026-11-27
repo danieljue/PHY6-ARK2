@@ -37,9 +37,14 @@
 #   deploy/ops/frontend-deploy.sh --prune         # also drop stale hashed assets
 set -euo pipefail
 
-HOST="${PHY6_DEPLOY_HOST:-nas}"
+HOST="${PHY6_DEPLOY_HOST:-}"
 CONTAINER="${PHY6_TA_CONTAINER:-ta-v060}"
-STACK="${PHY6_TA_STACK:-/srv/archive}"
+# The upload goes over ssh to the host that runs the container. Nothing host-specific is
+# committed, so this must be configured rather than defaulted to someone else's machine.
+[ -n "$HOST" ] || { echo "frontend-deploy: set PHY6_DEPLOY_HOST (or PHY6_DEPLOY_HOST=localhost on the host)" >&2; exit 78; }
+# The stack is the parent of the checkout this script lives in.
+_ops_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P)
+STACK="${PHY6_TA_STACK:-$(dirname -- "$(dirname -- "$_ops_dir")")}"
 LIVE_DIR="$STACK/frontend"
 SENTINEL=".phy6-frontend-mount"
 BASE_URL="${PHY6_TA_URL:-http://localhost:8000}"

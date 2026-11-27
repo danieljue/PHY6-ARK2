@@ -22,12 +22,21 @@
 # Config: /root/.phy6-disk.conf (optional)
 #   WARN_TB=1.5
 #   HARD_FLOOR_TB=0.5
-#   DATASET=/srv/archive/data
+#   DATASET=/srv/archive
 #   DRY_RUN=0
 
 set -u
 
-DATASET=/srv/archive/data
+# Site configuration from deploy/ops/ops.env next to this script (git-ignored) when present;
+# anything already in the environment wins. Nothing host-specific is committed.
+_self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || _self_dir=
+if [ -n "${_self_dir:-}" ] && [ -r "$_self_dir/ops.env" ]; then
+    set -a
+    . "$_self_dir/ops.env"
+    set +a
+fi
+
+DATASET=${DATASET:-/srv/archive}
 WARN_TB=1.5
 HARD_FLOOR_TB=0.5
 DRY_RUN=0
