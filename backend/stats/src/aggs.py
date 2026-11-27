@@ -66,7 +66,9 @@ class Video(AggBase):
         if not aggregations:
             return None
 
-        duration = int(aggregations["duration"]["value"])
+        # An aggregation over documents with no duration reports "value": null, and
+        # int(None) takes the whole endpoint down. Zero is what that bucket actually adds.
+        duration = int(aggregations["duration"]["value"] or 0)
         response = {
             "doc_count": aggregations["video_count"]["value"],
             "media_size": int(aggregations["video_media_size"]["value"] or 0),
