@@ -16,7 +16,9 @@ class TestCaptionCondition:
     def test_none_means_no_track():
         """'none' is the absence of a caption track, not an empty one"""
         clause = caption_condition("none")
-        assert clause == {"bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}}
+        assert clause == {
+            "bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}
+        }
 
     @staticmethod
     def test_asr_is_its_own_source():
@@ -53,12 +55,17 @@ class TestApplyCaptionFilter:
 
     @staticmethod
     def _query():
-        return {"size": 30, "query": {"bool": {"must": [{"match": {"title": "valve"}}]}}}
+        return {
+            "size": 30,
+            "query": {"bool": {"must": [{"match": {"title": "valve"}}]}},
+        }
 
     def test_condition_is_the_filter(self):
         """the clause is the caption condition itself, applied as a bool filter"""
         query = apply_caption_filter(self._query(), "asr")
-        assert query["query"]["bool"]["filter"][0] == {"terms": {"subtitles.source": ["asr"]}}
+        assert query["query"]["bool"]["filter"][0] == {
+            "terms": {"subtitles.source": ["asr"]}
+        }
 
     def test_index_is_never_matched_by_name(self):
         """TA's concrete indices are versioned (ta_video_v2); an _index term never fires"""
@@ -116,7 +123,9 @@ class TestCoverage:
 
     def test_empty_archive_does_not_divide_by_zero(self):
         """a channel with no videos returns zeros, not a crash"""
-        shaped = coverage.shape_coverage({"hits": {"total": {"value": 0}}, "aggregations": {}})
+        shaped = coverage.shape_coverage(
+            {"hits": {"total": {"value": 0}}, "aggregations": {}}
+        )
         assert shaped == {
             "videos": 0,
             "captioned": 0,
@@ -130,7 +139,9 @@ class TestCoverage:
     def test_channel_filter_goes_into_the_body(self):
         """asking about one channel filters the aggregation, not the response"""
         body = coverage.coverage_body(channel_id="UC123")
-        assert {"term": {"channel.channel_id": "UC123"}} in body["query"]["bool"]["filter"]
+        assert {"term": {"channel.channel_id": "UC123"}} in body["query"]["bool"][
+            "filter"
+        ]
 
     def test_archive_query_has_no_filter(self):
         """no channel means the whole archive"""
@@ -152,7 +163,9 @@ class TestQueueStats:
                         {"key": "ignore", "doc_count": 157},
                     ]
                 },
-                "by_channel": {"buckets": [{"key": "UC8uf_zVTV63l1-uRSx6XbnQ", "doc_count": 900}]},
+                "by_channel": {
+                    "buckets": [{"key": "UC8uf_zVTV63l1-uRSx6XbnQ", "doc_count": 900}]
+                },
                 "by_type": {
                     "buckets": [
                         {"key": "videos", "doc_count": 214258},

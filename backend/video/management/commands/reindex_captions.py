@@ -30,11 +30,10 @@ import json
 import os
 from datetime import datetime
 
-from django.core.management.base import BaseCommand
-
 from common.src import cuemap
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
+from django.core.management.base import BaseCommand
 
 VIDEO_INDEX = "ta_video"
 SUBTITLE_INDEX = "ta_subtitle"
@@ -46,17 +45,26 @@ ORPHAN_STATE = "no-documents"
 class Command(BaseCommand):
     """index caption files that have no documents (dry run by default)"""
 
-    help = "index orphaned .vtt files into ta_subtitle (create-only, dry run by default)"
+    help = (
+        "index orphaned .vtt files into ta_subtitle (create-only, dry run by default)"
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=50, help="videos per run")
-        parser.add_argument("--apply", action="store_true", help="write (default: dry run)")
+        parser.add_argument(
+            "--apply", action="store_true", help="write (default: dry run)"
+        )
         parser.add_argument("--video", default="", help="one youtube_id only")
         parser.add_argument("--lang", default="en", help="caption language suffix")
         parser.add_argument(
-            "--verify", type=int, default=0, help="fidelity check over N videos that have docs"
+            "--verify",
+            type=int,
+            default=0,
+            help="fidelity check over N videos that have docs",
         )
-        parser.add_argument("--batch", type=int, default=500, help="documents per bulk request")
+        parser.add_argument(
+            "--batch", type=int, default=500, help="documents per bulk request"
+        )
 
     # ---------------------------------------------------------------- selection
 
@@ -75,7 +83,11 @@ class Command(BaseCommand):
                     "bool": {
                         "must": [
                             {"exists": {"field": "subtitles.name"}},
-                            {"term": {"captions_cue_mapped.state.keyword": ORPHAN_STATE}},
+                            {
+                                "term": {
+                                    "captions_cue_mapped.state.keyword": ORPHAN_STATE
+                                }
+                            },
                         ],
                         "must_not": [{"exists": {"field": "captions_reindexed"}}],
                     }
@@ -86,7 +98,10 @@ class Command(BaseCommand):
         )
         if status != 200:
             return []
-        return [hit.get("_source") or {} for hit in (data.get("hits") or {}).get("hits") or []]
+        return [
+            hit.get("_source") or {}
+            for hit in (data.get("hits") or {}).get("hits") or []
+        ]
 
     def _mapped_sample(self, limit: int) -> list:
         """Videos that already have documents -- the known-good side of the check."""
@@ -95,7 +110,9 @@ class Command(BaseCommand):
                 "size": max(1, limit),
                 "query": {
                     "bool": {
-                        "must": [{"term": {"captions_cue_mapped.state.keyword": "mapped"}}],
+                        "must": [
+                            {"term": {"captions_cue_mapped.state.keyword": "mapped"}}
+                        ],
                     }
                 },
                 "_source": ["youtube_id", "media_url", "subtitles", "channel", "title"],
@@ -103,7 +120,10 @@ class Command(BaseCommand):
         )
         if status != 200:
             return []
-        return [hit.get("_source") or {} for hit in (data.get("hits") or {}).get("hits") or []]
+        return [
+            hit.get("_source") or {}
+            for hit in (data.get("hits") or {}).get("hits") or []
+        ]
 
     # ------------------------------------------------------------------ reading
 
@@ -114,7 +134,9 @@ class Command(BaseCommand):
             return None
         base = media_url.rsplit(".", 1)[0]
         return os.path.join(
-            EnvironmentSettings.MEDIA_DIR, channel_id, f"{base.rsplit('/', 1)[-1]}.{self.lang}.vtt"
+            EnvironmentSettings.MEDIA_DIR,
+            channel_id,
+            f"{base.rsplit('/', 1)[-1]}.{self.lang}.vtt",
         )
 
     def _cues(self, video: dict):
@@ -183,7 +205,9 @@ class Command(BaseCommand):
 
     def verify(self, sample: int) -> bool:
         """Rebuild known-good videos and compare to the index, field by field."""
-        self.stdout.write(f"  fidelity check over {sample} videos that already have documents")
+        self.stdout.write(
+            f"  fidelity check over {sample} videos that already have documents"
+        )
         checked = 0
         exact = 0
         tail_only = 0
@@ -230,7 +254,10 @@ class Command(BaseCommand):
                 tail_only += 1
             else:
                 diffs.append(
-                    (video.get("youtube_id"), [f"chunk count {len(rebuilt)} vs {len(stored)}"])
+                    (
+                        video.get("youtube_id"),
+                        [f"chunk count {len(rebuilt)} vs {len(stored)}"],
+                    )
                 )
 
         self.stdout.write(
@@ -255,7 +282,9 @@ class Command(BaseCommand):
             page = docs[start : start + batch]
             lines = []
             for doc in page:
-                lines.append(json.dumps({"create": {"_id": doc["subtitle_fragment_id"]}}))
+                lines.append(
+                    json.dumps({"create": {"_id": doc["subtitle_fragment_id"]}})
+                )
                 lines.append(json.dumps(doc))
             data, status = ElasticWrap(f"{SUBTITLE_INDEX}/_bulk").post(
                 "\n".join(lines) + "\n", ndjson=True
@@ -320,7 +349,8 @@ class Command(BaseCommand):
 
         videos = self._select(options["limit"], options["video"])
         self.stdout.write(
-            f"  {'APPLY' if self.apply else 'DRY RUN'}  candidates: {len(videos)}  lang: {self.lang}"
+            f"  {'APPLY' if self.apply else 'DRY RUN'}  candidates: {len(videos)}  "
+            f"lang: {self.lang}"
         )
 
         totals = {"ok": 0, "no-vtt": 0, "no-cues": 0, "has-docs": 0}
@@ -330,14 +360,18 @@ class Command(BaseCommand):
             cues, reason = self._cues(video)
             if not cues:
                 totals[reason] = totals.get(reason, 0) + 1
-                self.stdout.write(f"  [{position}/{len(videos)}] {youtube_id}  SKIP ({reason})")
+                self.stdout.write(
+                    f"  [{position}/{len(videos)}] {youtube_id}  SKIP ({reason})"
+                )
                 continue
 
             # re-check right before writing: selection can be seconds old, and a
             # document that appeared in between must win over this file
             if self._stored_docs(youtube_id):
                 totals["has-docs"] += 1
-                self.stdout.write(f"  [{position}/{len(videos)}] {youtube_id}  SKIP (docs appeared)")
+                self.stdout.write(
+                    f"  [{position}/{len(videos)}] {youtube_id}  SKIP (docs appeared)"
+                )
                 continue
 
             docs = self._documents(video, cues)
@@ -353,7 +387,8 @@ class Command(BaseCommand):
             docs_written += created
             if failed:
                 self.stdout.write(
-                    f"  [{position}/{len(videos)}] {youtube_id}  ERROR {failed}/{len(docs)} failed: "
+                    f"  [{position}/{len(videos)}] {youtube_id}  "
+                    f"ERROR {failed}/{len(docs)} failed: "
                     f"{samples[:1]} -- not marking, so a re-run retries it"
                 )
                 continue

@@ -4,6 +4,7 @@ import re
 
 from appsettings.src.config import ReleaseVersion
 from appsettings.src.reindex import ReindexProgress
+from common.logs import tail_log
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -24,8 +25,6 @@ from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
 from common.views_base import AdminOnly, ApiBaseView
 from django.http import HttpResponse
-
-from common.logs import tail_log
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -64,9 +63,7 @@ class RefreshView(ApiBaseView):
     @extend_schema(
         responses={
             200: OpenApiResponse(RefreshResponseSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
         parameters=[RefreshQuerySerializer()],
     )
@@ -79,9 +76,7 @@ class RefreshView(ApiBaseView):
         request_id = validated_query.get("id")
 
         if request_id and not request_type:
-            error = ErrorResponseSerializer(
-                {"error": "specified id also needs type"}
-            )
+            error = ErrorResponseSerializer({"error": "specified id also needs type"})
             return Response(error.data, status=400)
 
         try:
@@ -114,9 +109,7 @@ class RefreshView(ApiBaseView):
         validated_data = data_serializer.validated_data
 
         extract_videos = validated_query.get("extract_videos")
-        task = check_reindex.delay(
-            data=validated_data, extract_videos=extract_videos
-        )
+        task = check_reindex.delay(data=validated_data, extract_videos=extract_videos)
         message = {
             "message": "reindex task started",
             "task_id": task.id,
@@ -141,9 +134,7 @@ class WatchedView(ApiBaseView):
         request=WatchedDataSerializer(),
         responses={
             200: OpenApiResponse(WatchedDataSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def post(self, request):
@@ -155,9 +146,7 @@ class WatchedView(ApiBaseView):
         is_watched = validated_data.get("is_watched")
 
         if not youtube_id or is_watched is None:
-            error = ErrorResponseSerializer(
-                {"error": "missing id or is_watched"}
-            )
+            error = ErrorResponseSerializer({"error": "missing id or is_watched"})
             return Response(error.data, status=400)
 
         # The id is concatenated into Elasticsearch paths and a pipeline name, and
@@ -185,9 +174,7 @@ class SearchView(ApiBaseView):
         search through all indexes"""
         search_query = request.GET.get("query", None)
         if search_query is None:
-            return Response(
-                {"message": "no search query specified"}, status=400
-            )
+            return Response({"message": "no search query specified"}, status=400)
 
         captions = (request.GET.get("captions") or "").strip().lower() or None
         if captions and captions not in CAPTION_CHOICES:
@@ -216,9 +203,7 @@ class NotificationView(ApiBaseView):
     )
     def get(self, request):
         """get all notifications"""
-        query_serializer = NotificationQueryFilterSerializer(
-            data=request.query_params
-        )
+        query_serializer = NotificationQueryFilterSerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)
         validated_query = query_serializer.validated_data
         filter_by = validated_query.get("filter")
@@ -482,6 +467,7 @@ class CommentsSearchView(ApiBaseView):
             }
         )
 
+
 class TranscriptView(ApiBaseView):
     """GET /api/transcript/?video=<id>[&from=<sec>][&to=<sec>][&max_chars=N]
 
@@ -551,6 +537,7 @@ class TranscriptView(ApiBaseView):
             }
         )
 
+
 class QueryView(ApiBaseView):
     """POST /api/query/ -- compose a query over the video index.
 
@@ -564,7 +551,9 @@ class QueryView(ApiBaseView):
 
     @extend_schema(
         responses={
-            200: OpenApiResponse(description="hits plus aggregations plus the query run"),
+            200: OpenApiResponse(
+                description="hits plus aggregations plus the query run"
+            ),
             400: OpenApiResponse(description="the spec was refused, and why"),
         },
     )
@@ -609,7 +598,11 @@ class CoverageView(ApiBaseView):
         channel_id = (request.GET.get("channel") or "").strip() or None
         channel_name = (request.GET.get("name") or "").strip() or None
         try:
-            return Response(coverage.fetch_coverage(channel_id=channel_id, channel_name=channel_name))
+            return Response(
+                coverage.fetch_coverage(
+                    channel_id=channel_id, channel_name=channel_name
+                )
+            )
         except RuntimeError as error:
             return Response({"error": str(error)}, status=502)
 
@@ -666,7 +659,9 @@ class TranscribeView(ApiBaseView):
         return Response(result)
 
     @extend_schema(
-        responses={200: OpenApiResponse(description="waiting requests, or one video's state")}
+        responses={
+            200: OpenApiResponse(description="waiting requests, or one video's state")
+        }
     )
     def get(self, request):
         """what is waiting to be transcribed, or where one video stands
@@ -698,7 +693,9 @@ class QueueStatsView(ApiBaseView):
     Paging 240,000 rows tells you none of that.
     """
 
-    @extend_schema(responses={200: OpenApiResponse(description="queue aggregates and rules")})
+    @extend_schema(
+        responses={200: OpenApiResponse(description="queue aggregates and rules")}
+    )
     def get(self, request):
         """aggregate the download queue"""
         try:
@@ -715,7 +712,9 @@ class QueuePacingView(ApiBaseView):
     and one being unhappy should not blank the other.
     """
 
-    @extend_schema(responses={200: OpenApiResponse(description="ceiling and gate state")})
+    @extend_schema(
+        responses={200: OpenApiResponse(description="ceiling and gate state")}
+    )
     def get(self, request):
         """current pacing state"""
         return Response(queuestats.pacing())

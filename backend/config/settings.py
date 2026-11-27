@@ -11,9 +11,9 @@ https://docs.djangoproject.com/en/3.2/ref/settings/
 """
 
 import hashlib
+import os
 from os import environ, path
 from pathlib import Path
-import os
 
 from common.src.env_settings import EnvironmentSettings, env_flag
 
@@ -30,9 +30,12 @@ CACHES = {
         "TIMEOUT": 300,
     },
 }
-from common.src.helper import ta_host_parser
-from common.src.ta_redis import RedisArchivist
-from corsheaders.defaults import default_headers
+# Imported here rather than at the top: helper imports es_connect, which reads
+# EnvironmentSettings at import time, so pulling it in before the block above would read
+# settings before this module has finished defining them.
+from common.src.helper import ta_host_parser  # noqa: E402
+from common.src.ta_redis import RedisArchivist  # noqa: E402
+from corsheaders.defaults import default_headers  # noqa: E402
 
 try:
     from dotenv import load_dotenv
@@ -160,18 +163,14 @@ AUTH_USER_MODEL = "user.Account"
 # Configure Authentication Backend Combinations
 _login_auth_mode = (environ.get("TA_LOGIN_AUTH_MODE") or "single").casefold()
 if _login_auth_mode == "local":
-    AUTHENTICATION_BACKENDS: tuple = (
-        "django.contrib.auth.backends.ModelBackend",
-    )
+    AUTHENTICATION_BACKENDS: tuple = ("django.contrib.auth.backends.ModelBackend",)
 elif _login_auth_mode == "ldap":
     AUTHENTICATION_BACKENDS = ("django_auth_ldap.backend.LDAPBackend",)
     from .ldap_settings import *  # noqa: F403 F401
 elif _login_auth_mode == "forwardauth":
     from .fwd_auth_settings import *  # noqa: F403 F401
 
-    AUTHENTICATION_BACKENDS = (
-        "django.contrib.auth.backends.RemoteUserBackend",
-    )
+    AUTHENTICATION_BACKENDS = ("django.contrib.auth.backends.RemoteUserBackend",)
     MIDDLEWARE.append("user.src.remote_user_auth.HttpRemoteUserMiddleware")
 elif _login_auth_mode == "ldap_local":
     AUTHENTICATION_BACKENDS = (
@@ -188,9 +187,7 @@ else:
     if env_flag("TA_ENABLE_AUTH_PROXY"):
         from .fwd_auth_settings import *  # noqa: F403 F401
 
-        AUTHENTICATION_BACKENDS = (
-            "django.contrib.auth.backends.RemoteUserBackend",
-        )
+        AUTHENTICATION_BACKENDS = ("django.contrib.auth.backends.RemoteUserBackend",)
         MIDDLEWARE.append("user.src.remote_user_auth.HttpRemoteUserMiddleware")
 
 # Internationalization

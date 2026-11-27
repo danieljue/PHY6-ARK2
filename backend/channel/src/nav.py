@@ -23,9 +23,7 @@ class ChannelNav:
         """get available vid_types in given channel"""
         data = {
             "size": 0,
-            "query": {
-                "term": {"channel.channel_id": {"value": self.channel_id}}
-            },
+            "query": {"term": {"channel.channel_id": {"value": self.channel_id}}},
             "aggs": {"unique_values": {"terms": {"field": "vid_type"}}},
         }
         response, _ = ElasticWrap("ta_video/_search").get(data)
@@ -87,9 +85,7 @@ class ChannelNav:
         path = "ta_playlist/_search"
         data = {
             "size": 1,
-            "query": {
-                "term": {"playlist_channel_id": {"value": self.channel_id}}
-            },
+            "query": {"term": {"playlist_channel_id": {"value": self.channel_id}}},
             "_source": False,
         }
         response, _ = ElasticWrap(path).get(data=data)

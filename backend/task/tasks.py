@@ -7,7 +7,6 @@ Functionality:
 """
 
 import logging
-
 import random
 import time
 from datetime import datetime, timezone
@@ -22,8 +21,8 @@ from appsettings.src.reindex import Reindex, ReindexManual, ReindexPopulate
 from celery import Task, shared_task
 from celery.exceptions import Retry
 from channel.src.index import YoutubeChannel
-from common.src.ta_redis import RedisArchivist
 from common.src.phy6_budget import can_download
+from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
 from download.src.queue import PendingList
 from download.src.subscriptions import SubscriptionHandler, SubscriptionScanner
@@ -112,8 +111,8 @@ class BaseTask(Task):
 
         window = default_window
         try:
-            configured = AppConfig().config["downloads"].get(
-                "schedule_jitter_seconds", window
+            configured = (
+                AppConfig().config["downloads"].get("schedule_jitter_seconds", window)
             )
             window = int(configured)
         except Exception:  # pylint: disable=broad-except
@@ -128,7 +127,10 @@ class BaseTask(Task):
 
         logger.info(f"[task][{self.name}] scheduled start jitter: {delay}s")
         self.send_progress(
-            ["Waiting to start", f"Starting in about {max(1, delay // 60)} min - Stop cancels"]
+            [
+                "Waiting to start",
+                f"Starting in about {max(1, delay // 60)} min - Stop cancels",
+            ]
         )
         # Sliced, not one sleep: the record exists from before this call, so a stop pressed
         # during the delay has something to address and must not wait it out.
@@ -143,9 +145,7 @@ class BaseTask(Task):
         # "stopped", so the queue downloaded nothing at all for hours.
         return False
 
-    def send_progress(
-        self, message_lines, progress=False, title=False, level="info"
-    ):
+    def send_progress(self, message_lines, progress=False, title=False, level="info"):
         """send progress message"""
         message, key = self._build_message(level=level)
         message.update(
@@ -197,7 +197,9 @@ def update_subscribed(self):
     manager.init(self)
     if self._jitter_start():
         # Stopped during the start-up delay. The record was just written, so it says so.
-        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        self.send_progress(
+            ["Stopping", "Stopped by the operator during start-up delay"]
+        )
         return "stopped by operator before start"
     handler = SubscriptionScanner(task=self)
     added = handler.scan()
@@ -236,7 +238,9 @@ def download_pending(self, auto_only=False):
     # Record first, then jitter: a run that exists has a task id for the Stop button.
     manager.init(self)
     if self._jitter_start():
-        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        self.send_progress(
+            ["Stopping", "Stopped by the operator during start-up delay"]
+        )
         return
 
     # PHY6: never start a run that would eat the last of the pool. This is a pause,
@@ -315,7 +319,9 @@ def check_reindex(self, data=False, extract_videos=False):
     # Record first, then jitter: a run that exists has a task id for the Stop button.
     manager.init(self)
     if self._jitter_start():
-        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        self.send_progress(
+            ["Stopping", "Stopped by the operator during start-up delay"]
+        )
         return
     if not data:
         # started from scheduler
@@ -396,9 +402,7 @@ def rescan_filesystem(self, ignore_error, prefer_local):
         return
 
     manager.init(self)
-    handler = Scanner(
-        task=self, ignore_error=ignore_error, prefer_local=prefer_local
-    )
+    handler = Scanner(task=self, ignore_error=ignore_error, prefer_local=prefer_local)
     handler.scan()
     handler.apply()
     thumbnail_check.delay()
@@ -416,7 +420,9 @@ def thumbnail_check(self):
     # Record first, then jitter: a run that exists has a task id for the Stop button.
     manager.init(self)
     if self._jitter_start():
-        self.send_progress(["Stopping", "Stopped by the operator during start-up delay"])
+        self.send_progress(
+            ["Stopping", "Stopped by the operator during start-up delay"]
+        )
         return
     thumbnail = ThumbValidator(task=self)
     thumbnail.validate()
@@ -470,7 +476,5 @@ def supplement_sweep(self, limit: int = 20, pause: int = 8):
     manager.init(self)
     self.send_progress(["Checking for missing subtitles and comments."])
     summary = sweep(limit=limit, pause=pause)
-    self.send_progress(
-        [f"Supplement sweep done: {len(summary['results'])} checked."]
-    )
+    self.send_progress([f"Supplement sweep done: {len(summary['results'])} checked."])
     return summary

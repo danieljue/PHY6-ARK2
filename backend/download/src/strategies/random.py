@@ -1,10 +1,8 @@
 """Random ordering: sort the pending queue by a per-request random score."""
 
 import logging
-import random
 
 from common.src.es_connect import ElasticWrap, IndexPaginate
-
 from download.src.strategies.base import Strategy, _hits
 
 logger = logging.getLogger(__name__)
@@ -12,15 +10,15 @@ logger = logging.getLogger(__name__)
 
 class RandomStrategy(Strategy):
     sort = [
-                {"_script": {
-                    "type": "number",
-                    "script": {
-                        "source": "Math.random()",
-                        "lang": "painless"
-                    },
-                    "order": "asc"
-                }},
-            ]
+        {
+            "_script": {
+                "type": "number",
+                "script": {"source": "Math.random()", "lang": "painless"},
+                "order": "asc",
+            }
+        },
+    ]
+
     def get_download_queue(self):
         data = {
             "query": {"match_all": {}},
@@ -52,6 +50,6 @@ class RandomStrategy(Strategy):
         hits = _hits(response)
         if not hits:
             logger.debug("No hits in _get_next!")
-            return False, self.desc+" (No hits in _get_next!)"
+            return False, self.desc + " (No hits in _get_next!)"
 
-        return hits[0]["_source"],self.desc
+        return hits[0]["_source"], self.desc

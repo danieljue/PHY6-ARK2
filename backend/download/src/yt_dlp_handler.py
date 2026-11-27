@@ -7,7 +7,6 @@ functionality:
 """
 
 import logging
-
 import os
 import shutil
 from datetime import datetime
@@ -22,10 +21,10 @@ from common.src.helper import (
     ignore_filelist,
     rand_sleep,
 )
-from common.src.ta_redis import RedisQueue
 from common.src.phy6_budget import can_download
 from common.src.rate_budget import RateBudget
 from common.src.sidecar import write_video_sidecar
+from common.src.ta_redis import RedisQueue
 from common.src.urlparser import ParsedURLType
 from common.src.youtube_gate import YouTubeGate
 from download.src.evasion import Evader, RunStopped
@@ -131,7 +130,9 @@ class VideoDownloader(DownloaderBase):
             # the floor stops here and leaves the queue intact - the opposite of the
             # stock behaviour, which keeps pulling until the disk or yt-dlp gives out.
             if not can_download("run_queue"):
-                logger.info("[budget] stopping run before the next video; queue untouched")
+                logger.info(
+                    "[budget] stopping run before the next video; queue untouched"
+                )
                 self._reset_auto()
                 break
 
@@ -242,12 +243,18 @@ class VideoDownloader(DownloaderBase):
                 try:
                     with YouTubeGate() as cgate:
                         if cgate.acquired:
-                            Comments(youtube_id, config=self.config).build_json(upload=True)
+                            Comments(youtube_id, config=self.config).build_json(
+                                upload=True
+                            )
                         else:
                             # Deferred, not lost: the comment queue picks it up later.
-                            logger.info(f"{youtube_id}: comments deferred, YouTube busy")
+                            logger.info(
+                                f"{youtube_id}: comments deferred, YouTube busy"
+                            )
                 except Exception as exc:  # pylint: disable=broad-except
-                    logger.error(f"[download] comment fetch failed for {youtube_id}: {exc}")
+                    logger.error(
+                        f"[download] comment fetch failed for {youtube_id}: {exc}"
+                    )
             downloaded += 1
 
         # post processing
@@ -345,9 +352,7 @@ class VideoDownloader(DownloaderBase):
             format_sort_list = [i.strip() for i in format_sort.split(",")]
             self.obs["format_sort"] = format_sort_list
         if self.config["downloads"]["limit_speed"]:
-            self.obs["ratelimit"] = (
-                self.config["downloads"]["limit_speed"] * 1024
-            )
+            self.obs["ratelimit"] = self.config["downloads"]["limit_speed"] * 1024
 
         throttle = self.config["downloads"]["throttledratelimit"]
         if throttle:
@@ -374,7 +379,9 @@ class VideoDownloader(DownloaderBase):
         if overwrites and overwrites.get("download_format"):
             obs["format"] = overwrites.get("download_format")
 
-    def _dl_single_vid(self, youtube_id: str, channel_id: str) -> tuple[bool, dict | None]:
+    def _dl_single_vid(
+        self, youtube_id: str, channel_id: str
+    ) -> tuple[bool, dict | None]:
         """download single video, returning (ok, yt-dlp info dict)"""
         obs = self.obs.copy()
         self._set_overwrites(obs, channel_id)
@@ -404,9 +411,7 @@ class VideoDownloader(DownloaderBase):
     def move_to_archive(self, vid_dict):
         """move downloaded video from cache to archive"""
         # make folder
-        folder = os.path.join(
-            self.MEDIA_DIR, vid_dict["channel"]["channel_id"]
-        )
+        folder = os.path.join(self.MEDIA_DIR, vid_dict["channel"]["channel_id"])
         if not os.path.exists(folder):
             os.makedirs(folder)
 

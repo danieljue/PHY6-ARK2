@@ -44,9 +44,7 @@ class TaskResultSerializer(serializers.Serializer):
     date_done = serializers.CharField()
     name = serializers.CharField()
     args = serializers.ListField(child=serializers.JSONField(), required=False)
-    children = serializers.ListField(
-        child=serializers.CharField(), required=False
-    )
+    children = serializers.ListField(child=serializers.CharField(), required=False)
     kwargs = serializers.DictField(required=False)
     worker = serializers.CharField(required=False)
     retries = serializers.IntegerField(required=False)
@@ -77,8 +75,7 @@ class TaskNotificationItemSerializer(serializers.Serializer):
 def create_dynamic_notification_serializer():
     """use task config"""
     fields = {
-        key: TaskNotificationItemSerializer(required=False)
-        for key in TASK_CONFIG
+        key: TaskNotificationItemSerializer(required=False) for key in TASK_CONFIG
     }
     return type("DynamicDictSerializer", (serializers.Serializer,), fields)
 
@@ -97,6 +94,4 @@ class TaskNotificationTestSerializer(serializers.Serializer):
     """serialize task notification test POST"""
 
     url = serializers.CharField()
-    task_name = serializers.ChoiceField(
-        choices=list(TASK_CONFIG), required=False
-    )
+    task_name = serializers.ChoiceField(choices=list(TASK_CONFIG), required=False)

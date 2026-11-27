@@ -4,9 +4,7 @@ functionality:
 """
 
 import logging
-
 import re
-
 from datetime import datetime
 
 from common.src.es_connect import ElasticWrap
@@ -111,13 +109,7 @@ class WatchState:
                 "bool": {
                     "must": [
                         {"term": {term_key: {"value": self.youtube_id}}},
-                        {
-                            "term": {
-                                "player.watched": {
-                                    "value": not self.is_watched
-                                }
-                            }
-                        },
+                        {"term": {"player.watched": {"value": not self.is_watched}}},
                     ],
                 }
             }

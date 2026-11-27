@@ -7,7 +7,6 @@ the archive".
 """
 
 import pytest
-
 from download.src.priority import _rule_id
 
 BAD_IDS = [

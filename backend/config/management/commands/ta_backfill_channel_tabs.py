@@ -28,7 +28,9 @@ class Command(BaseCommand):
     help = "backfill channel_tabs (required by 0.6.0) on archives upgraded from <=0.4.x"
 
     def add_arguments(self, parser):
-        parser.add_argument("--dry-run", action="store_true", help="count without writing")
+        parser.add_argument(
+            "--dry-run", action="store_true", help="count without writing"
+        )
 
     def handle(self, *args, **options):
         dry_run = options["dry_run"]
@@ -58,17 +60,23 @@ class Command(BaseCommand):
             },
         }
         response, _ = ElasticWrap("ta_video/_search").get(data=data)
-        buckets = response.get("aggregations", {}).get("by_channel", {}).get("buckets", [])
+        buckets = (
+            response.get("aggregations", {}).get("by_channel", {}).get("buckets", [])
+        )
         out = {}
         for bucket in buckets:
             types = {t["key"] for t in bucket["types"]["buckets"]}
-            out[bucket["key"]] = tuple(sorted(t for t in types if t in known)) or ("videos",)
+            out[bucket["key"]] = tuple(sorted(t for t in types if t in known)) or (
+                "videos",
+            )
         return out
 
     def _write_channel_docs(self, tabs_by_channel):
         lines = []
         for channel_id, tabs in tabs_by_channel.items():
-            lines.append('{"update": {"_index": "ta_channel", "_id": "%s"}}' % channel_id)
+            lines.append(
+                '{"update": {"_index": "ta_channel", "_id": "%s"}}' % channel_id
+            )
             lines.append(
                 '{"script": {"source": "ctx._source.channel_tabs = params.tabs", '
                 '"lang": "painless", "params": {"tabs": %s}}}'
@@ -120,15 +128,19 @@ class Command(BaseCommand):
         data = {
             "query": {"bool": {"must_not": [{"exists": {"field": field}}]}},
             "script": {
-                "source": f"if (ctx._source.get('{field.split('.')[0]}') != null) "
-                f"{{ ctx._source.{field} = params.tabs }}"
-                if "." in field
-                else "ctx._source.%s = params.tabs" % field,
+                "source": (
+                    f"if (ctx._source.get('{field.split('.')[0]}') != null) "
+                    f"{{ ctx._source.{field} = params.tabs }}"
+                    if "." in field
+                    else "ctx._source.%s = params.tabs" % field
+                ),
                 "lang": "painless",
                 "params": {"tabs": tabs},
             },
         }
-        response, _ = ElasticWrap(f"{index}/_update_by_query?refresh=true").post(data=data)
+        response, _ = ElasticWrap(f"{index}/_update_by_query?refresh=true").post(
+            data=data
+        )
         if isinstance(response, tuple):
             response = response[0]
         self.stdout.write(
@@ -137,8 +149,13 @@ class Command(BaseCommand):
         )
 
     def _report(self):
-        for index, field in (("ta_channel", "channel_tabs"), ("ta_video", "channel.channel_tabs")):
+        for index, field in (
+            ("ta_channel", "channel_tabs"),
+            ("ta_video", "channel.channel_tabs"),
+        ):
             response, _ = ElasticWrap(f"{index}/_count").get(
                 data={"query": {"bool": {"must_not": [{"exists": {"field": field}}]}}}
             )
-            self.stdout.write(f"{index}: still missing {field} -> {response.get('count')}")
+            self.stdout.write(
+                f"{index}: still missing {field} -> {response.get('count')}"
+            )

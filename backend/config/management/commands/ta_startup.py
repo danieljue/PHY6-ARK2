@@ -76,9 +76,7 @@ class Command(BaseCommand):
         self.stdout.write("[MIGRATION] check, experimental")
         if skipping:
             self.stdout.write(
-                self.style.SUCCESS(
-                    f"    {env_var} is set, skipping migration check"
-                )
+                self.style.SUCCESS(f"    {env_var} is set, skipping migration check")
             )
         else:
             self.stdout.write(
@@ -131,9 +129,7 @@ class Command(BaseCommand):
         has_changed = False
         for key in all_keys:
             if redis_con.del_message(key):
-                self.stdout.write(
-                    self.style.SUCCESS(f"    ✓ cleared key {key}")
-                )
+                self.stdout.write(self.style.SUCCESS(f"    ✓ cleared key {key}"))
                 has_changed = True
 
         if not has_changed:
@@ -153,9 +149,7 @@ class Command(BaseCommand):
             if active:
                 prefixes = {task_id.split("-")[0] for task_id in active}
                 to_delete = [
-                    key
-                    for key in to_delete
-                    if key.rsplit(":", 1)[-1] not in prefixes
+                    key for key in to_delete if key.rsplit(":", 1)[-1] not in prefixes
                 ]
         if to_delete:
             for key in to_delete:
@@ -205,9 +199,7 @@ class Command(BaseCommand):
         self.stdout.write("[7] Check AppConfig")
         response, status_code = ElasticWrap("ta_config/_doc/appsettings").get()
         if status_code in [200, 201]:
-            self.stdout.write(
-                self.style.SUCCESS("    skip completed appsettings init")
-            )
+            self.stdout.write(self.style.SUCCESS("    skip completed appsettings init"))
             updated_defaults = AppConfig().add_new_defaults()
             for new_default in updated_defaults:
                 self.stdout.write(
@@ -231,12 +223,8 @@ class Command(BaseCommand):
 
         handler = AppConfig.__new__(AppConfig)
         _, status_code = handler.sync_defaults()
-        self.stdout.write(
-            self.style.SUCCESS("    ✓ Created default appsettings.")
-        )
-        self.stdout.write(
-            self.style.SUCCESS(f"      Status code: {status_code}")
-        )
+        self.stdout.write(self.style.SUCCESS("    ✓ Created default appsettings."))
+        self.stdout.write(self.style.SUCCESS(f"      Status code: {status_code}"))
 
     def _snapshot_check(self):
         """migration setup snapshots"""
@@ -248,15 +236,11 @@ class Command(BaseCommand):
     def _create_default_schedules(self) -> None:
         """create default schedules for new installations"""
         self.stdout.write("[9] create initial schedules")
-        init_has_run = CustomPeriodicTask.objects.filter(
-            name="version_check"
-        ).exists()
+        init_has_run = CustomPeriodicTask.objects.filter(name="version_check").exists()
 
         if init_has_run:
             self.stdout.write(
-                self.style.SUCCESS(
-                    "    schedule init already done, skipping..."
-                )
+                self.style.SUCCESS("    schedule init already done, skipping...")
             )
             return
 
@@ -268,9 +252,7 @@ class Command(BaseCommand):
         check_reindex.last_run_at = dateformat.make_aware(datetime.now())
         check_reindex.save()
         self.stdout.write(
-            self.style.SUCCESS(
-                f"    ✓ created new default schedule: {check_reindex}"
-            )
+            self.style.SUCCESS(f"    ✓ created new default schedule: {check_reindex}")
         )
 
         thumbnail_check = builder.get_set_task(
@@ -279,9 +261,7 @@ class Command(BaseCommand):
         thumbnail_check.last_run_at = dateformat.make_aware(datetime.now())
         thumbnail_check.save()
         self.stdout.write(
-            self.style.SUCCESS(
-                f"    ✓ created new default schedule: {thumbnail_check}"
-            )
+            self.style.SUCCESS(f"    ✓ created new default schedule: {thumbnail_check}")
         )
         daily_random = f"{randint(0, 59)} {randint(0, 23)} *"
         version_check_task = builder.get_set_task(
@@ -292,9 +272,7 @@ class Command(BaseCommand):
                 f"    ✓ created new default schedule: {version_check_task}"
             )
         )
-        self.stdout.write(
-            self.style.SUCCESS("    ✓ all default schedules created")
-        )
+        self.stdout.write(self.style.SUCCESS("    ✓ all default schedules created"))
 
     def _update_schedule_tz(self) -> None:
         """update timezone for Schedule instances"""
@@ -303,9 +281,7 @@ class Command(BaseCommand):
         to_update = CrontabSchedule.objects.exclude(timezone=tz)
 
         if not to_update.exists():
-            self.stdout.write(
-                self.style.SUCCESS("    all schedules have correct TZ")
-            )
+            self.stdout.write(self.style.SUCCESS("    all schedules have correct TZ"))
             return
 
         updated = to_update.update(timezone=tz)
@@ -318,12 +294,8 @@ class Command(BaseCommand):
         """set startup time to trigger frontend refresh, threadsafe"""
         self.stdout.write("[11] Set startup timestamp")
         message = str(int(datetime.now().timestamp() // 10 * 10))
-        RedisArchivist().set_message(
-            "STARTTIMESTAMP", message=message, save=True
-        )
-        self.stdout.write(
-            self.style.SUCCESS(f"    ✓ set timestamp to {message}.")
-        )
+        RedisArchivist().set_message("STARTTIMESTAMP", message=message, save=True)
+        self.stdout.write(self.style.SUCCESS(f"    ✓ set timestamp to {message}."))
 
     def _mig_fix_playlist_description(self) -> None:
         """migrate from 0.5.8 to 0.5.9 fix playlist desc null data type"""
@@ -349,11 +321,7 @@ class Command(BaseCommand):
             self._run_migration(
                 index_name="ta_video",
                 desc=f"fix missing stats field {field}",
-                query={
-                    "bool": {
-                        "must_not": [{"exists": {"field": f"stats.{field}"}}]
-                    }
-                },
+                query={"bool": {"must_not": [{"exists": {"field": f"stats.{field}"}}]}},
                 script={
                     "source": f"ctx._source.stats.{field} = 0",
                     "lang": "painless",
@@ -441,9 +409,7 @@ class Command(BaseCommand):
             noop_msg = "    no items needed updating"
             self.stdout.write(self.style.SUCCESS(noop_msg))
 
-    def _run_migration(
-        self, index_name: str, desc: str, query: dict, script: dict
-    ):
+    def _run_migration(self, index_name: str, desc: str, query: dict, script: dict):
         """run migration"""
         self.stdout.write(f"[MIGRATION] run {desc}")
         path = f"{index_name}/_update_by_query?wait_for_completion=true"

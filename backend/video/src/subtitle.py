@@ -5,9 +5,8 @@ functionality:
 - index dubtitles
 """
 
-import logging
-
 import json
+import logging
 import os
 import re
 import time
@@ -70,9 +69,7 @@ class YoutubeSubtitle:
                 )
             ]
         except re.error as e:
-            raise ValueError(
-                f"wrong regex in subtitle config: {e.pattern}"
-            ) from e
+            raise ValueError(f"wrong regex in subtitle config: {e.pattern}") from e
 
         return relevant_subtitles
 
@@ -103,9 +100,7 @@ class YoutubeSubtitle:
                 continue
 
             subtitle = subtitle_json3[0]
-            subtitle.update(
-                {"lang": lang, "source": source, "media_url": media_url}
-            )
+            subtitle.update({"lang": lang, "source": source, "media_url": media_url})
             candidate_subtitles[lang] = subtitle
 
         return self._prefer_native_tracks(candidate_subtitles)
@@ -148,18 +143,14 @@ class YoutubeSubtitle:
 
     def get_es_subtitles(self) -> list[dict]:
         """get subtitles from elastic"""
-        data = {
-            "query": {"term": {"youtube_id": {"value": self.video.youtube_id}}}
-        }
+        data = {"query": {"term": {"youtube_id": {"value": self.video.youtube_id}}}}
         response = IndexPaginate("ta_subtitle", data).get_results()
         return response
 
     def download_subtitles(self, relevant_subtitles):
         """download subtitle files to archive"""
         subtitle_list = ", ".join(map(itemgetter("lang"), relevant_subtitles))
-        logger.info(
-            f"{self.video.youtube_id}: downloading subtitles: {subtitle_list}"
-        )
+        logger.info(f"{self.video.youtube_id}: downloading subtitles: {subtitle_list}")
         videos_base = EnvironmentSettings.MEDIA_DIR
         indexed = []
         for subtitle in relevant_subtitles:
@@ -216,8 +207,7 @@ class YoutubeSubtitle:
             if response:
                 if attempt:
                     logger.info(
-                        f"{subtitle_key}: subtitle fetch ok after "
-                        f"{attempt} retries"
+                        f"{subtitle_key}: subtitle fetch ok after " f"{attempt} retries"
                     )
                 return response
             logger.info(

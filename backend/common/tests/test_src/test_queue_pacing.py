@@ -42,7 +42,9 @@ def _patch(monkeypatch, conn, limit=12):
 
 def test_the_ceiling_is_reported_with_its_reset(monkeypatch):
     """used/limit/resets_in is what the page prints"""
-    conn = _FakeConn(store={"ta:phy6:downloads:window": 7}, ttls={"ta:phy6:downloads:window": 1850})
+    conn = _FakeConn(
+        store={"ta:phy6:downloads:window": 7}, ttls={"ta:phy6:downloads:window": 1850}
+    )
     _patch(monkeypatch, conn)
 
     out = queuestats.pacing()
@@ -100,7 +102,10 @@ def test_a_finished_row_without_a_track_is_not_called_done(monkeypatch):
         if path.startswith("ta_video"):
             return _FakeES(({"_source": {"subtitles": []}}, 200))
         return _FakeES(
-            ({"_source": {"status": "done", "finished_at": "2026-11-26T08:12:00Z"}}, 200)
+            (
+                {"_source": {"status": "done", "finished_at": "2026-11-26T08:12:00Z"}},
+                200,
+            )
         )
 
     monkeypatch.setattr(asrqueue, "ElasticWrap", _fake_wrap)
@@ -123,7 +128,9 @@ def test_a_video_with_a_track_is_done_regardless_of_the_row(monkeypatch):
             return self.payload
 
     def _fake_wrap(path):
-        return _FakeES(({"_source": {"subtitles": [{"lang": "en", "source": "asr"}]}}, 200))
+        return _FakeES(
+            ({"_source": {"subtitles": [{"lang": "en", "source": "asr"}]}}, 200)
+        )
 
     monkeypatch.setattr(asrqueue, "ElasticWrap", _fake_wrap)
 

@@ -119,9 +119,7 @@ class ApiBaseView(APIView):
             self.status_code = 404
 
         if pagination and response.get("hits"):
-            self.pagination_handler.validate(
-                response["hits"]["total"]["value"]
-            )
+            self.pagination_handler.validate(response["hits"]["total"]["value"])
             self.response["paginate"] = self.pagination_handler.pagination
 
     def get_aggs(self):

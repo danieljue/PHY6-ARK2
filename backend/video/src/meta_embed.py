@@ -147,9 +147,7 @@ class IndexFromEmbed:
         is_valid = serializer.is_valid()
         if not is_valid:
             err = serializer.errors
-            raise ValueError(
-                f"[{self.file_path}] channel serializer failed: {err}"
-            )
+            raise ValueError(f"[{self.file_path}] channel serializer failed: {err}")
 
         channel_data_clean = dict(serializer.data)
         if not self.use_user_conf:
@@ -175,9 +173,7 @@ class IndexFromEmbed:
         is_valid = serializer.is_valid()
         if not is_valid:
             err = serializer.errors
-            raise ValueError(
-                f"[{self.file_path}] video serializer failed: {err}"
-            )
+            raise ValueError(f"[{self.file_path}] video serializer failed: {err}")
 
         video_data_clean = dict(serializer.data)
         if not self.use_user_conf:
@@ -216,9 +212,7 @@ class IndexFromEmbed:
         is_valid = serializer.is_valid()
         if not is_valid:
             err = serializer.errors
-            raise ValueError(
-                f"[{self.file_path}] playlist serializer failed: {err}"
-            )
+            raise ValueError(f"[{self.file_path}] playlist serializer failed: {err}")
 
         expected = video.json_data.get("playlist", [])
         video_mutagen = MP4(self.file_path)
@@ -323,9 +317,7 @@ class IndexFromEmbed:
         is_valid = serializer.is_valid()
         if not is_valid:
             err = serializer.errors
-            raise ValueError(
-                f"[{self.file_path}] subtitle serializer failed: {err}"
-            )
+            raise ValueError(f"[{self.file_path}] subtitle serializer failed: {err}")
 
         self._process_embedded_subs(video, subtitle_data=serializer.data)
 
@@ -336,9 +328,7 @@ class IndexFromEmbed:
         }
         subs = YoutubeSubtitle(video)
         response = subs.get_es_subtitles()
-        indexed = {
-            (i["subtitle_lang"], i["subtitle_source"]) for i in response
-        }
+        indexed = {(i["subtitle_lang"], i["subtitle_source"]) for i in response}
 
         for embedded_lang, embedded_source in embedded_subs:
             needs_processing = self._process_subtitle(
@@ -376,9 +366,7 @@ class IndexFromEmbed:
             dest_path = os.path.join(self.VIDEOS_BASE, media_url)
             subs.write_subtitle_file(dest_path, subtitle_str)
 
-    def _process_subtitle(
-        self, indexed, embedded_lang, embedded_source
-    ) -> bool:
+    def _process_subtitle(self, indexed, embedded_lang, embedded_source) -> bool:
         """check if subtitle should be processed"""
         for sub_indexed in indexed:
             if (
@@ -415,9 +403,7 @@ class IndexFromEmbed:
         is_valid = serializer.is_valid()
         if not is_valid:
             err = serializer.errors
-            raise ValueError(
-                f"[{self.file_path}] comments serializer failed: {err}"
-            )
+            raise ValueError(f"[{self.file_path}] comments serializer failed: {err}")
 
         if self.use_user_conf:
             if self.config and not self.config["downloads"]["comment_max"]:

@@ -94,7 +94,9 @@ def parse_vtt(text: str) -> list:
         # later cues as " " + text + "\n". Joining with a space here would shift every
         # offset after the first line break and put citations on the wrong words.
         body = "\n".join(
-            _TAGS.sub("", part).strip() for part in block[timing_at + 1 :] if part.strip()
+            _TAGS.sub("", part).strip()
+            for part in block[timing_at + 1 :]
+            if part.strip()
         )
         body = "\n".join(line for line in body.splitlines() if line.strip())
         if body:

@@ -25,10 +25,9 @@ import json
 import os
 import time
 
-from django.core.management.base import BaseCommand
-
 from common.src.es_connect import ElasticWrap
 from common.src.sidecar import serialize
+from django.core.management.base import BaseCommand
 
 SCHEMA = 1
 PAGE = 1000
@@ -51,13 +50,23 @@ class Command(BaseCommand):
     help = "Export ES metadata into .info.json sidecars next to the media files"
 
     def add_arguments(self, parser):
-        parser.add_argument("--what", default="videos",
-                            choices=["videos", "channels", "playlists", "all"])
-        parser.add_argument("--limit", type=int, default=0, help="stop after N documents")
-        parser.add_argument("--dry-run", action="store_true", help="print targets, write nothing")
+        parser.add_argument(
+            "--what",
+            default="videos",
+            choices=["videos", "channels", "playlists", "all"],
+        )
+        parser.add_argument(
+            "--limit", type=int, default=0, help="stop after N documents"
+        )
+        parser.add_argument(
+            "--dry-run", action="store_true", help="print targets, write nothing"
+        )
         parser.add_argument("--media-root", default=MEDIA_ROOT)
-        parser.add_argument("--resume", action="store_true",
-                            help="continue from the last sort key recorded in the state file")
+        parser.add_argument(
+            "--resume",
+            action="store_true",
+            help="continue from the last sort key recorded in the state file",
+        )
         parser.add_argument("--verbose-every", type=int, default=5000)
 
     def say(self, message: str) -> None:
@@ -73,7 +82,11 @@ class Command(BaseCommand):
         self.media_root = options["media_root"]
         self.dry_run = options["dry_run"]
         what = options["what"]
-        targets = ["ta_video", "ta_channel", "ta_playlist"] if what == "all" else [f"ta_{what[:-1]}"]
+        targets = (
+            ["ta_video", "ta_channel", "ta_playlist"]
+            if what == "all"
+            else [f"ta_{what[:-1]}"]
+        )
         os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
 
         grand = {"written": 0, "skipped": 0, "missing_media": 0, "errors": 0}
@@ -91,7 +104,9 @@ class Command(BaseCommand):
         self.say(f"[done] {grand}")
 
     # ------------------------------------------------------------------ internals
-    def export_index(self, index: str, limit: int, resume: bool, verbose_every: int) -> dict:
+    def export_index(
+        self, index: str, limit: int, resume: bool, verbose_every: int
+    ) -> dict:
         sort_key = SORT_KEYS[index]
         counts = {"written": 0, "skipped": 0, "missing_media": 0, "errors": 0}
         search_after = None
@@ -146,7 +161,9 @@ class Command(BaseCommand):
                     break
 
             search_after = hits[-1]["sort"]
-            self.save_state(index, {"last_sort": search_after[0], "seen": seen, **counts})
+            self.save_state(
+                index, {"last_sort": search_after[0], "seen": seen, **counts}
+            )
 
             if limit and seen >= limit:
                 self.say(f"[{index}] limit {limit} reached")
@@ -154,7 +171,9 @@ class Command(BaseCommand):
             if len(hits) < PAGE:
                 break
 
-        self.save_state(index, {"last_sort": None, "seen": seen, "complete": True, **counts})
+        self.save_state(
+            index, {"last_sort": None, "seen": seen, "complete": True, **counts}
+        )
         return counts
 
     def target_path(self, index: str, doc: dict):
@@ -162,7 +181,11 @@ class Command(BaseCommand):
             media_url = doc.get("media_url")
             if not media_url:
                 return None
-            rel = media_url[:-4] + ".info.json" if media_url.endswith(".mp4") else media_url + ".info.json"
+            rel = (
+                media_url[:-4] + ".info.json"
+                if media_url.endswith(".mp4")
+                else media_url + ".info.json"
+            )
             return os.path.join(self.media_root, rel)
 
         if index == "ta_channel":
@@ -180,7 +203,9 @@ class Command(BaseCommand):
                 return None
             # one file per playlist: a single shared file meant every export
             # overwrote the previous one (2,741 of 2,742 playlists were lost)
-            return os.path.join(self.media_root, "_playlists", f"{playlist_id}.info.json")
+            return os.path.join(
+                self.media_root, "_playlists", f"{playlist_id}.info.json"
+            )
 
         return None
 

@@ -5,13 +5,13 @@ import logging
 from common.serializers import ErrorResponseSerializer
 from common.views import ApiBaseView
 from django.contrib.auth import authenticate, login, logout
+from django.core.cache import caches
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.permissions import AllowAny
-from django.core.cache import caches
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 from user.models import Account
 from user.serializers import (
@@ -58,17 +58,13 @@ class UserConfigView(ApiBaseView):
         request=UserMeConfigSerializer(required=False),
         responses={
             200: UserMeConfigSerializer(),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def post(self, request):
         """update config, allows partial update"""
 
-        data_serializer = UserMeConfigSerializer(
-            data=request.data, partial=True
-        )
+        data_serializer = UserMeConfigSerializer(data=request.data, partial=True)
         data_serializer.is_valid(raise_exception=True)
         validated_data = data_serializer.validated_data
         UserConfig(request.user.id).update_config(to_update=validated_data)
@@ -151,9 +147,7 @@ class LogoutApiView(ApiBaseView):
     POST: handle logout
     """
 
-    @extend_schema(
-        responses={204: OpenApiResponse(description="logout successful")}
-    )
+    @extend_schema(responses={204: OpenApiResponse(description="logout successful")})
     def post(self, request, *args, **kwargs):
         """logout user from session"""
         logout(request)

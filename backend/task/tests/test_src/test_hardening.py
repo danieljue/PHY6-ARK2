@@ -8,20 +8,21 @@ claim must be backed by evidence, and a missing piece of evidence must not be a 
 import pathlib
 
 import pytest
-
 from common.src import index_generic
 from stats.src.aggs import Video as VideoAggs
 from task import tasks as tasks_module
 from task.src.task_manager import TaskManager
 from video.src.media_streams import MediaStreamExtractor
 
-
 # --- a missing record is not a crash -------------------------------------------------------
+
 
 def test_a_stop_check_on_a_missing_record_answers_no(monkeypatch):
     """is_stopped runs on every video in the download loop; a cleaned-up record used to
     raise AttributeError and take the run down with it."""
-    monkeypatch.setattr(TaskManager, "get_task", lambda self, task_id: None, raising=True)
+    monkeypatch.setattr(
+        TaskManager, "get_task", lambda self, task_id: None, raising=True
+    )
 
     assert TaskManager().is_stopped("no-such-task") is False
 
@@ -36,6 +37,7 @@ def test_a_stop_command_is_still_read(monkeypatch):
 
 # --- an unguarded index into a list of options ---------------------------------------------
 
+
 def test_a_move_for_a_video_that_is_not_in_the_playlist_changes_nothing():
     """get_video_index answers -1, and -1 is a valid index: the previous code popped the
     last entry of the playlist and saved the result."""
@@ -48,10 +50,14 @@ def test_a_move_for_a_video_that_is_not_in_the_playlist_changes_nothing():
     playlist.get_from_es = lambda: playlist.json_data
 
     assert playlist.move_video("not-here", "up") is False
-    assert [i["youtube_id"] for i in playlist.json_data["playlist_entries"]] == ["aaa", "bbb"]
+    assert [i["youtube_id"] for i in playlist.json_data["playlist_entries"]] == [
+        "aaa",
+        "bbb",
+    ]
 
 
 # --- empty aggregation buckets ------------------------------------------------------------
+
 
 class _NullVideoAggs(VideoAggs):
     """An ES answer where the buckets exist but their values are null, which is what an
@@ -91,7 +97,9 @@ def test_null_aggregation_values_are_zero_not_a_crash(monkeypatch):
     """int(None) used to take the whole dashboard down when a bucket had nothing to add."""
     from stats.src import aggs as aggs_module
 
-    monkeypatch.setattr(aggs_module, "get_duration_str", lambda value: "0s", raising=True)
+    monkeypatch.setattr(
+        aggs_module, "get_duration_str", lambda value: "0s", raising=True
+    )
 
     response = _NullVideoAggs().process()
 
@@ -102,6 +110,7 @@ def test_null_aggregation_values_are_zero_not_a_crash(monkeypatch):
 
 
 # --- metadata that is absent rather than malformed ----------------------------------------
+
 
 def test_a_video_without_an_upload_date_raises_something_readable():
     """It was a KeyError with no message; the error the caller already handles is the
@@ -129,6 +138,7 @@ def test_a_partial_video_stream_does_not_raise(monkeypatch):
 
 
 # --- a write that failed is not a write that happened -------------------------------------
+
 
 class _FakePut:
     def __init__(self, status):
@@ -166,12 +176,15 @@ def test_a_successful_write_returns_its_status(monkeypatch):
     doc.es_path = "ta_video/_doc/abc12345678"
     doc.json_data = {"title": "x"}
 
-    monkeypatch.setattr(index_generic, "ElasticWrap", lambda path: _FakePut(200), raising=True)
+    monkeypatch.setattr(
+        index_generic, "ElasticWrap", lambda path: _FakePut(200), raising=True
+    )
 
     assert doc.upload_to_es() == 200
 
 
 # --- messages that outlive their run -------------------------------------------------------
+
 
 class _RecordingArchivist:
     writes = []
@@ -184,7 +197,9 @@ def test_progress_and_start_messages_carry_an_expiry(monkeypatch):
     """Without one, "New task received." outlives the task and the UI shows work that
     stopped an hour ago."""
     _RecordingArchivist.writes = []
-    monkeypatch.setattr(tasks_module, "RedisArchivist", _RecordingArchivist, raising=True)
+    monkeypatch.setattr(
+        tasks_module, "RedisArchivist", _RecordingArchivist, raising=True
+    )
 
     class _Task(tasks_module.BaseTask):
         name = "download_pending"
@@ -202,6 +217,7 @@ def test_progress_and_start_messages_carry_an_expiry(monkeypatch):
 
 
 # --- queue items that must not be dropped -------------------------------------------------
+
 
 def test_a_failed_comment_extract_puts_the_video_back(monkeypatch):
     """get_next pops; an extract failure used to look exactly like a video with no comments
@@ -235,7 +251,9 @@ def test_a_failed_comment_extract_puts_the_video_back(monkeypatch):
 
     monkeypatch.setattr(comments_module, "RedisQueue", _Queue, raising=True)
     monkeypatch.setattr(comments_module, "Comments", _Comment, raising=True)
-    monkeypatch.setattr(comments_module, "throttle_evade", lambda *a, **k: None, raising=True)
+    monkeypatch.setattr(
+        comments_module, "throttle_evade", lambda *a, **k: None, raising=True
+    )
 
     handler = object.__new__(comments_module.CommentList)
     handler.task = False
@@ -258,6 +276,7 @@ def test_a_failed_comment_extract_puts_the_video_back(monkeypatch):
 
 
 # --- a deferred request is not an answer ---------------------------------------------------
+
 
 def test_deferred_means_youtube_was_never_asked():
     from common.src.index_generic import YOUTUBE_BUSY, YouTubeItem
@@ -377,6 +396,7 @@ def test_a_channel_youtube_says_is_gone_still_deactivates(monkeypatch):
 
 # --- a run must be addressable before it starts working ------------------------------------
 
+
 def test_a_stop_during_the_start_up_delay_ends_it(monkeypatch):
     """The record was written after the jitter, so during the delay there was no task id
     for the Stop button to address -- the run simply appeared not to be running."""
@@ -400,8 +420,15 @@ def test_a_stop_during_the_start_up_delay_ends_it(monkeypatch):
     monkeypatch.setattr(tasks_module.random, "randint", lambda a, b: 30, raising=True)
     monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
     # the delay announces itself, which writes a progress message
-    monkeypatch.setattr(tasks_module, "RedisArchivist", _RecordingArchivist, raising=True)
-    monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
+    monkeypatch.setattr(
+        tasks_module, "RedisArchivist", _RecordingArchivist, raising=True
+    )
+    monkeypatch.setattr(
+        tasks_module,
+        "AppConfig",
+        lambda: (_ for _ in ()).throw(RuntimeError()),
+        raising=False,
+    )
 
     assert task._jitter_start() is True
 
@@ -426,21 +453,26 @@ def test_a_finished_start_up_delay_is_not_a_stop(monkeypatch):
     task = object.__new__(_Task)
     monkeypatch.setattr(tasks_module.random, "randint", lambda a, b: 0, raising=True)
     monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
-    monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
+    monkeypatch.setattr(
+        tasks_module,
+        "AppConfig",
+        lambda: (_ for _ in ()).throw(RuntimeError()),
+        raising=False,
+    )
 
     assert task._jitter_start() is False
 
 
 # --- a refusal must be recognisable as a refusal -------------------------------------------
 
+
 def test_a_401_says_error_not_only_detail():
     """The browser extension treats a response without an ``error`` member as "this video is
     in the archive". DRF's own 401 says ``detail``, so a stale token painted a green tick on
     every thumbnail while the archive had nothing behind it."""
+    from common.exceptions import bad_request_logging_exception_handler
     from rest_framework.exceptions import NotAuthenticated
     from rest_framework.test import APIRequestFactory
-
-    from common.exceptions import bad_request_logging_exception_handler
 
     request = APIRequestFactory().get("/api/video/abc/")
     response = bad_request_logging_exception_handler(
@@ -453,10 +485,9 @@ def test_a_401_says_error_not_only_detail():
 
 
 def test_a_404_from_drf_also_carries_error():
+    from common.exceptions import bad_request_logging_exception_handler
     from django.http import Http404
     from rest_framework.test import APIRequestFactory
-
-    from common.exceptions import bad_request_logging_exception_handler
 
     request = APIRequestFactory().get("/api/video/abc/")
     response = bad_request_logging_exception_handler(Http404(), {"request": request})
@@ -488,9 +519,11 @@ def test_an_existing_error_member_is_not_overwritten():
 
 # --- a dead run must not keep claiming it is downloading ----------------------------------
 
+
 def test_an_orphaned_run_message_is_cleared(monkeypatch):
     """A killed download leaves its last progress write behind ("34 seconds left"). The UI
-    reads that key as a live run, so the operator sees a download that is not happening."""
+    reads that key as a live run, so the operator sees a download that is not happening.
+    """
     from task.src import task_manager
 
     class _Redis:
@@ -532,14 +565,16 @@ def test_the_sweep_does_nothing_when_no_worker_answers(monkeypatch):
 
     fake = _Redis()
     monkeypatch.setattr(task_manager, "active_task_ids", lambda: None)
-    monkeypatch.setattr("common.src.ta_redis.RedisArchivist", lambda: fake, raising=True)
+    monkeypatch.setattr(
+        "common.src.ta_redis.RedisArchivist", lambda: fake, raising=True
+    )
 
     assert task_manager.clear_orphaned_run_messages() == []
     assert fake.deleted == []
 
 
 def test_the_reconcile_thread_waits_for_a_cluster_that_answers(monkeypatch):
-    """"Does not know yet" is not "nothing is running": the reconcile retries until inspect
+    """ "Does not know yet" is not "nothing is running": the reconcile retries until inspect
     answers, then retires the abandoned records and messages."""
     from task import celery as celery_module
 
@@ -569,8 +604,8 @@ def test_the_reconcile_thread_waits_for_a_cluster_that_answers(monkeypatch):
 
 def test_the_reconcile_thread_gives_up_quietly(monkeypatch):
     """A worker that cannot see itself must not be stopped by startup hygiene."""
-    from task import celery as celery_module
     import task.src.task_manager as tm
+    from task import celery as celery_module
 
     monkeypatch.setattr(tm, "active_task_ids", lambda: None)
 
@@ -578,6 +613,7 @@ def test_the_reconcile_thread_gives_up_quietly(monkeypatch):
 
 
 # --- the login endpoint must not be a free guessing surface --------------------------------
+
 
 def test_the_login_view_is_throttled():
     """Upstream ships no throttle on /api/user/login/. Publishing a fork with an unthrottled
@@ -591,15 +627,18 @@ def test_the_login_view_is_throttled():
 
 # --- a metadata field must not steer a write out of the media root -------------------------
 
+
 def test_a_sidecar_path_cannot_escape_the_media_root():
     """media_url comes from YouTube metadata; a channel name containing ".." would otherwise
     write the sidecar outside the archive."""
     import pytest
-
     from common.src.sidecar import media_path
 
     root = "/youtube"
-    assert media_path("Channel/video.info.json", root) == "/youtube/Channel/video.info.json"
+    assert (
+        media_path("Channel/video.info.json", root)
+        == "/youtube/Channel/video.info.json"
+    )
     assert media_path("/Channel/v.info.json", root) == "/youtube/Channel/v.info.json"
     # Backslashes are not separators on the platform this runs on, so they are a filename
     # there; the traversal cases are the ones with "/".

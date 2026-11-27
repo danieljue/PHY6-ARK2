@@ -5,9 +5,7 @@ Functionality:
 """
 
 import logging
-
 import re
-
 from typing import Literal, NotRequired, TypedDict
 from urllib.parse import parse_qs, urlparse
 
@@ -132,9 +130,7 @@ class Parser:
         """raise value error if not matching"""
         matched = self._find_valid_id(youtube_id)
         if matched["type"] != expected_type:
-            raise ValueError(
-                f"{youtube_id} not of expected type {expected_type}"
-            )
+            raise ValueError(f"{youtube_id} not of expected type {expected_type}")
 
         return {"type": expected_type, "url": youtube_id}
 
@@ -160,9 +156,7 @@ class Parser:
             item_type = "video"
         elif len_id_str == 24:
             item_type = "channel"
-        elif len_id_str in (34, 26, 18, 13) or id_str.startswith(
-            "TA_playlist_"
-        ):
+        elif len_id_str in (34, 26, 18, 13) or id_str.startswith("TA_playlist_"):
             item_type = "playlist"
         else:
             raise ValueError(f"not a valid id_str: {id_str}")

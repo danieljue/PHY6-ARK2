@@ -6,7 +6,6 @@ functionality:
 """
 
 import logging
-
 from enum import Enum, auto
 
 from common.src.es_connect import ElasticWrap
@@ -266,9 +265,7 @@ class ElasticIndex:
         data: dict = {"source": {"index": source}, "dest": {"index": dest}}
 
         if removed_fields:
-            script = "\n".join(
-                f"ctx._source.remove('{i}');" for i in removed_fields
-            )
+            script = "\n".join(f"ctx._source.remove('{i}');" for i in removed_fields)
             data["script"] = {"lang": "painless", "source": script}
 
         msg = f"[{self.index_namespace}] reindex from {source} to {dest}"

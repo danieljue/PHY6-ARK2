@@ -1,6 +1,11 @@
 default_install_hook_types: [pre-commit, pre-push]
 default_stages: [pre-commit]
 
+# Formatting width is 88, black's default and the width this code is written to. The
+# config previously said 79, which no file in the tree satisfied: enforcing it meant
+# reflowing ~1000 lines of prose in docstrings and log messages, so the gate was red
+# from the day it was added and a real violation was indistinguishable from the noise.
+# flake8 allows 100 so a long log line or URL does not have to be chopped in half.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -12,7 +17,7 @@ repos:
       - id: black
         alias: python
         files: ^backend/
-        args: ["--line-length=79"]
+        args: ["--line-length=88"]
   - repo: https://github.com/pycqa/isort
     rev: 9.0.2
     hooks:
@@ -20,14 +25,21 @@ repos:
         name: isort (python)
         alias: python
         files: ^backend/
-        args: ["--profile", "black", "-l 79"]
+        args: ["--profile", "black", "-l", "88"]
   - repo: https://github.com/pycqa/flake8
     rev: 7.4.1
     hooks:
       - id: flake8
         alias: python
         files: ^backend/
-        args: ["--jobs=1", "--max-complexity=10", "--max-line-length=79"]
+        # E203/W503 are the two rules black and flake8 disagree about by construction.
+        args:
+          [
+            "--jobs=1",
+            "--max-complexity=10",
+            "--max-line-length=100",
+            "--extend-ignore=E203,W503",
+          ]
   - repo: https://github.com/codespell-project/codespell
     rev: v2.4.3
     hooks:

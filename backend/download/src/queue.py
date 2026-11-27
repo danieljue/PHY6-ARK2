@@ -4,9 +4,8 @@ Functionality:
 - linked with ta_dowload index
 """
 
-import logging
-
 import json
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -170,15 +169,11 @@ class PendingList(PendingIndex):
 
     def _add_video(self, url, vid_type) -> dict | None:
         """add video to list"""
-        if self.auto_start and url in set(
-            i["youtube_id"] for i in self.all_pending
-        ):
+        if self.auto_start and url in set(i["youtube_id"] for i in self.all_pending):
             PendingInteract(youtube_id=url, status="priority").update_status()
             return None
 
-        if not self.force and (
-            url in self.missing_videos or url in self.to_skip
-        ):
+        if not self.force and (url in self.missing_videos or url in self.to_skip):
             logger.warning(f"{url}: skipped adding already indexed video to download.")
             return None
 
@@ -243,9 +238,7 @@ class PendingList(PendingIndex):
                 total=total,
             )
 
-    def _parse_channel_video(
-        self, video_data, vid_type, channel_json
-    ) -> dict | None:
+    def _parse_channel_video(self, video_data, vid_type, channel_json) -> dict | None:
         """parse video of channel"""
         video_id = video_data["id"]
         if video_id in self.to_skip:
@@ -512,9 +505,7 @@ class PendingList(PendingIndex):
         # add last newline
         bulk_list.append("\n")
         query_str = "\n".join(bulk_list)
-        response, status_code = ElasticWrap("_bulk").post(
-            query_str, ndjson=True
-        )
+        response, status_code = ElasticWrap("_bulk").post(query_str, ndjson=True)
         if status_code not in [200, 201]:
             logger.info(response)
             self._notify_fail(status_code)
@@ -539,16 +530,14 @@ class PendingList(PendingIndex):
                     rules = QueueRules()
                     for start in range(0, len(new_ids), 1000):
                         rules.apply(
-                            {"terms": {"youtube_id": new_ids[start:start + 1000]}}
+                            {"terms": {"youtube_id": new_ids[start : start + 1000]}}
                         )
                 except Exception as exc:  # pylint: disable=broad-except
                     logger.error(f"[download] rule apply on add failed: {exc}")
 
         return len(self.missing_videos)
 
-    def _notify_add(
-        self, item_type: str, name: str, idx: int, total: int
-    ) -> None:
+    def _notify_add(self, item_type: str, name: str, idx: int, total: int) -> None:
         """notify"""
         if not self.task:
             return

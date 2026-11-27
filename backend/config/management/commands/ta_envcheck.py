@@ -100,9 +100,7 @@ class Command(BaseCommand):
             "TA_LDAP_USER_BASE",
             "TA_LDAP_USER_FILTER",
         ]
-        _login_auth_mode = (
-            os.environ.get("TA_LOGIN_AUTH_MODE") or "single"
-        ).casefold()
+        _login_auth_mode = (os.environ.get("TA_LOGIN_AUTH_MODE") or "single").casefold()
         if _login_auth_mode == "local":
             UNEXPECTED_ENV_VARS["TA_LDAP"] = (
                 "TA_LDAP is not valid with current auth mode"

@@ -168,14 +168,29 @@ class CommentSelection(unittest.TestCase):
         must = body["query"]["bool"]["must"]
         self.assertEqual(len(must), 2)
         filters = body["query"]["bool"]["filter"]
-        self.assertEqual(list(filters[0]["term"].keys())[0], "comment_comments.comment_author_is_uploader")
+        self.assertEqual(
+            list(filters[0]["term"].keys())[0],
+            "comment_comments.comment_author_is_uploader",
+        )
 
 
 class Transcripts(unittest.TestCase):
     FRAGMENTS = [
-        {"subtitle_index": "2", "subtitle_start": "00:00:30.000", "subtitle_line": "second"},
-        {"subtitle_index": "1", "subtitle_start": "00:00:10.000", "subtitle_line": "first"},
-        {"subtitle_index": "3", "subtitle_start": "00:02:00.000", "subtitle_line": "third"},
+        {
+            "subtitle_index": "2",
+            "subtitle_start": "00:00:30.000",
+            "subtitle_line": "second",
+        },
+        {
+            "subtitle_index": "1",
+            "subtitle_start": "00:00:10.000",
+            "subtitle_line": "first",
+        },
+        {
+            "subtitle_index": "3",
+            "subtitle_start": "00:02:00.000",
+            "subtitle_line": "third",
+        },
     ]
 
     def test_order_comes_from_subtitle_index_not_start(self) -> None:
@@ -184,7 +199,9 @@ class Transcripts(unittest.TestCase):
 
     def test_segments_carry_the_second(self) -> None:
         out = deepsearch.assemble_transcript(self.FRAGMENTS)
-        self.assertEqual([seg["seconds"] for seg in out["segments"]], [10.0, 30.0, 120.0])
+        self.assertEqual(
+            [seg["seconds"] for seg in out["segments"]], [10.0, 30.0, 120.0]
+        )
         self.assertEqual(out["segments"][2]["at"], "0:02:00")
 
     def test_window_on_seconds(self) -> None:
@@ -198,12 +215,16 @@ class Transcripts(unittest.TestCase):
 
     def test_empty_input_is_empty_not_an_error(self) -> None:
         out = deepsearch.assemble_transcript([])
-        self.assertEqual((out["text"], out["segments"], out["truncated"]), ("", [], False))
+        self.assertEqual(
+            (out["text"], out["segments"], out["truncated"]), ("", [], False)
+        )
 
     def test_query_sorts_by_index(self) -> None:
         body = deepsearch.transcript_query("abc")
         self.assertEqual(body["sort"], [{"subtitle_index": "asc"}])
-        self.assertEqual(body["query"]["bool"]["filter"], [{"term": {"youtube_id": "abc"}}])
+        self.assertEqual(
+            body["query"]["bool"]["filter"], [{"term": {"youtube_id": "abc"}}]
+        )
 
 
 class CuePrecision(unittest.TestCase):
@@ -239,7 +260,9 @@ class CuePrecision(unittest.TestCase):
         self.assertAlmostEqual(hit["start_seconds"], 9.04, places=2)
 
     def test_unlocatable_phrase_falls_back_to_the_chunk(self) -> None:
-        hit = deepsearch.shape_said_hit(self.SOURCE, 1.0, query="not in this transcript")
+        hit = deepsearch.shape_said_hit(
+            self.SOURCE, 1.0, query="not in this transcript"
+        )
         self.assertEqual(hit["precision"], "chunk")
 
     def test_documents_without_a_map_still_work(self) -> None:

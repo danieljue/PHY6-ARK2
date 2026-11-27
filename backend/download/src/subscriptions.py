@@ -87,9 +87,7 @@ class PlaylistSubscription:
 
     def find_missing(self) -> int:
         """find missing"""
-        all_playlists = get_playlists(
-            subscribed_only=True, source=["playlist_id"]
-        )
+        all_playlists = get_playlists(subscribed_only=True, source=["playlist_id"])
         if not all_playlists:
             return 0
 
@@ -182,9 +180,7 @@ class SubscriptionHandler:
             raise ValueError("failed to subscribe to: " + item["url"])
 
         if expected_type and expected_type != "channel":
-            raise TypeError(
-                f"expected {expected_type} url but got {item.get('type')}"
-            )
+            raise TypeError(f"expected {expected_type} url but got {item.get('type')}")
 
         self._subscribe(channel_id)
 

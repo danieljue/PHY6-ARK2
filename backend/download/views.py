@@ -1,7 +1,6 @@
 """all download API views"""
 
 import logging
-
 import re
 
 from common.serializers import (
@@ -226,15 +225,11 @@ class DownloadApiListView(ApiBaseView):
 
         filter_channel = validated_data.get("channel")
         if filter_channel:
-            must_list.append(
-                {"term": {"channel_id": {"value": filter_channel}}}
-            )
+            must_list.append({"term": {"channel_id": {"value": filter_channel}}})
 
         vid_type_filter = validated_data.get("vid_type")
         if vid_type_filter:
-            must_list.append(
-                {"term": {"vid_type": {"value": vid_type_filter}}}
-            )
+            must_list.append({"term": {"vid_type": {"value": vid_type_filter}}})
 
         # title OR channel name (see queue_search_clause at the top)
         search_clause = queue_search_clause(validated_data.get("q"))
@@ -243,9 +238,7 @@ class DownloadApiListView(ApiBaseView):
 
         if validated_data.get("error") is not None:
             operator = "must" if validated_data["error"] else "must_not"
-            must_list.append(
-                {"bool": {operator: [{"exists": {"field": "message"}}]}}
-            )
+            must_list.append({"bool": {operator: [{"exists": {"field": "message"}}]}})
 
         self.data["query"] = {"bool": {"must": must_list}}
 
@@ -263,9 +256,7 @@ class DownloadApiListView(ApiBaseView):
                 AsyncTaskResponseSerializer(),
                 description="New async task started",
             ),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def post(request):
@@ -274,9 +265,7 @@ class DownloadApiListView(ApiBaseView):
         data_serializer.is_valid(raise_exception=True)
         validated_data = data_serializer.validated_data
 
-        query_serializer = AddToDownloadQuerySerializer(
-            data=request.query_params
-        )
+        query_serializer = AddToDownloadQuerySerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)
         validated_query = query_serializer.validated_data
 
@@ -289,9 +278,7 @@ class DownloadApiListView(ApiBaseView):
         pending = [i["youtube_id"] for i in to_add if i["status"] == "pending"]
         url_str = " ".join(pending)
         logger.info(f"url_str: {url_str}")
-        task = extrac_dl.delay(
-            url_str, auto_start=auto_start, flat=flat, force=force
-        )
+        task = extrac_dl.delay(url_str, auto_start=auto_start, flat=flat, force=force)
 
         message = {
             "message": "add to queue task started",
@@ -315,9 +302,7 @@ class DownloadApiListView(ApiBaseView):
 
         new_status = validated_data["status"]
 
-        query_serializer = BulkUpdateDowloadQuerySerializer(
-            data=request.query_params
-        )
+        query_serializer = BulkUpdateDowloadQuerySerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)
         validated_query = query_serializer.validated_data
         status_filter = validated_query.get("filter")
@@ -338,16 +323,12 @@ class DownloadApiListView(ApiBaseView):
         parameters=[DownloadListQueueDeleteQuerySerializer()],
         responses={
             204: OpenApiResponse(description="Download items deleted"),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def delete(self, request):
         """bulk delete download queue items by filter"""
-        serializer = DownloadListQueueDeleteQuerySerializer(
-            data=request.query_params
-        )
+        serializer = DownloadListQueueDeleteQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         validated_query = serializer.validated_data
 
@@ -393,9 +374,7 @@ class DownloadApiView(ApiBaseView):
         """get download queue item"""
         self.get_document(video_id)
         if not self.response:
-            error = ErrorResponseSerializer(
-                {"error": "Download item not found"}
-            )
+            error = ErrorResponseSerializer({"error": "Download item not found"})
             return Response(error.data, status=404)
 
         response_serializer = DownloadItemSerializer(self.response)
@@ -409,9 +388,7 @@ class DownloadApiView(ApiBaseView):
                 DownloadQueueItemUpdateSerializer(),
                 description="Download item update",
             ),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
             404: OpenApiResponse(
                 ErrorResponseSerializer(),
                 description="Download item not found",
@@ -431,9 +408,7 @@ class DownloadApiView(ApiBaseView):
 
         _, status_code = PendingInteract(video_id).get_item()
         if status_code == 404:
-            error = ErrorResponseSerializer(
-                {"error": "Download item not found"}
-            )
+            error = ErrorResponseSerializer({"error": "Download item not found"})
             return Response(error.data, status=404)
 
         logger.info(f"{video_id}: change status to {item_status}")
@@ -474,16 +449,12 @@ class DownloadAggsApiView(ApiBaseView):
         parameters=[DownloadListQueueDeleteQuerySerializer()],
         responses={
             200: OpenApiResponse(DownloadAggsSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         },
     )
     def get(self, request):
         """get aggs"""
-        serializer = DownloadListQueueDeleteQuerySerializer(
-            data=request.query_params
-        )
+        serializer = DownloadListQueueDeleteQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
         validated_query = serializer.validated_data
 
@@ -544,13 +515,9 @@ def priority_query(validated_data: dict) -> dict:
     if status_filter != "all":
         must_list.append({"term": {"status": {"value": status_filter}}})
     if validated_data.get("channel"):
-        must_list.append(
-            {"term": {"channel_id": {"value": validated_data["channel"]}}}
-        )
+        must_list.append({"term": {"channel_id": {"value": validated_data["channel"]}}})
     if validated_data.get("vid_type"):
-        must_list.append(
-            {"term": {"vid_type": {"value": validated_data["vid_type"]}}}
-        )
+        must_list.append({"term": {"vid_type": {"value": validated_data["vid_type"]}}})
     search_clause = queue_search_clause(validated_data.get("q"))
     if search_clause:
         must_list.append(search_clause)
@@ -558,9 +525,7 @@ def priority_query(validated_data: dict) -> dict:
     # than the ones on screen
     if validated_data.get("error") is not None:
         operator = "must" if validated_data["error"] else "must_not"
-        must_list.append(
-            {"bool": {operator: [{"exists": {"field": "message"}}]}}
-        )
+        must_list.append({"bool": {operator: [{"exists": {"field": "message"}}]}})
     if not must_list:
         return {"match_all": {}}
     return {"bool": {"must": must_list}}
@@ -595,9 +560,7 @@ def priority_page_ids(request, validated_data: dict) -> tuple:
 
     page_from = (page - 1) * page_size
     if page_from >= Pagination.MAX_RESULTS:
-        raise ValueError(
-            f"page exceeds the {Pagination.MAX_RESULTS}-result window"
-        )
+        raise ValueError(f"page exceeds the {Pagination.MAX_RESULTS}-result window")
     page_size = min(page_size, Pagination.MAX_RESULTS - page_from)
 
     search = {
@@ -732,9 +695,7 @@ class DownloadPriorityApiView(ApiBaseView):
                     )
                 target = "filtered queue"
         except Exception as exc:  # pylint: disable=broad-except
-            return Response(
-                {"message": f"priority update failed: {exc}"}, status=500
-            )
+            return Response({"message": f"priority update failed: {exc}"}, status=500)
 
         return Response(
             {

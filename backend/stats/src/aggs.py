@@ -21,9 +21,7 @@ class AggBase:
         """make get call"""
         response, _ = ElasticWrap(self.path).get(self.data)
         if settings.DEBUG:
-            logger.info(
-                f"[agg][{self.name}] took {response.get('took')} ms to process"
-            )
+            logger.info(f"[agg][{self.name}] took {response.get('took')} ms to process")
 
         return response.get("aggregations")
 

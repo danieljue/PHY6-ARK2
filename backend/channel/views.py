@@ -45,9 +45,7 @@ class ChannelApiListView(ApiBaseView):
     )
     def get(self, request):
         """get request"""
-        self.data.update(
-            {"sort": [{"channel_name.keyword": {"order": "asc"}}]}
-        )
+        self.data.update({"sort": [{"channel_name.keyword": {"order": "asc"}}]})
 
         serializer = ChannelListQuerySerializer(data=request.query_params)
         serializer.is_valid(raise_exception=True)
@@ -135,9 +133,7 @@ class ChannelApiView(ApiBaseView):
         request=ChannelUpdateSerializer(),
         responses={
             200: OpenApiResponse(ChannelUpdateSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
             404: OpenApiResponse(
                 ErrorResponseSerializer(), description="Channel not found"
             ),
@@ -156,9 +152,7 @@ class ChannelApiView(ApiBaseView):
 
         subscribed = validated_data.get("channel_subscribed")
         if subscribed is not None:
-            YoutubeChannel(channel_id).change_subscribe(
-                new_subscribe_state=subscribed
-            )
+            YoutubeChannel(channel_id).change_subscribe(new_subscribe_state=subscribed)
 
         overwrites = validated_data.get("channel_overwrites")
         if overwrites:
@@ -205,9 +199,7 @@ class ChannelAggsApiView(ApiBaseView):
         """get channel aggregations"""
         self.data.update(
             {
-                "query": {
-                    "term": {"channel.channel_id": {"value": channel_id}}
-                },
+                "query": {"term": {"channel.channel_id": {"value": channel_id}}},
                 "aggs": {
                     "total_items": {"value_count": {"field": "youtube_id"}},
                     "total_size": {"sum": {"field": "media_size"}},
@@ -278,9 +270,7 @@ class ChannelApiSearchView(ApiBaseView):
         try:
             parsed = Parser(query).parse()[0]
         except (ValueError, IndexError, AttributeError):
-            error = ErrorResponseSerializer(
-                {"error": f"channel not found: {query}"}
-            )
+            error = ErrorResponseSerializer({"error": f"channel not found: {query}"})
             return Response(error.data, status=404)
 
         if not parsed["type"] == "channel":
@@ -289,9 +279,7 @@ class ChannelApiSearchView(ApiBaseView):
 
         self.get_document(parsed["url"])
         if not self.response:
-            error = ErrorResponseSerializer(
-                {"error": f"channel not found: {query}"}
-            )
+            error = ErrorResponseSerializer({"error": f"channel not found: {query}"})
             return Response(error.data, status=404)
 
         serializer = ChannelSerializer(self.response)

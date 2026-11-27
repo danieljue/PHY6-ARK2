@@ -9,9 +9,8 @@ thread that blocks forever while still looking idle. Callers with legitimately
 long operations (reindex, snapshot) pass their own larger value.
 """
 
-import logging
-
 import json
+import logging
 from typing import Any
 
 import requests
@@ -33,8 +32,14 @@ def decode_response(response) -> dict:
         body = response.json()
     except ValueError:
         text = (getattr(response, "text", "") or "")[:300]
-        logger.warning(f"non-JSON response from elasticsearch (http {response.status_code}): {text}")
-        return {"error": "non-JSON response", "http_status": response.status_code, "body": text}
+        logger.warning(
+            f"non-JSON response from elasticsearch (http {response.status_code}): {text}"
+        )
+        return {
+            "error": "non-JSON response",
+            "http_status": response.status_code,
+            "body": text,
+        }
     return body
 
 
@@ -176,7 +181,9 @@ class ElasticWrap:
         return decode_response(response), response.status_code
 
 
-def update_by_query(path: str, data: dict, label: str, timeout: int = 300) -> tuple[int, bool]:
+def update_by_query(
+    path: str, data: dict, label: str, timeout: int = 300
+) -> tuple[int, bool]:
     """post an update_by_query and never report a partial write as success
 
     ES answers 200 for a run that timed out or hit per-document failures, which
@@ -186,7 +193,9 @@ def update_by_query(path: str, data: dict, label: str, timeout: int = 300) -> tu
     """
     response, status = ElasticWrap(path).post(data, timeout=timeout)
     if status != 200 or not isinstance(response, dict):
-        logger.warning(f"[{label}] update_by_query failed: status {status} {str(response)[:300]}")
+        logger.warning(
+            f"[{label}] update_by_query failed: status {status} {str(response)[:300]}"
+        )
         return 0, False
 
     failures = response.get("failures") or []

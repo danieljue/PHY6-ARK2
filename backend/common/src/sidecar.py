@@ -28,7 +28,9 @@ def serialize(doc: dict, index: str) -> bytes:
         "source_app": "phy6-ark2",
         "note": "exported from the TubeArchivist Elasticsearch index; restore source of truth",
     }
-    return json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    return json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False).encode(
+        "utf-8"
+    )
 
 
 def media_path(rel: str, media_root: str = MEDIA_ROOT) -> str:
@@ -50,7 +52,11 @@ def video_sidecar_path(doc: dict, media_root: str = MEDIA_ROOT):
     media_url = doc.get("media_url")
     if not media_url:
         return None
-    rel = media_url[:-4] + ".info.json" if media_url.endswith(".mp4") else media_url + ".info.json"
+    rel = (
+        media_url[:-4] + ".info.json"
+        if media_url.endswith(".mp4")
+        else media_url + ".info.json"
+    )
     return media_path(rel, media_root)
 
 

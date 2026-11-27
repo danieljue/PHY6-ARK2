@@ -4,9 +4,8 @@ functionality:
 - index and update in es
 """
 
-import logging
-
 import json
+import logging
 from datetime import datetime
 
 from common.src.es_connect import ElasticWrap, IndexPaginate, update_by_query
@@ -47,9 +46,7 @@ class YoutubePlaylist(YouTubeItem):
         playlist_items = f"::{sort_order}"
 
         if scrape or not self.json_data:
-            self.get_from_youtube(
-                obs_overwrite={"playlist_items": playlist_items}
-            )
+            self.get_from_youtube(obs_overwrite={"playlist_items": playlist_items})
             if not self.youtube_meta:
                 self.json_data = False
                 return
@@ -88,9 +85,7 @@ class YoutubePlaylist(YouTubeItem):
             "playlist_type": "regular",
         }
         if self.youtube_meta.get("description"):
-            self.json_data["playlist_description"] = self.youtube_meta[
-                "description"
-            ]
+            self.json_data["playlist_description"] = self.youtube_meta["description"]
 
     def _ensure_channel(self):
         """make sure channel is indexed"""
@@ -103,9 +98,7 @@ class YoutubePlaylist(YouTubeItem):
     def get_playlist_videos(self):
         """get all playlist videos"""
         data = {
-            "query": {
-                "term": {"playlist.keyword": {"value": self.youtube_id}}
-            },
+            "query": {"term": {"playlist.keyword": {"value": self.youtube_id}}},
             "_source": ["youtube_id"],
         }
         result = IndexPaginate("ta_video", data).get_results()
@@ -185,9 +178,7 @@ class YoutubePlaylist(YouTubeItem):
         """remove playlist ids from videos if needed"""
         needed = [i["youtube_id"] for i in self.json_data["playlist_entries"]]
         result = self.get_playlist_videos()
-        to_remove = [
-            i["youtube_id"] for i in result if i["youtube_id"] not in needed
-        ]
+        to_remove = [i["youtube_id"] for i in result if i["youtube_id"] not in needed]
         s = "ctx._source.playlist.removeAll(Collections.singleton(params.rm))"
         for video_id in to_remove:
             query = {
@@ -237,7 +228,9 @@ class YoutubePlaylist(YouTubeItem):
             if self.deferred:
                 # The gate was held, so nothing was learned. Returning False here gets the
                 # playlist deactivated by a reindex that merely overlapped a download.
-                logger.info(f"{self.youtube_id}: playlist refresh deferred, YouTube busy")
+                logger.info(
+                    f"{self.youtube_id}: playlist refresh deferred, YouTube busy"
+                )
                 return None
             # return false to deactivate
             return False
@@ -308,9 +301,7 @@ class YoutubePlaylist(YouTubeItem):
             + "Collections.singleton(params.playlist)) "
         )
         data = {
-            "query": {
-                "term": {"playlist.keyword": {"value": self.youtube_id}}
-            },
+            "query": {"term": {"playlist.keyword": {"value": self.youtube_id}}},
             "script": {
                 "source": script,
                 "lang": "painless",
@@ -392,9 +383,7 @@ class YoutubePlaylist(YouTubeItem):
 
         if not self.playlist_entries_contains(video_id):
             self.json_data["playlist_entries"].append(video_metadata)
-            self.json_data["playlist_last_refresh"] = int(
-                datetime.now().timestamp()
-            )
+            self.json_data["playlist_last_refresh"] = int(datetime.now().timestamp())
             self.set_playlist_thumbnail()
             self.upload_to_es()
             video = ta_video.YoutubeVideo(video_id)
@@ -461,9 +450,7 @@ class YoutubePlaylist(YouTubeItem):
             else:
                 video_index = len(playlist)
             playlist.insert(video_index, item)
-        self.json_data["playlist_last_refresh"] = int(
-            datetime.now().timestamp()
-        )
+        self.json_data["playlist_last_refresh"] = int(datetime.now().timestamp())
 
         for i, item in enumerate(playlist):
             item["idx"] = i

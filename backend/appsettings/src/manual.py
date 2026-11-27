@@ -5,9 +5,8 @@ Functionality:
 - Process import media files
 """
 
-import logging
-
 import json
+import logging
 import os
 import re
 import shutil
@@ -263,9 +262,7 @@ class ImportFolderScanner:
     def _get_mkv_thumb_stream(self, media_path):
         """get stream idx of thumbnail for mkv files"""
         streams = self._get_streams(media_path)
-        attachments = [
-            i for i in streams["streams"] if i["codec_type"] == "attachment"
-        ]
+        attachments = [i for i in streams["streams"] if i["codec_type"] == "attachment"]
 
         for idx, stream in enumerate(attachments):
             tags = stream["tags"]
@@ -420,9 +417,7 @@ class ImportFolderScanner:
 class ManualImport:
     """import single identified video"""
 
-    def __init__(
-        self, current_video, config, ignore_error: bool, prefer_local: bool
-    ):
+    def __init__(self, current_video, config, ignore_error: bool, prefer_local: bool):
         self.current_video = current_video
         self.config = config
         self.ignore_error: bool = ignore_error
@@ -477,9 +472,7 @@ class ManualImport:
                 media_path=self.current_video["media"],
             )
         except Exception as exc:  # pylint: disable=broad-except
-            raise ValueError(
-                f"[{video_id}] metadata build failed: {exc}"
-            ) from exc
+            raise ValueError(f"[{video_id}] metadata build failed: {exc}") from exc
 
         if not video.json_data:
             message = f"[{video_id}]: no video remote data extracted"

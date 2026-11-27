@@ -119,16 +119,12 @@ class StatBiggestChannel(ApiBaseView):
     @extend_schema(
         responses={
             200: OpenApiResponse(BiggestChannelItemSerializer(many=True)),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def get(self, request):
         """get biggest channels stats"""
-        query_serializer = BiggestChannelQuerySerializer(
-            data=request.query_params
-        )
+        query_serializer = BiggestChannelQuerySerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)
         validated_query = query_serializer.validated_data
         order = validated_query["order"]

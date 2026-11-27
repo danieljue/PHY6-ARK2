@@ -1,0 +1,30 @@
+[flake8]
+# Kept in sync with the flake8 args in .pre-commit-config.yaml: same width, same two
+# ignores that exist only because black formats differently.
+max-line-length = 100
+extend-ignore = E203, W503
+max-complexity = 10
+exclude =
+    .git,
+    __pycache__,
+    */migrations/*,
+    frontend/node_modules
+
+# Pre-existing cyclomatic-complexity debt, one entry per file. These are the functions
+# the lint has always been complaining about, and splitting them is a refactor with real
+# regression risk, not a formatting change -- so they are recorded here rather than
+# papered over by raising the global bar. Remove an entry when its function is split;
+# never add one for a new file.
+per-file-ignores =
+    backend/appsettings/src/backup.py:C901
+    backend/common/src/querybuild.py:C901
+    backend/config/management/commands/ta_export_sidecars.py:C901
+    backend/download/src/priority.py:C901
+    backend/download/src/queue.py:C901
+    backend/download/src/yt_dlp_handler.py:C901
+    backend/download/views.py:C901
+    backend/playlist/src/index.py:C901
+    backend/task/src/supplement.py:C901
+    backend/video/management/commands/precise_captions.py:C901
+    backend/video/management/commands/reindex_captions.py:C901
+    backend/video/src/index.py:C901

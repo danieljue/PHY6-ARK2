@@ -170,9 +170,11 @@ def _require(field: str, allowed: set, label: str) -> str:
     suggestions = _suggest(field, allowed)
     if suggestions:
         detail = ", ".join(
-            f"{candidate} (use {_kinds_for(candidate)[0]})"
-            if _kinds_for(candidate)
-            else candidate
+            (
+                f"{candidate} (use {_kinds_for(candidate)[0]})"
+                if _kinds_for(candidate)
+                else candidate
+            )
             for candidate in suggestions
         )
         raise QueryError(
@@ -218,7 +220,9 @@ def _clause(field: str, value, kind: str) -> dict:
     if kind == "bool":
         _require(field, BOOL_FIELDS, "boolean")
         if not isinstance(value, bool):
-            raise QueryError(f"bool {field!r} needs true or false, got {type(value).__name__}")
+            raise QueryError(
+                f"bool {field!r} needs true or false, got {type(value).__name__}"
+            )
         return {"term": {field: value}}
 
     raise QueryError(f"unknown filter kind {kind!r}")
@@ -235,7 +239,9 @@ def _aggregations(spec: dict) -> dict:
         options = dict(options or {})
 
         if kind == "terms":
-            field = _require(options.get("field", ""), AGG_TERMS_FIELDS, "terms-aggregatable")
+            field = _require(
+                options.get("field", ""), AGG_TERMS_FIELDS, "terms-aggregatable"
+            )
             size = _int(options.get("size", 10), f"aggregation {name!r} size")
             if size < 1 or size > MAX_BUCKETS:
                 raise QueryError(f"terms size must be 1..{MAX_BUCKETS}")
@@ -245,9 +251,13 @@ def _aggregations(spec: dict) -> dict:
             interval = options.get("interval", "month")
             if interval not in ("day", "week", "month", "year"):
                 raise QueryError("date_histogram interval must be day/week/month/year")
-            aggs[name] = {"date_histogram": {"field": field, "calendar_interval": interval}}
+            aggs[name] = {
+                "date_histogram": {"field": field, "calendar_interval": interval}
+            }
         elif kind in ("stats", "avg", "sum", "min", "max", "cardinality"):
-            field = _require(options.get("field", ""), NUM_FIELDS | AGG_TERMS_FIELDS, "numeric")
+            field = _require(
+                options.get("field", ""), NUM_FIELDS | AGG_TERMS_FIELDS, "numeric"
+            )
             aggs[name] = {kind: {"field": field}}
         elif kind == "ranges":
             field = _require(options.get("field", ""), NUM_FIELDS, "numeric")

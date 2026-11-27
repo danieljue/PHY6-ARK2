@@ -18,6 +18,10 @@ Layout:
 """
 
 from download.src.strategies.base import Strategy
-from download.src.strategies.registry import STRATEGY_CLASSES, MetaRandom, StrategyManager
+from download.src.strategies.registry import (
+    STRATEGY_CLASSES,
+    MetaRandom,
+    StrategyManager,
+)
 
 __all__ = ["STRATEGY_CLASSES", "MetaRandom", "Strategy", "StrategyManager"]

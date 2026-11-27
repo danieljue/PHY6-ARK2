@@ -158,9 +158,7 @@ class SearchProcess:
 
     def _process_playlist(self, playlist_dict):
         """run on single playlist dict"""
-        playlist_last_refresh = date_parser(
-            playlist_dict.get("playlist_last_refresh")
-        )
+        playlist_last_refresh = date_parser(playlist_dict.get("playlist_last_refresh"))
         playlist_thumbnail = self._playlist_thumb_vid_check(playlist_dict)
         description = playlist_dict.get("playlist_description")
         playlist_dict.update(
@@ -179,7 +177,11 @@ class SearchProcess:
         this is usually higher resolution"""
         entries = playlist_dict.get("playlist_entries", [])
         first = entries[0] if entries else None
-        if isinstance(first, dict) and first.get("downloaded") and first.get("youtube_id"):
+        if (
+            isinstance(first, dict)
+            and first.get("downloaded")
+            and first.get("youtube_id")
+        ):
             first_vid_id = first["youtube_id"]
             vid_path = ThumbManager(first_vid_id).vid_thumb_path(absolute=True)
             if Path(vid_path).exists():
@@ -239,9 +241,7 @@ class SearchProcess:
             subtitle_dict["subtitle_line"] = lines[0]
 
         video_id = subtitle_dict.get("youtube_id")
-        subtitle_dict.update(
-            {"vid_thumb_url": f"/media/thumb/video/{video_id}.jpg"}
-        )
+        subtitle_dict.update({"vid_thumb_url": f"/media/thumb/video/{video_id}.jpg"})
 
         return subtitle_dict
 
@@ -254,6 +254,4 @@ def process_aggs(response):
         if "total_duration" in aggs:
             # null on an archive with no durations indexed; int(None) was a 500
             duration_sec = int(aggs["total_duration"].get("value") or 0)
-            aggs["total_duration"].update(
-                {"value_str": get_duration_str(duration_sec)}
-            )
+            aggs["total_duration"].update({"value_str": get_duration_str(duration_sec)})

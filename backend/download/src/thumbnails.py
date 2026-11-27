@@ -5,15 +5,14 @@ functionality:
 """
 
 import logging
-
 import os
 from typing import Literal
 
 import requests
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap, IndexPaginate
-from download.src.evasion import throttle_evade
 from common.src.helper import is_missing
+from download.src.evasion import throttle_evade
 from mutagen.mp4 import MP4, MP4Cover
 from PIL import Image, ImageFile, UnidentifiedImageError
 
@@ -79,21 +78,11 @@ class ThumbManagerBase:
 
         app_root = EnvironmentSettings.APP_DIR
         default_map = {
-            "video": os.path.join(
-                app_root, "static/img/default-video-thumb.jpg"
-            ),
-            "playlist": os.path.join(
-                app_root, "static/img/default-playlist-thumb.jpg"
-            ),
-            "icon": os.path.join(
-                app_root, "static/img/default-channel-icon.jpg"
-            ),
-            "banner": os.path.join(
-                app_root, "static/img/default-channel-banner.jpg"
-            ),
-            "tvart": os.path.join(
-                app_root, "static/img/default-channel-art.jpg"
-            ),
+            "video": os.path.join(app_root, "static/img/default-video-thumb.jpg"),
+            "playlist": os.path.join(app_root, "static/img/default-playlist-thumb.jpg"),
+            "icon": os.path.join(app_root, "static/img/default-channel-icon.jpg"),
+            "banner": os.path.join(app_root, "static/img/default-channel-banner.jpg"),
+            "tvart": os.path.join(app_root, "static/img/default-channel-art.jpg"),
         }
 
         img_raw = Image.open(default_map[self.item_type])
@@ -167,9 +156,7 @@ class ThumbManager(ThumbManagerBase):
     ) -> str:
         """get channel art path"""
         channel_id = item_id if item_id else self.item_id
-        channel_path = os.path.join(
-            self.CHANNEL_DIR, f"{channel_id}_{art_type}.jpg"
-        )
+        channel_path = os.path.join(self.CHANNEL_DIR, f"{channel_id}_{art_type}.jpg")
 
         return channel_path
 
@@ -253,9 +240,7 @@ class ThumbManager(ThumbManagerBase):
             with open(thumb_path, "rb") as f:
                 cover_data = f.read()
 
-            video["covr"] = [
-                MP4Cover(cover_data, imageformat=MP4Cover.FORMAT_JPEG)
-            ]
+            video["covr"] = [MP4Cover(cover_data, imageformat=MP4Cover.FORMAT_JPEG)]
 
         channel_id = json_data["channel"]["channel_id"]
         banner_path = self.channel_art_path("banner", item_id=channel_id)
@@ -270,9 +255,7 @@ class ThumbManager(ThumbManagerBase):
         playlist_ids = json_data.get("playlist", [])
         for plalyist_id in playlist_ids:
             art_path = self.playlist_art_path(item_id=plalyist_id)
-            self._embed_art_item(
-                video, f"playlist_{plalyist_id}", art_path=art_path
-            )
+            self._embed_art_item(video, f"playlist_{plalyist_id}", art_path=art_path)
 
         video.save()
 
@@ -373,9 +356,7 @@ class ThumbValidator:
         {
             "data": {
                 "query": {"term": {"channel_active": {"value": True}}},
-                "_source": {
-                    "excludes": ["channel_description", "channel_overwrites"]
-                },
+                "_source": {"excludes": ["channel_description", "channel_overwrites"]},
             },
             "name": "ta_channel",
         },
@@ -472,8 +453,7 @@ class ThumbValidator:
 
         if to_delete:
             message = (
-                "[thumbs][channel] "
-                + f"delete {len(to_delete)} unused channel art"
+                "[thumbs][channel] " + f"delete {len(to_delete)} unused channel art"
             )
             logger.info(message)
             if self.task:
@@ -491,8 +471,7 @@ class ThumbValidator:
 
         if to_delete:
             message = (
-                "[thumbs][playlist] "
-                + f"delete {len(to_delete)} unused playlist art"
+                "[thumbs][playlist] " + f"delete {len(to_delete)} unused playlist art"
             )
             logger.info(message)
             if self.task:

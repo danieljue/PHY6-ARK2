@@ -8,7 +8,6 @@ rather than left to a comment.
 import math
 
 import pytest
-
 from download.src import evasion
 from download.src.evasion import (
     FAILURE_PENALTY,

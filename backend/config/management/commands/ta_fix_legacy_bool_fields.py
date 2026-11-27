@@ -94,7 +94,9 @@ class Command(BaseCommand):
                 else {"match": {field: "false"}}
             )
             data = {"query": query, "script": {"source": source, "lang": "painless"}}
-            response, _ = ElasticWrap(f"{index}/_update_by_query?refresh=true").post(data=data)
+            response, _ = ElasticWrap(f"{index}/_update_by_query?refresh=true").post(
+                data=data
+            )
             if isinstance(response, tuple):
                 response = response[0]
             self.stdout.write(
@@ -103,4 +105,5 @@ class Command(BaseCommand):
             )
 
         remaining = {f"{i}.{f}": _count(i, f) for i, f in TARGETS}
-        self.stdout.write(f"still holding false: { {k: v for k, v in remaining.items() if v} or 'none'}")
+        leftovers = {k: v for k, v in remaining.items() if v}
+        self.stdout.write(f"still holding false: {leftovers or 'none'}")

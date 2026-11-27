@@ -7,7 +7,6 @@ functionality:
 
 import logging
 import random
-
 import time
 
 from common.src.es_connect import ElasticWrap
@@ -202,9 +201,7 @@ def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
             except Exception as exc:  # pylint: disable=broad-except
                 result = f"error ({exc})"
             logger.info(f"[supplement_sweep] {kind} {yt_id}: {result}")
-            summary["results"].append(
-                {"kind": kind, "yt_id": yt_id, "result": result}
-            )
+            summary["results"].append({"kind": kind, "yt_id": yt_id, "result": result})
             if result in DEAD_RESULTS:
                 _mark(DEAD_KEY, yt_id)
             elif result == "skipped (youtube busy)":

@@ -19,9 +19,7 @@ def con_parser():
 
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
-app = Celery(
-    "tasks", broker=con_parser(), backend=con_parser(), result_extended=True
-)
+app = Celery("tasks", broker=con_parser(), backend=con_parser(), result_extended=True)
 app.config_from_object(
     "django.conf:settings", namespace=EnvironmentSettings.REDIS_NAME_SPACE
 )
@@ -63,7 +61,10 @@ app.conf.update(
 # reaches it. Attach the same rotating file handler here, which is what makes worker
 # output (downloads, metadata, tracebacks) visible at /logs/ and durable across a
 # container recreate. Idempotent - see attach_file_handler().
-from celery.signals import after_setup_logger, worker_ready  # noqa: E402  pylint: disable=wrong-import-position
+from celery.signals import (  # noqa: E402  pylint: disable=wrong-import-position
+    after_setup_logger,
+    worker_ready,
+)
 
 
 @after_setup_logger.connect
@@ -73,8 +74,11 @@ def _phy6_attach_file_logger(logger=None, **_kwargs):  # pylint: disable=unused-
 
     attach_file_handler(logger)
 
+
 @worker_ready.connect
-def _phy6_release_gate_from_a_dead_worker(sender=None, **_kwargs):  # pylint: disable=unused-argument
+def _phy6_release_gate_from_a_dead_worker(
+    sender=None, **_kwargs
+):  # pylint: disable=unused-argument
     """A container roll kills every process that could hold the YouTube gate.
 
     The lock lives in redis and outlives the process that took it, so the new worker
@@ -83,7 +87,9 @@ def _phy6_release_gate_from_a_dead_worker(sender=None, **_kwargs):  # pylint: di
     died.
     """
     try:
-        from common.src.youtube_gate import YouTubeGate  # pylint: disable=import-outside-toplevel
+        from common.src.youtube_gate import (  # pylint: disable=import-outside-toplevel
+            YouTubeGate,
+        )
 
         YouTubeGate().clear()
     except Exception:  # noqa: BLE001 - startup hygiene must never stop a worker
@@ -105,9 +111,8 @@ def _phy6_reconcile_abandoned_runs(attempts: int = 6, delay: float = 10.0):
     that cannot see itself has bigger problems than a stale key, and startup hygiene must
     never be the thing that stops a worker.
     """
-    import time as _time  # pylint: disable=import-outside-toplevel
-
     import logging  # pylint: disable=import-outside-toplevel
+    import time as _time  # pylint: disable=import-outside-toplevel
 
     log = logging.getLogger(__name__)
     for attempt in range(1, attempts + 1):

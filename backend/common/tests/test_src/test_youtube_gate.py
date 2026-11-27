@@ -6,9 +6,7 @@ cannot keep the gate past its TTL or after it dies.
 """
 
 import pytest
-
-from common.src import ta_redis
-from common.src import youtube_gate
+from common.src import ta_redis, youtube_gate
 from common.src.youtube_gate import YouTubeGate
 
 
@@ -37,7 +35,9 @@ class _FakeConn:
 def gate(monkeypatch):
     """a gate wired to a fake redis, with owners we can tell apart"""
     conn = _FakeConn()
-    owners = iter(["worker-1", "worker-2", "worker-3", "worker-4", "worker-5", "worker-6"])
+    owners = iter(
+        ["worker-1", "worker-2", "worker-3", "worker-4", "worker-5", "worker-6"]
+    )
 
     monkeypatch.setattr(ta_redis.redis, "from_url", lambda **kwargs: conn)
     monkeypatch.setattr(youtube_gate.time, "sleep", lambda seconds: None)

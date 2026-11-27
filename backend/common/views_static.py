@@ -36,9 +36,7 @@ class MediaStreamView(StaticAuthBaseView):
         self.validate_channel_id(channel_id)
         self.validate_video_id(video_id)
 
-        return Path(
-            EnvironmentSettings.MEDIA_DIR, channel_id, f"{video_id}.mp4"
-        )
+        return Path(EnvironmentSettings.MEDIA_DIR, channel_id, f"{video_id}.mp4")
 
     @extend_schema(
         operation_id="media_stream",
@@ -85,17 +83,13 @@ class SubtitleView(StaticAuthBaseView):
     GET: get subtitle
     """
 
-    def get_subtitle_path(
-        self, channel_id: str, video_id: str, lang: str
-    ) -> Path:
+    def get_subtitle_path(self, channel_id: str, video_id: str, lang: str) -> Path:
         """get subtitle path"""
         self.validate_channel_id(channel_id)
         self.validate_video_id(video_id)
         self.validate_subtitle_lang(lang)
 
-        return Path(
-            EnvironmentSettings.MEDIA_DIR, channel_id, f"{video_id}.{lang}.vtt"
-        )
+        return Path(EnvironmentSettings.MEDIA_DIR, channel_id, f"{video_id}.{lang}.vtt")
 
     @extend_schema(
         operation_id="media_subtitle",
@@ -133,9 +127,7 @@ class VideoThumbView(StaticAuthBaseView):
     def get_thumb_path(self, video_id: str) -> Path:
         """get path"""
         self.validate_video_id(video_id)
-        return Path(
-            ThumbManager(item_id=video_id).vid_thumb_path(absolute=True)
-        )
+        return Path(ThumbManager(item_id=video_id).vid_thumb_path(absolute=True))
 
     @extend_schema(
         operation_id="media_video_thumbnail",

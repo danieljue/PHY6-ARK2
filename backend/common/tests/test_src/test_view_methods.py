@@ -12,7 +12,6 @@ import inspect
 import re
 
 import pytest
-
 from common import views
 
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")

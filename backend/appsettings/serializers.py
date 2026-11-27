@@ -16,49 +16,45 @@ class BackupFileSerializer(serializers.Serializer):
     reason = serializers.CharField()
 
 
-class AppConfigSubSerializer(
-    ValidateUnknownFieldsMixin, serializers.Serializer
-):
+class AppConfigSubSerializer(ValidateUnknownFieldsMixin, serializers.Serializer):
     """serialize app config subscriptions"""
 
     channel_size = serializers.IntegerField(required=False, allow_null=True)
-    live_channel_size = serializers.IntegerField(
-        required=False, allow_null=True
-    )
-    shorts_channel_size = serializers.IntegerField(
-        required=False, allow_null=True
-    )
+    live_channel_size = serializers.IntegerField(required=False, allow_null=True)
+    shorts_channel_size = serializers.IntegerField(required=False, allow_null=True)
     playlist_size = serializers.IntegerField(required=False, allow_null=True)
     auto_start = serializers.BooleanField(required=False)
     extract_flat = serializers.BooleanField(required=False)
 
 
-class AppConfigDownloadsSerializer(
-    ValidateUnknownFieldsMixin, serializers.Serializer
-):
+class AppConfigDownloadsSerializer(ValidateUnknownFieldsMixin, serializers.Serializer):
     """serialize app config downloads config"""
 
     limit_speed = serializers.IntegerField(allow_null=True)
     sleep_interval = serializers.IntegerField(allow_null=True)
     # PHY6 pacing knobs. Zero is meaningful for each (no pause, no ceiling), so the
     # floor is 0 rather than 1.
-    sleep_requests = serializers.IntegerField(allow_null=True, min_value=0, max_value=60)
-    sleep_subtitles = serializers.IntegerField(allow_null=True, min_value=0, max_value=60)
-    pause_one_in = serializers.IntegerField(allow_null=True, min_value=0, max_value=1000)
-    videos_per_hour = serializers.IntegerField(allow_null=True, min_value=0, max_value=10000)
+    sleep_requests = serializers.IntegerField(
+        allow_null=True, min_value=0, max_value=60
+    )
+    sleep_subtitles = serializers.IntegerField(
+        allow_null=True, min_value=0, max_value=60
+    )
+    pause_one_in = serializers.IntegerField(
+        allow_null=True, min_value=0, max_value=1000
+    )
+    videos_per_hour = serializers.IntegerField(
+        allow_null=True, min_value=0, max_value=10000
+    )
     autodelete_days = serializers.IntegerField(allow_null=True)
     format = serializers.CharField(allow_null=True)
     format_sort = serializers.CharField(allow_null=True)
     add_metadata = serializers.BooleanField()
     subtitle = serializers.CharField(allow_null=True)
-    subtitle_source = serializers.ChoiceField(
-        choices=["auto", "user"], allow_null=True
-    )
+    subtitle_source = serializers.ChoiceField(choices=["auto", "user"], allow_null=True)
     subtitle_index = serializers.BooleanField()
     comment_max = serializers.CharField(allow_null=True)
-    comment_sort = serializers.ChoiceField(
-        choices=["top", "new"], allow_null=True
-    )
+    comment_sort = serializers.ChoiceField(choices=["top", "new"], allow_null=True)
     cookie_import = serializers.BooleanField()
     pot_provider_url = serializers.CharField(allow_null=True)
     throttledratelimit = serializers.IntegerField(allow_null=True)
@@ -68,9 +64,7 @@ class AppConfigDownloadsSerializer(
     dl_order = serializers.CharField(allow_null=True, required=False)
 
 
-class AppConfigAppSerializer(
-    ValidateUnknownFieldsMixin, serializers.Serializer
-):
+class AppConfigAppSerializer(ValidateUnknownFieldsMixin, serializers.Serializer):
     """serialize app config"""
 
     enable_snapshot = serializers.BooleanField()

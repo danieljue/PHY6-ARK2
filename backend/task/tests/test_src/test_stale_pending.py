@@ -151,7 +151,9 @@ def test_failed_records_are_not_offered_to_the_cleaner(monkeypatch):
 
 def test_heartbeat_age_is_measured_from_the_timestamp(monkeypatch):
     """The timestamp is the whole point: it turns a claim into something checkable."""
-    stamp = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=90)
+    stamp = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+        seconds=90
+    )
     _fake_archivist(monkeypatch, {"date": stamp.isoformat()})
 
     age = TaskManager()._heartbeat_age(TASK_ID, TASK)
@@ -161,9 +163,9 @@ def test_heartbeat_age_is_measured_from_the_timestamp(monkeypatch):
 
 def test_a_naive_timestamp_is_read_as_utc(monkeypatch):
     """Older writers stamped naive UTC; comparing that to an aware now must not throw."""
-    stamp = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) - datetime.timedelta(
-        seconds=90
-    )
+    stamp = datetime.datetime.now(datetime.timezone.utc).replace(
+        tzinfo=None
+    ) - datetime.timedelta(seconds=90)
     _fake_archivist(monkeypatch, {"date": stamp.isoformat()})
 
     age = TaskManager()._heartbeat_age(TASK_ID, TASK)

@@ -5,7 +5,6 @@ functionality:
 """
 
 import logging
-
 from datetime import datetime
 from http import cookiejar
 from io import StringIO
@@ -43,9 +42,7 @@ class YtWrap:
         # These are the stock yt-dlp knobs, not a fork invention.
         "sleep_requests": 2,
         "sleep_subtitles": 3,
-        "cachedir": path.abspath(
-            path.join(EnvironmentSettings.CACHE_DIR, "ytdlp")
-        ),
+        "cachedir": path.abspath(path.join(EnvironmentSettings.CACHE_DIR, "ytdlp")),
         "plugin_dirs": [],
     }
 
@@ -77,16 +74,12 @@ class YtWrap:
 
     def _add_potoken_url(self):
         """add bgutils token url"""
-        if pot_provider_url := self.config["downloads"].get(
-            "pot_provider_url"
-        ):
+        if pot_provider_url := self.config["downloads"].get("pot_provider_url"):
             deep_merge(
                 self.obs,
                 {
                     "extractor_args": {
-                        "youtubepot-bgutilhttp": {
-                            "base_url": [pot_provider_url]
-                        }
+                        "youtubepot-bgutilhttp": {"base_url": [pot_provider_url]}
                     }
                 },
             )
@@ -95,11 +88,7 @@ class YtWrap:
         # from fork: https://github.com/bbilly1/bgutil-ytdlp-pot-provider
         deep_merge(
             self.obs,
-            {
-                "extractor_args": {
-                    "youtubepot-bgutilhttp": {"disable": ["True"]}
-                }
-            },
+            {"extractor_args": {"youtubepot-bgutilhttp": {"disable": ["True"]}}},
         )
 
     def download(self, url):
@@ -262,9 +251,7 @@ class CookieHandler:
                 "title": "Cookie validation failed, exiting...",
                 "message": error,
             }
-            RedisArchivist().set_message(
-                "message:download", mess_dict, expire=4
-            )
+            RedisArchivist().set_message("message:download", mess_dict, expire=4)
             logger.warning("[cookie]: validation failed, exiting...")
 
         logger.info(f"[cookie]: validation success: {bool(response)}")

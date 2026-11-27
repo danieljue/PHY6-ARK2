@@ -136,12 +136,6 @@ class RefreshAddQuerySerializer(serializers.Serializer):
 class RefreshAddDataSerializer(serializers.Serializer):
     """add to refresh queue serializer"""
 
-    video = serializers.ListField(
-        child=serializers.CharField(), required=False
-    )
-    channel = serializers.ListField(
-        child=serializers.CharField(), required=False
-    )
-    playlist = serializers.ListField(
-        child=serializers.CharField(), required=False
-    )
+    video = serializers.ListField(child=serializers.CharField(), required=False)
+    channel = serializers.ListField(child=serializers.CharField(), required=False)
+    playlist = serializers.ListField(child=serializers.CharField(), required=False)

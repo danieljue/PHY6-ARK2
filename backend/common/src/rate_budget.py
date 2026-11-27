@@ -15,7 +15,6 @@ is lost, and the next hour's run picks up where this one stopped.
 """
 
 import logging
-import time
 
 from common.src.ta_redis import RedisBase
 
@@ -67,7 +66,8 @@ class RateBudget(RedisBase):
             except Exception:  # noqa: BLE001
                 pass
             logger.info(
-                "[budget] hourly allowance spent (%s videos), stopping this run", allowance
+                "[budget] hourly allowance spent (%s videos), stopping this run",
+                allowance,
             )
             return False
         return True

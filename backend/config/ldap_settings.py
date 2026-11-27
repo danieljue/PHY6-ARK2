@@ -85,14 +85,10 @@ if _ldap_superuser_username_config:
         u.strip() for u in _ldap_superuser_username_config.split(",")
     ]
 
-_ldap_staff_username_config = (
-    environ.get("TA_LDAP_PROMOTE_USERNAMES_TO_STAFF") or ""
-)
+_ldap_staff_username_config = environ.get("TA_LDAP_PROMOTE_USERNAMES_TO_STAFF") or ""
 _ldap_staff_usernames = []
 if _ldap_staff_username_config:
-    _ldap_staff_usernames = [
-        u.strip() for u in _ldap_staff_username_config.split(",")
-    ]
+    _ldap_staff_usernames = [u.strip() for u in _ldap_staff_username_config.split(",")]
 
 if _ldap_staff_usernames or _ldap_superuser_usernames:
     import django_auth_ldap.backend

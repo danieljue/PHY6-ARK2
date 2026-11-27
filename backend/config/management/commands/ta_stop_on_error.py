@@ -33,6 +33,4 @@ class Command(BaseCommand):
             sleep(60)
             raise CommandError(message)
 
-        self.stdout.write(
-            self.style.SUCCESS("    ✓ environment is up-to-date.")
-        )
+        self.stdout.write(self.style.SUCCESS("    ✓ environment is up-to-date."))

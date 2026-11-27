@@ -5,7 +5,6 @@ functionality:
 """
 
 import logging
-
 from datetime import datetime, timezone
 
 from common.src.ta_redis import RedisArchivist, TaskRedis
@@ -255,7 +254,9 @@ class TaskManager:
                 continue
             task_id = result.get("task_id") or ""
             if task_id in active:
-                logger.info(f"[tasks] {task_id} is still running, not marking it failed")
+                logger.info(
+                    f"[tasks] {task_id} is still running, not marking it failed"
+                )
                 continue
             result["status"] = "FAILED"
             TaskRedis().set_key(result["task_id"], result, expire=True)

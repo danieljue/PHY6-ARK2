@@ -5,7 +5,6 @@ functionality:
 """
 
 import logging
-
 import os
 from datetime import datetime
 
@@ -75,8 +74,7 @@ class YoutubeChannel(YouTubeItem):
             "channel_id": self.youtube_id,
             "channel_last_refresh": int(datetime.now().timestamp()),
             "channel_name": channel_name,
-            "channel_subs": self.youtube_meta.get("channel_follower_count")
-            or 0,
+            "channel_subs": self.youtube_meta.get("channel_follower_count") or 0,
             "channel_subscribed": False,
             "channel_tags": self.youtube_meta.get("tags", []),
             "channel_tabs": self.get_channel_tabs(),
@@ -178,7 +176,9 @@ class YoutubeChannel(YouTubeItem):
             update_path, data, f"{self.youtube_id}: sync channel to videos"
         )
         if partial:
-            logger.info(f"{self.youtube_id}: channel sync to videos only partly applied")
+            logger.info(
+                f"{self.youtube_id}: channel sync to videos only partly applied"
+            )
 
     def change_subscribe(self, new_subscribe_state: bool):
         """change subscribe status"""
@@ -262,9 +262,7 @@ class YoutubeChannel(YouTubeItem):
     def get_channel_videos(self):
         """get all videos from channel"""
         data = {
-            "query": {
-                "term": {"channel.channel_id": {"value": self.youtube_id}}
-            },
+            "query": {"term": {"channel.channel_id": {"value": self.youtube_id}}},
             "_source": ["youtube_id", "vid_type"],
         }
         all_videos = IndexPaginate("ta_video", data).get_results()
@@ -351,29 +349,17 @@ class ChannelDelete(YouTubeItem):
 
     def _delete_es_videos(self):
         """delete all channel documents from elasticsearch"""
-        data = {
-            "query": {
-                "term": {"channel.channel_id": {"value": self.youtube_id}}
-            }
-        }
+        data = {"query": {"term": {"channel.channel_id": {"value": self.youtube_id}}}}
         _, _ = ElasticWrap("ta_video/_delete_by_query").post(data)
 
     def _delete_es_comments(self):
         """delete all comments from this channel"""
-        data = {
-            "query": {
-                "term": {"comment_channel_id": {"value": self.youtube_id}}
-            }
-        }
+        data = {"query": {"term": {"comment_channel_id": {"value": self.youtube_id}}}}
         _, _ = ElasticWrap("ta_comment/_delete_by_query").post(data)
 
     def _delete_es_subtitles(self):
         """delete all subtitles from this channel"""
-        data = {
-            "query": {
-                "term": {"subtitle_channel_id": {"value": self.youtube_id}}
-            }
-        }
+        data = {"query": {"term": {"subtitle_channel_id": {"value": self.youtube_id}}}}
         _, _ = ElasticWrap("ta_subtitle/_delete_by_query").post(data)
 
     def _delete_playlists(self):
@@ -386,9 +372,7 @@ class ChannelDelete(YouTubeItem):
 
     def _get_indexed_playlists(self, active_only=False):
         """get all indexed playlists from channel"""
-        must_list = [
-            {"term": {"playlist_channel_id": {"value": self.youtube_id}}}
-        ]
+        must_list = [{"term": {"playlist_channel_id": {"value": self.youtube_id}}}]
         if active_only:
             must_list.append({"term": {"playlist_active": {"value": True}}})
 

@@ -5,7 +5,6 @@ Elasticsearch error a caller cannot act on, or a scan that hurts the cluster.
 """
 
 import pytest
-
 from common.src import querybuild
 from common.src.querybuild import QueryError, build_query
 
@@ -16,7 +15,9 @@ class TestFilters:
         assert body["query"]["bool"]["must"] == [{"term": {"vid_type": "videos"}}]
 
         body = build_query({"term": {"channel.channel_id": ["UC1", "UC2"]}})
-        assert body["query"]["bool"]["must"] == [{"terms": {"channel.channel_id": ["UC1", "UC2"]}}]
+        assert body["query"]["bool"]["must"] == [
+            {"terms": {"channel.channel_id": ["UC1", "UC2"]}}
+        ]
 
     def test_match_is_required_for_text_fields(self) -> None:
         body = build_query({"match": {"title": "valve lash"}})
@@ -42,19 +43,23 @@ class TestFilters:
             build_query({"range": {"player.duration": {"between": [1, 2]}}})
 
     def test_bool_needs_a_bool(self) -> None:
-        assert build_query({"bool": {"player.watched": False}})["query"]["bool"]["must"] == [
-            {"term": {"player.watched": False}}
-        ]
+        assert build_query({"bool": {"player.watched": False}})["query"]["bool"][
+            "must"
+        ] == [{"term": {"player.watched": False}}]
         with pytest.raises(QueryError):
             build_query({"bool": {"player.watched": "yes"}})
 
     def test_exists_and_missing(self) -> None:
         body = build_query({"exists": ["subtitles.name"], "missing": ["media_url"]})
-        assert body["query"]["bool"]["must"] == [{"exists": {"field": "subtitles.name"}}]
+        assert body["query"]["bool"]["must"] == [
+            {"exists": {"field": "subtitles.name"}}
+        ]
         assert body["query"]["bool"]["must_not"] == [{"exists": {"field": "media_url"}}]
 
     def test_any_is_a_should_with_minimum_match(self) -> None:
-        body = build_query({"any": {"subtitles.lang": ["en", "es"]}, "exists": ["media_url"]})
+        body = build_query(
+            {"any": {"subtitles.lang": ["en", "es"]}, "exists": ["media_url"]}
+        )
         assert body["query"]["bool"]["minimum_should_match"] == 1
 
 
@@ -91,7 +96,9 @@ class TestLimits:
 class TestAggregations:
     def test_terms_size_capped(self) -> None:
         with pytest.raises(QueryError):
-            build_query({"agg": {"c": {"terms": {"field": "channel.channel_id", "size": 1000}}}})
+            build_query(
+                {"agg": {"c": {"terms": {"field": "channel.channel_id", "size": 1000}}}}
+            )
 
     def test_terms_on_text_field_refused(self) -> None:
         with pytest.raises(QueryError):
@@ -99,12 +106,30 @@ class TestAggregations:
 
     def test_date_histogram_interval_validated(self) -> None:
         body = build_query(
-            {"agg": {"per_month": {"date_histogram": {"field": "published", "interval": "month"}}}}
+            {
+                "agg": {
+                    "per_month": {
+                        "date_histogram": {"field": "published", "interval": "month"}
+                    }
+                }
+            }
         )
-        assert body["aggregations"]["per_month"]["date_histogram"]["calendar_interval"] == "month"
+        assert (
+            body["aggregations"]["per_month"]["date_histogram"]["calendar_interval"]
+            == "month"
+        )
         with pytest.raises(QueryError):
             build_query(
-                {"agg": {"p": {"date_histogram": {"field": "published", "interval": "fortnight"}}}}
+                {
+                    "agg": {
+                        "p": {
+                            "date_histogram": {
+                                "field": "published",
+                                "interval": "fortnight",
+                            }
+                        }
+                    }
+                }
             )
 
     def test_metric_and_range_aggs(self) -> None:
@@ -153,7 +178,11 @@ class TestShaping:
         "hits": {
             "total": {"value": 42, "relation": "eq"},
             "hits": [
-                {"_id": "abc", "_score": 1.5, "_source": {"youtube_id": "abc", "title": "T"}}
+                {
+                    "_id": "abc",
+                    "_score": 1.5,
+                    "_source": {"youtube_id": "abc", "title": "T"},
+                }
             ],
         },
         "aggregations": {"by_type": {"buckets": [{"key": "videos", "doc_count": 3}]}},
@@ -199,14 +228,23 @@ class TestShaping:
         assert "player" not in self_
 
     def test_a_missing_field_reads_as_none_not_a_crash(self) -> None:
-        data = {"hits": {"total": {"value": 1, "relation": "eq"},
-                         "hits": [{"_id": "a", "_source": {"youtube_id": "a"}}]}}
-        out = querybuild.shape_response(data, "http://h", {"_source": ["player.duration"]})
+        data = {
+            "hits": {
+                "total": {"value": 1, "relation": "eq"},
+                "hits": [{"_id": "a", "_source": {"youtube_id": "a"}}],
+            }
+        }
+        out = querybuild.shape_response(
+            data, "http://h", {"_source": ["player.duration"]}
+        )
         assert out["hits"][0]["player.duration"] is None
 
     def test_the_executed_query_is_always_echoed(self) -> None:
         body = {"size": 1}
-        assert querybuild.shape_response(self.DATA, "http://h", body)["query_executed"] == body
+        assert (
+            querybuild.shape_response(self.DATA, "http://h", body)["query_executed"]
+            == body
+        )
 
 
 class TestCounting:
@@ -241,4 +279,6 @@ class TestParameterTypes:
 
     def test_aggregation_size_is_refused_not_crashed(self) -> None:
         with pytest.raises(QueryError, match="size"):
-            build_query({"agg": {"a": {"terms": {"field": "youtube_id", "size": "ten"}}}})
+            build_query(
+                {"agg": {"a": {"terms": {"field": "youtube_id", "size": "ten"}}}}
+            )

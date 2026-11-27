@@ -5,7 +5,6 @@ Functionality:
 """
 
 import logging
-
 from typing import TypedDict
 
 from common.src.es_connect import ElasticWrap

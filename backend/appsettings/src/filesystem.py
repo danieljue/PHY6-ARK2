@@ -4,7 +4,6 @@ Functionality:
 """
 
 import logging
-
 import os
 
 from appsettings.src.config import AppConfig
@@ -208,9 +207,7 @@ class Scanner:
             return
 
         self.task.send_progress(
-            message_lines=[
-                f"Index missing video {youtube_id}, {idx + 1}/{total}"
-            ],
+            message_lines=[f"Index missing video {youtube_id}, {idx + 1}/{total}"],
             progress=(idx + 1) / total,
         )
 

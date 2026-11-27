@@ -17,7 +17,6 @@ import random
 from collections import defaultdict
 
 from common.src.es_connect import ElasticWrap, IndexPaginate
-
 from download.src.strategies.base import Strategy, _hits
 
 logger = logging.getLogger(__name__)
@@ -115,7 +114,9 @@ class TitleKeywordBased(Strategy):
             try:
                 similar_words = self.model.most_similar(keyword, topn=self.topn)
             except KeyError:
-                logger.warning("word2vec has no vector for %r, scoring the keyword alone", keyword)
+                logger.warning(
+                    "word2vec has no vector for %r, scoring the keyword alone", keyword
+                )
                 continue
             logger.debug("similar to %r: %s", keyword, similar_words)
             for word, relevance_score in similar_words:
@@ -153,7 +154,9 @@ class TitleKeywordBased(Strategy):
     def update_should_clauses(self):
         """Rebuild the boosting terms from a fresh noisy weight draw."""
         boost_weights = self.get_related_keywords()
-        non_zero_weights = {term: weight for term, weight in boost_weights.items() if weight != 0}
+        non_zero_weights = {
+            term: weight for term, weight in boost_weights.items() if weight != 0
+        }
         best_weights = dict(
             sorted(non_zero_weights.items(), key=lambda item: item[1], reverse=True)[
                 :QUERY_TERM_LIMIT

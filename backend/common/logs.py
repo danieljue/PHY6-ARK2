@@ -109,7 +109,8 @@ PAGE_HTML = """<!doctype html>
   header { position: sticky; top: 0; z-index: 2; display: flex; gap: 10px; flex-wrap: wrap;
            align-items: center; padding: 10px 14px; background: #1b1e24;
            border-bottom: 1px solid #2b303b; }
-  h1 { font-size: 13px; font-weight: 600; margin: 0 12px 0 0; color: #8fbcbb; letter-spacing: .04em; }
+  h1 { font-size: 13px; font-weight: 600; margin: 0 12px 0 0;
+           color: #8fbcbb; letter-spacing: .04em; }
   button, input, select { font: inherit; color: inherit; background: #232833;
            border: 1px solid #333a47; border-radius: 5px; padding: 5px 9px; }
   button { cursor: pointer; }

@@ -100,14 +100,18 @@ class Evader:
     def penalty_time(self):
         """A random interval in [base, base * PENALTY_POWER ** penalty + spread]."""
         sleep_variance = math.sqrt(abs(self.base_sleep_time))
-        max_sleep = (self.base_sleep_time * (PENALTY_POWER**self.current_penalty)) + sleep_variance
+        max_sleep = (
+            self.base_sleep_time * (PENALTY_POWER**self.current_penalty)
+        ) + sleep_variance
         return random.uniform(self.base_sleep_time, max_sleep)
 
     def calculate_derivative(self, changes):
         """Average step between consecutive penalty samples."""
         if len(changes) <= 1:
             return 0
-        return sum(changes[i] - changes[i - 1] for i in range(1, len(changes))) / (len(changes) - 1)
+        return sum(changes[i] - changes[i - 1] for i in range(1, len(changes))) / (
+            len(changes) - 1
+        )
 
     def check_trend(self):
         """Record the current penalty and report whether it is trending up."""

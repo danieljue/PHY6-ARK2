@@ -8,7 +8,6 @@ these ever disagree, offsets computed from a VTT must not be written to the inde
 import unittest
 
 import pytest
-
 from common.src import cuemap
 from common.src.cuemap import build_chunks, cue_for_match, parse_vtt, to_hms, to_ms
 
@@ -81,7 +80,10 @@ class TestParsing:
         assert cues[0]["start_ms"] == 1000
 
     def test_byte_order_mark(self) -> None:
-        assert parse_vtt("\ufeffWEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhi\n")[0]["text"] == "hi"
+        assert (
+            parse_vtt("\ufeffWEBVTT\n\n00:00:01.000 --> 00:00:02.000\nhi\n")[0]["text"]
+            == "hi"
+        )
 
     def test_real_sample_yields_four_cues(self) -> None:
         cues = parse_vtt(SAMPLE_VTT)
@@ -102,7 +104,10 @@ class TestReproduction:
         assert chunk["subtitle_end"] == "00:00:20.000"
 
     def test_five_cues_per_chunk_and_the_remainder(self) -> None:
-        cues = [{"start_ms": i * 1000, "end_ms": i * 1000 + 500, "text": f"c{i}"} for i in range(12)]
+        cues = [
+            {"start_ms": i * 1000, "end_ms": i * 1000 + 500, "text": f"c{i}"}
+            for i in range(12)
+        ]
         chunks = build_chunks(cues)
         assert [c["subtitle_index"] for c in chunks] == [1, 2, 3]
         assert len(chunks[0]["cue_starts"]) == 5
@@ -112,8 +117,8 @@ class TestReproduction:
         chunk = build_chunks(parse_vtt(SAMPLE_VTT))[0]
         line = chunk["subtitle_line"]
         assert line[chunk["cue_offsets"][0]] == "h"
-        assert line[chunk["cue_offsets"][1]:].startswith("i'm ian")
-        assert line[chunk["cue_offsets"][3]:].startswith("2016 premier")
+        assert line[chunk["cue_offsets"][1] :].startswith("i'm ian")
+        assert line[chunk["cue_offsets"][3] :].startswith("2016 premier")
 
 
 class TestMatching:
@@ -142,6 +147,7 @@ class TestMatching:
         assert hit["cue_index"] == 2
         assert hit["cue_start"] == "00:00:12.080"
 
+
 class TestLocating(unittest.TestCase):
     """Offsets must describe the stored text, including its whitespace quirks."""
 
@@ -166,7 +172,7 @@ class TestLocating(unittest.TestCase):
         self.assertIsNotNone(offsets)
         for offset in offsets:
             self.assertLess(offset, len(self.STORED))
-        self.assertTrue(self.STORED[offsets[1]:].startswith("I'm Ian"))
+        self.assertTrue(self.STORED[offsets[1] :].startswith("I'm Ian"))
 
     def test_a_cue_that_is_not_in_the_text_returns_none(self) -> None:
         self.assertIsNone(

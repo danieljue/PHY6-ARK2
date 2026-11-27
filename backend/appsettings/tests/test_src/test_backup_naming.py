@@ -7,7 +7,6 @@ load-bearing: build_backup_file_data() splits on "-" and expects three parts.
 """
 
 import pytest
-
 from appsettings.src.backup import ElasticBackup
 
 

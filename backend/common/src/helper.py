@@ -3,9 +3,8 @@ Loose collection of helper functions
 - don't import AppConfig class here to avoid circular imports
 """
 
-import logging
-
 import json
+import logging
 import os
 import random
 import string
@@ -130,7 +129,9 @@ def date_parser(timestamp: int | float | str | None) -> str | None:
         else:
             raise TypeError(f"invalid timestamp: {timestamp}")
     except (TypeError, ValueError, OSError, OverflowError):
-        logger.warning(f"[date_parser] unreadable timestamp {timestamp!r}, returning None")
+        logger.warning(
+            f"[date_parser] unreadable timestamp {timestamp!r}, returning None"
+        )
         return None
 
     return date_obj.isoformat()
@@ -151,11 +152,7 @@ def time_parser(timestamp: str) -> float:
 def deep_merge(target: dict, source: dict) -> None:
     """inplace nested dict merge, recursive"""
     for key, value in source.items():
-        if (
-            key in target
-            and isinstance(target[key], dict)
-            and isinstance(value, dict)
-        ):
+        if key in target and isinstance(target[key], dict) and isinstance(value, dict):
             deep_merge(target[key], value)
         else:
             target[key] = value
@@ -311,9 +308,7 @@ def is_missing(
 def get_channel_overwrites() -> dict[str, dict[str, Any]]:
     """get overwrites indexed my channel_id"""
     data = {
-        "query": {
-            "bool": {"must": [{"exists": {"field": "channel_overwrites"}}]}
-        },
+        "query": {"bool": {"must": [{"exists": {"field": "channel_overwrites"}}]}},
         "_source": ["channel_id", "channel_overwrites"],
     }
     result = IndexPaginate("ta_channel", data).get_results()
@@ -322,9 +317,7 @@ def get_channel_overwrites() -> dict[str, dict[str, Any]]:
     return overwrites
 
 
-def get_channels(
-    subscribed_only: bool, source: list[str] | None = None
-) -> list[dict]:
+def get_channels(subscribed_only: bool, source: list[str] | None = None) -> list[dict]:
     """get a list of all channels"""
     data = {
         "sort": [{"channel_name.keyword": {"order": "asc"}}],
@@ -344,9 +337,7 @@ def get_channels(
     return all_channels
 
 
-def get_playlists(
-    subscribed_only: bool, source: list[str] | None = None
-) -> list[dict]:
+def get_playlists(subscribed_only: bool, source: list[str] | None = None) -> list[dict]:
     """get list of playlists"""
 
     data = {

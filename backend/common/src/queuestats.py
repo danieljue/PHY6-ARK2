@@ -28,7 +28,9 @@ def stats_body() -> dict:
             "by_channel": {"terms": {"field": "channel_id", "size": 8}},
             "by_type": {"terms": {"field": "vid_type", "size": 5}},
             "bumped": {"filter": {"range": {"dl_priority": {"gte": BUMP_FLOOR}}}},
-            "no_priority": {"filter": {"bool": {"must_not": [{"exists": {"field": "dl_priority"}}]}}},
+            "no_priority": {
+                "filter": {"bool": {"must_not": [{"exists": {"field": "dl_priority"}}]}}
+            },
         },
     }
 
@@ -44,7 +46,9 @@ def rules_body() -> dict:
 
 def shape_stats(queue_response: dict, rule_response: dict | None = None) -> dict:
     aggs = (queue_response or {}).get("aggregations") or {}
-    total = (((queue_response or {}).get("hits") or {}).get("total") or {}).get("value") or 0
+    total = (((queue_response or {}).get("hits") or {}).get("total") or {}).get(
+        "value"
+    ) or 0
 
     by_status = {
         bucket.get("key"): bucket.get("doc_count") or 0
@@ -60,7 +64,7 @@ def shape_stats(queue_response: dict, rule_response: dict | None = None) -> dict
     }
 
     rules = []
-    for hit in (((rule_response or {}).get("hits") or {}).get("hits") or []):
+    for hit in ((rule_response or {}).get("hits") or {}).get("hits") or []:
         source = hit.get("_source") or {}
         rules.append(
             {
@@ -106,7 +110,7 @@ def resolve_channel_names(channel_ids) -> dict:
         return {}
 
     names = {}
-    for hit in (((data or {}).get("hits") or {}).get("hits") or []):
+    for hit in ((data or {}).get("hits") or {}).get("hits") or []:
         source = hit.get("_source") or {}
         if source.get("channel_id"):
             names[source["channel_id"]] = source.get("channel_name")
@@ -115,11 +119,15 @@ def resolve_channel_names(channel_ids) -> dict:
 
 def fetch_stats() -> dict:
     """Queue aggregates plus the rules that shaped them."""
-    data, status = ElasticWrap(f"{QUEUE_INDEX}/_search").get(data=stats_body(), timeout=30)
+    data, status = ElasticWrap(f"{QUEUE_INDEX}/_search").get(
+        data=stats_body(), timeout=30
+    )
     if status != 200:
         raise RuntimeError(f"queue stats failed with status {status}")
 
-    rules, rule_status = ElasticWrap(f"{RULE_INDEX}/_search").get(data=rules_body(), timeout=30)
+    rules, rule_status = ElasticWrap(f"{RULE_INDEX}/_search").get(
+        data=rules_body(), timeout=30
+    )
     if rule_status != 200:
         # rules are decoration; a missing rule index must not blank the queue numbers
         rules = {}
@@ -134,6 +142,7 @@ def fetch_stats() -> dict:
 
     return shaped
 
+
 def pacing() -> dict:
     """What the download run is actually allowed to do right now.
 
@@ -146,7 +155,7 @@ def pacing() -> dict:
     omits two numbers.
     """
     from appsettings.src.config import AppConfig
-    from common.src.rate_budget import DEFAULT_PER_HOUR, RateBudget, WINDOW_KEY
+    from common.src.rate_budget import DEFAULT_PER_HOUR, WINDOW_KEY, RateBudget
     from common.src.ta_redis import RedisBase
     from common.src.youtube_gate import GATE_KEY
 

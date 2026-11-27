@@ -76,7 +76,9 @@ def _run(monkeypatch, items, gate_acquired):
     fake_queue = _FakeQueue(items)
     monkeypatch.setattr(comments_module, "AppConfig", _FakeConfig)
     monkeypatch.setattr(comments_module, "RedisQueue", lambda key: fake_queue)
-    monkeypatch.setattr(comments_module, "YouTubeGate", lambda **kwargs: _FakeGate(gate_acquired))
+    monkeypatch.setattr(
+        comments_module, "YouTubeGate", lambda **kwargs: _FakeGate(gate_acquired)
+    )
     monkeypatch.setattr(comments_module, "Comments", _FakeComments)
     monkeypatch.setattr(comments_module, "throttle_evade", lambda *args, **kwargs: None)
     _FakeComments.built = []
@@ -91,7 +93,9 @@ def test_a_busy_gate_puts_the_video_back(monkeypatch):
     queue = _run(monkeypatch, [("vid-1", 1), ("vid-2", 2)], gate_acquired=False)
 
     assert queue.requeued == [("vid-1", 1)]
-    assert queue.items == [("vid-2", 2)], "the remaining items stay queued for next pass"
+    assert queue.items == [
+        ("vid-2", 2)
+    ], "the remaining items stay queued for next pass"
     assert _FakeComments.built == [], "nothing was fetched"
 
 

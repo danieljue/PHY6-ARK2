@@ -7,7 +7,6 @@ never stop a download.
 """
 
 import pytest
-
 from common.src import ta_redis
 from common.src.rate_budget import RateBudget
 
@@ -132,7 +131,9 @@ def test_a_counter_with_no_deadline_gets_one_again(monkeypatch):
     from common.src import rate_budget
 
     fake = _CounterWithoutDeadline(ttl=-1)
-    monkeypatch.setattr(rate_budget.RedisBase, "__init__", lambda self: None, raising=True)
+    monkeypatch.setattr(
+        rate_budget.RedisBase, "__init__", lambda self: None, raising=True
+    )
     budget = rate_budget.RateBudget(per_hour=12)
     budget.conn = fake
 
@@ -144,7 +145,9 @@ def test_a_counter_that_still_has_a_deadline_is_left_alone(monkeypatch):
     from common.src import rate_budget
 
     fake = _CounterWithoutDeadline(ttl=1400)
-    monkeypatch.setattr(rate_budget.RedisBase, "__init__", lambda self: None, raising=True)
+    monkeypatch.setattr(
+        rate_budget.RedisBase, "__init__", lambda self: None, raising=True
+    )
     budget = rate_budget.RateBudget(per_hour=12)
     budget.conn = fake
 

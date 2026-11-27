@@ -102,9 +102,7 @@ class VideoSerializer(serializers.Serializer):
     media_size = serializers.IntegerField()
     media_url = serializers.CharField()
     player = PlayerSerializer()
-    playlist = serializers.ListField(
-        child=serializers.CharField(), required=False
-    )
+    playlist = serializers.ListField(child=serializers.CharField(), required=False)
     published = serializers.CharField()
     sponsorblock = SponsorBlockSerializer(allow_null=True, required=False)
     stats = StatsSerializer()
@@ -137,9 +135,7 @@ class VideoListQuerySerializer(serializers.Serializer):
     )
     sort = serializers.ChoiceField(choices=SortEnum.names(), required=False)
     order = serializers.ChoiceField(choices=OrderEnum.values(), required=False)
-    type = serializers.ChoiceField(
-        choices=VideoTypeEnum.values_known(), required=False
-    )
+    type = serializers.ChoiceField(choices=VideoTypeEnum.values_known(), required=False)
     page = serializers.IntegerField(required=False)
     height = serializers.IntegerField(required=False)
 
@@ -164,9 +160,7 @@ class CommentItemSerializer(serializers.Serializer):
     @extend_schema_field(serializers.ListField())
     def get_comment_replies(self, obj):
         """recursive replies"""
-        return CommentItemSerializer(
-            obj.get("comment_replies", []), many=True
-        ).data
+        return CommentItemSerializer(obj.get("comment_replies", []), many=True).data
 
 
 class CommentsSerializer(serializers.Serializer):

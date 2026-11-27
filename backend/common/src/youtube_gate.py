@@ -86,7 +86,9 @@ class YouTubeGate(RedisBase):
             if time.monotonic() >= deadline:
                 # Waiting forever looks like a hung task. Give up and let the caller
                 # decide; the TTL means the holder cannot keep it forever either.
-                logger.info("[gate] still busy after %ss, skipping this slot", self.wait)
+                logger.info(
+                    "[gate] still busy after %ss, skipping this slot", self.wait
+                )
                 return self
             time.sleep(1)
 

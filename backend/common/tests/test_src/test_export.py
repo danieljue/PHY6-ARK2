@@ -64,8 +64,20 @@ class TestExportCues:
 
     def test_fragments_are_ordered_by_index(self):
         """caption index is the only reliable order; start is stored as text"""
-        later = dict(_fragment(), subtitle_index=5, subtitle_line="later", cue_starts=[], cue_offsets=[])
-        earlier = dict(_fragment(), subtitle_index=1, subtitle_line="earlier", cue_starts=[], cue_offsets=[])
+        later = dict(
+            _fragment(),
+            subtitle_index=5,
+            subtitle_line="later",
+            cue_starts=[],
+            cue_offsets=[],
+        )
+        earlier = dict(
+            _fragment(),
+            subtitle_index=1,
+            subtitle_line="earlier",
+            cue_starts=[],
+            cue_offsets=[],
+        )
         output = export_cues([later, earlier], fmt="txt")
         assert output.index("earlier") < output.index("later")
 

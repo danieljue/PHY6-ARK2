@@ -7,14 +7,13 @@ falls back to upstream FIFO instead of raising mid-run.
 """
 
 import pytest
-
 from download.src.strategies import (
     STRATEGY_CLASSES,
     MetaRandom,
     Strategy,
     StrategyManager,
+    registry,
 )
-from download.src.strategies import registry
 from download.src.strategies.topics import TOPICS
 
 

@@ -64,9 +64,7 @@ class Notifications:
             message = f"Notification error: {str(err)}"
             return success, message
 
-    def _build_message(
-        self, task_id: str, task_title: str
-    ) -> tuple[str, str | None]:
+    def _build_message(self, task_id: str, task_title: str) -> tuple[str, str | None]:
         """build message to send notification"""
         task = TaskManager().get_task(task_id)
         status = task.get("status")

@@ -34,9 +34,7 @@ class UserMeConfigSerializer(serializers.Serializer):
     page_size = serializers.IntegerField(min_value=1, max_value=10000)
     sort_by = serializers.ChoiceField(choices=SortEnum.names())
     sort_order = serializers.ChoiceField(choices=OrderEnum.values())
-    view_style_home = serializers.ChoiceField(
-        choices=["grid", "list", "table"]
-    )
+    view_style_home = serializers.ChoiceField(choices=["grid", "list", "table"])
     view_style_channel = serializers.ChoiceField(choices=["grid", "list"])
     view_style_downloads = serializers.ChoiceField(choices=["grid", "list"])
     view_style_playlist = serializers.ChoiceField(choices=["grid", "list"])

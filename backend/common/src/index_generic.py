@@ -4,7 +4,6 @@ functionality:
 """
 
 import logging
-
 import math
 
 from appsettings.src.config import AppConfig
@@ -69,9 +68,9 @@ class YouTubeItem:
                 self.error = YOUTUBE_BUSY
                 logger.info(f"{self.youtube_id}: metadata deferred, YouTube busy")
                 return
-            self.youtube_meta, self.error = YtWrap(
-                obs_request, self.config
-            ).extract(url)
+            self.youtube_meta, self.error = YtWrap(obs_request, self.config).extract(
+                url
+            )
 
     @property
     def deferred(self) -> bool:
@@ -112,9 +111,7 @@ class YouTubeItem:
         # ES answers an unknown flag with an opaque painless compile error, so an
         # index with no deactivate flag is rejected here, by name.
         if self.index_name not in key_match:
-            raise ValueError(
-                f"no deactivate flag known for index {self.index_name!r}"
-            )
+            raise ValueError(f"no deactivate flag known for index {self.index_name!r}")
         path = f"{self.index_name}/_update/{self.youtube_id}?refresh=true"
         data = {
             # nosec B608 - index_name is whitelisted by the check above and
@@ -176,15 +173,11 @@ class Pagination:
             prev_pages = None
         elif page_get > 1:
             page_from = (page_get - 1) * self.page_size
-            prev_pages = [
-                i for i in range(page_get - 1, page_get - 6, -1) if i > 1
-            ]
+            prev_pages = [i for i in range(page_get - 1, page_get - 6, -1) if i > 1]
             prev_pages.reverse()
 
         if page_from >= self.MAX_RESULTS:
-            raise ValidationError(
-                f"Page exceeds the {self.MAX_RESULTS}-result window."
-            )
+            raise ValidationError(f"Page exceeds the {self.MAX_RESULTS}-result window.")
 
         pagination = {
             "page_size": min(self.page_size, self.MAX_RESULTS - page_from),
@@ -200,9 +193,7 @@ class Pagination:
     def validate(self, total_hits):
         """validate pagination with total_hits after making api call"""
         page_get = self.page_get
-        max_pages = math.ceil(
-            min(total_hits, self.MAX_RESULTS) / self.page_size
-        )
+        max_pages = math.ceil(min(total_hits, self.MAX_RESULTS) / self.page_size)
         if total_hits >= self.MAX_RESULTS:
             # es caps the reported total at the result limit
             self.pagination["max_hits"] = True
@@ -211,9 +202,7 @@ class Pagination:
             self.pagination["last_page"] = max_pages
         else:
             self.pagination["last_page"] = False
-        next_pages = [
-            i for i in range(page_get + 1, page_get + 6) if 1 < i < max_pages
-        ]
+        next_pages = [i for i in range(page_get + 1, page_get + 6) if 1 < i < max_pages]
 
         self.pagination["next_pages"] = next_pages
         self.pagination["total_hits"] = total_hits

@@ -88,9 +88,7 @@ class ScheduleBuilder:
 
         return task_crontab
 
-    def set_config(
-        self, task_name: str, key: str, value
-    ) -> CustomPeriodicTask:
+    def set_config(self, task_name: str, key: str, value) -> CustomPeriodicTask:
         """set task_config, validate before"""
         task = CustomPeriodicTask.objects.get(name=task_name)
         task.task_config.update({key: value})

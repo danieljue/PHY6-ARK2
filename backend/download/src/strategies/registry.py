@@ -10,7 +10,6 @@ import logging
 import random
 
 from appsettings.src.config import AppConfig
-
 from download.src.strategies.base import Strategy
 from download.src.strategies.duration import (
     CommonStrategy,

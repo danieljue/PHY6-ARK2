@@ -23,9 +23,7 @@ class MembershipProfileView(ApiBaseView):
     @extend_schema(
         responses={
             200: OpenApiResponse(MembershipProfileSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         }
     )
     def get(request):
@@ -109,9 +107,7 @@ class MembershipToken(ApiBaseView):
         serializer = TokenResponseSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
-        RedisArchivist().set_message(
-            self.REDIS_KEY, message=serializer.data, save=True
-        )
+        RedisArchivist().set_message(self.REDIS_KEY, message=serializer.data, save=True)
 
         return Response(serializer.data)
 

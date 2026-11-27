@@ -7,17 +7,18 @@ or newest-first. Sorting direction is spelled out in each class name.
 
 import logging
 
-from download.src.strategies.base import Strategy, _hits
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from download.src.strategies.base import Strategy, _hits
 
 logger = logging.getLogger(__name__)
 
 
 class TimestampDescASDesc(Strategy):
-    sort= [
-                 {"auto_start": {"order": "desc"}},
-                {"timestamp": {"order": "desc"}},
-            ]
+    sort = [
+        {"auto_start": {"order": "desc"}},
+        {"timestamp": {"order": "desc"}},
+    ]
+
     def get_download_queue(self):
         data = {
             "query": {"match_all": {}},
@@ -28,9 +29,9 @@ class TimestampDescASDesc(Strategy):
 
         return self._break_into_lists(all_results)
 
-    def get_next(self,auto_only):
+    def get_next(self, auto_only):
         """get next item in queue"""
-        #this gets called each time we download a new item
+        # this gets called each time we download a new item
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
         if auto_only:
@@ -49,16 +50,17 @@ class TimestampDescASDesc(Strategy):
         hits = _hits(response)
         if not hits:
             logger.debug("No hits in _get_next!")
-            return False, self.desc+" (No hits in _get_next!)"
+            return False, self.desc + " (No hits in _get_next!)"
 
-        return hits[0]["_source"],self.desc
+        return hits[0]["_source"], self.desc
 
 
 class TimestampAscASDesc(Strategy):
     sort = [
-                {"auto_start": {"order": "desc"}},
-                {"timestamp": {"order": "asc"}},
-            ]
+        {"auto_start": {"order": "desc"}},
+        {"timestamp": {"order": "asc"}},
+    ]
+
     def get_download_queue(self):
         data = {
             "query": {"match_all": {}},
@@ -69,9 +71,9 @@ class TimestampAscASDesc(Strategy):
 
         return self._break_into_lists(all_results)
 
-    def get_next(self,auto_only):
+    def get_next(self, auto_only):
         """get next item in queue"""
-        #this gets called each time we download a new item
+        # this gets called each time we download a new item
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
         if auto_only:
@@ -90,16 +92,17 @@ class TimestampAscASDesc(Strategy):
         hits = _hits(response)
         if not hits:
             logger.debug("No hits in _get_next! ")
-            return False, self.desc+" (No hits in _get_next!)"
+            return False, self.desc + " (No hits in _get_next!)"
 
-        return hits[0]["_source"],self.desc
+        return hits[0]["_source"], self.desc
 
 
 class TimestampDescASAsc(Strategy):
     sort = [
-               {"auto_start": {"order": "asc"}},
-                {"timestamp": {"order": "desc"}},
-            ]
+        {"auto_start": {"order": "asc"}},
+        {"timestamp": {"order": "desc"}},
+    ]
+
     def get_download_queue(self):
         data = {
             "query": {"match_all": {}},
@@ -110,9 +113,9 @@ class TimestampDescASAsc(Strategy):
 
         return self._break_into_lists(all_results)
 
-    def get_next(self,auto_only):
+    def get_next(self, auto_only):
         """get next item in queue"""
-        #this gets called each time we download a new item
+        # this gets called each time we download a new item
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
         if auto_only:
@@ -131,16 +134,17 @@ class TimestampDescASAsc(Strategy):
         hits = _hits(response)
         if not hits:
             logger.debug("No hits in _get_next!")
-            return False, self.desc+" (No hits in _get_next!)"
+            return False, self.desc + " (No hits in _get_next!)"
 
-        return hits[0]["_source"],self.desc
+        return hits[0]["_source"], self.desc
 
 
 class TimestampAscASAsc(Strategy):
     sort = [
-              {"auto_start": {"order": "asc"}},
-                {"timestamp": {"order": "asc"}},
-            ]
+        {"auto_start": {"order": "asc"}},
+        {"timestamp": {"order": "asc"}},
+    ]
+
     def get_download_queue(self):
         data = {
             "query": {"match_all": {}},
@@ -151,9 +155,9 @@ class TimestampAscASAsc(Strategy):
 
         return self._break_into_lists(all_results)
 
-    def get_next(self,auto_only):
+    def get_next(self, auto_only):
         """get next item in queue"""
-        #this gets called each time we download a new item
+        # this gets called each time we download a new item
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
         if auto_only:
@@ -172,6 +176,6 @@ class TimestampAscASAsc(Strategy):
         hits = _hits(response)
         if not hits:
             logger.debug("No hits in _get_next!")
-            return False, self.desc+" (No hits in _get_next!)"
+            return False, self.desc + " (No hits in _get_next!)"
 
-        return hits[0]["_source"],self.desc
+        return hits[0]["_source"], self.desc

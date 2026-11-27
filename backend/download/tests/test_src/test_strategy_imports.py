@@ -21,15 +21,16 @@ import importlib
 import inspect
 import pkgutil
 
-import pytest
-
 import download.src.strategies as strategies_package
+import pytest
 
 
 def _modules_in_package():
     """Every real module under download.src.strategies."""
     found = []
-    for info in pkgutil.iter_modules(strategies_package.__path__, prefix="download.src.strategies."):
+    for info in pkgutil.iter_modules(
+        strategies_package.__path__, prefix="download.src.strategies."
+    ):
         module = importlib.import_module(info.name)
         found.append(module)
     return found
@@ -57,11 +58,12 @@ def _undefined_globals(module):
     return missing
 
 
-@pytest.mark.parametrize("module", _modules_in_package(), ids=lambda m: m.__name__.rsplit(".", 1)[-1])
+@pytest.mark.parametrize(
+    "module", _modules_in_package(), ids=lambda m: m.__name__.rsplit(".", 1)[-1]
+)
 def test_every_global_in_the_package_resolves(module):
     """A module that loads an undefined global raises NameError the first time it runs."""
     missing = _undefined_globals(module)
-    assert not missing, (
-        f"{module.__name__} loads undefined globals: "
-        + ", ".join(f"{name} (in {func})" for name, func in sorted(missing))
+    assert not missing, f"{module.__name__} loads undefined globals: " + ", ".join(
+        f"{name} (in {func})" for name, func in sorted(missing)
     )

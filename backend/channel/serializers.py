@@ -7,17 +7,13 @@ from rest_framework import serializers
 from video.src.constants import VideoTypeEnum
 
 
-class ChannelOverwriteSerializer(
-    ValidateUnknownFieldsMixin, serializers.Serializer
-):
+class ChannelOverwriteSerializer(ValidateUnknownFieldsMixin, serializers.Serializer):
     """serialize channel overwrites"""
 
     download_format = serializers.CharField(required=False, allow_null=True)
     autodelete_days = serializers.IntegerField(required=False, allow_null=True)
     index_playlists = serializers.BooleanField(required=False, allow_null=True)
-    integrate_sponsorblock = serializers.BooleanField(
-        required=False, allow_null=True
-    )
+    integrate_sponsorblock = serializers.BooleanField(required=False, allow_null=True)
     subscriptions_channel_size = serializers.IntegerField(
         required=False, allow_null=True
     )
@@ -37,17 +33,13 @@ class ChannelSerializer(serializers.Serializer):
     channel_banner_url = serializers.CharField(allow_null=True, required=False)
     channel_thumb_url = serializers.CharField(allow_null=True, required=False)
     channel_tvart_url = serializers.CharField(allow_null=True, required=False)
-    channel_description = serializers.CharField(
-        allow_null=True, required=False
-    )
+    channel_description = serializers.CharField(allow_null=True, required=False)
     channel_last_refresh = serializers.CharField()
     channel_name = serializers.CharField()
     channel_overwrites = ChannelOverwriteSerializer(required=False)
     channel_subs = serializers.IntegerField()
     channel_subscribed = serializers.BooleanField()
-    channel_tags = serializers.ListField(
-        child=serializers.CharField(), required=False
-    )
+    channel_tags = serializers.ListField(child=serializers.CharField(), required=False)
     channel_tabs = serializers.ListField(
         child=serializers.ChoiceField(VideoTypeEnum.values_known())
     )

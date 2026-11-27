@@ -186,7 +186,16 @@ def transcript_query(video_id, start=None, end=None, size=500):
     filters = [{"term": {"youtube_id": video_id}}]
     return {
         "size": size,
-        "_source": ["subtitle_line", "subtitle_start", "subtitle_end", "subtitle_index", "subtitle_lang", "subtitle_source", "title", "subtitle_channel"],
+        "_source": [
+            "subtitle_line",
+            "subtitle_start",
+            "subtitle_end",
+            "subtitle_index",
+            "subtitle_lang",
+            "subtitle_source",
+            "title",
+            "subtitle_channel",
+        ],
         "sort": [{"subtitle_index": "asc"}],
         "query": {"bool": {"filter": filters}},
     }
@@ -219,7 +228,9 @@ def assemble_transcript(fragments, start=None, end=None, max_chars=40000):
         if total + len(line) > max_chars:
             truncated = True
             break
-        segments.append({"at": format_hms(begin), "seconds": round(begin, 2), "text": line})
+        segments.append(
+            {"at": format_hms(begin), "seconds": round(begin, 2), "text": line}
+        )
         chunks.append(line)
         total += len(line) + 1
     return {
@@ -259,18 +270,30 @@ def export_cues(fragments, fmt="vtt"):
         offsets = fragment.get("cue_offsets") or []
         if starts and offsets:
             for index, start_ms in enumerate(starts):
-                text = cuemap.cue_text_at(line, offsets, index).replace("\n", " ").strip()
+                text = (
+                    cuemap.cue_text_at(line, offsets, index).replace("\n", " ").strip()
+                )
                 if not text:
                     continue
-                end_ms = starts[index + 1] if index + 1 < len(starts) else start_ms + 3000
+                end_ms = (
+                    starts[index + 1] if index + 1 < len(starts) else start_ms + 3000
+                )
                 entries.append((int(start_ms), int(end_ms), text))
         else:
             begin = int(round(parse_timestamp(fragment.get("subtitle_start")) * 1000))
             finish = int(round(parse_timestamp(fragment.get("subtitle_end")) * 1000))
-            entries.append((begin, finish if finish > begin else begin + 3000, line.replace("\n", " ").strip()))
+            entries.append(
+                (
+                    begin,
+                    finish if finish > begin else begin + 3000,
+                    line.replace("\n", " ").strip(),
+                )
+            )
 
     if fmt == "txt":
-        return "\n".join(f"[{_stamp_from_ms(begin)}] {text}" for begin, _, text in entries)
+        return "\n".join(
+            f"[{_stamp_from_ms(begin)}] {text}" for begin, _, text in entries
+        )
 
     if fmt == "srt":
         blocks = [
@@ -298,9 +321,7 @@ def comments_query(text, author=None, video_id=None, uploader_only=False, size=5
     if video_id:
         filters.append({"term": {"youtube_id": video_id}})
     if uploader_only:
-        filters.append(
-            {"term": {"comment_comments.comment_author_is_uploader": True}}
-        )
+        filters.append({"term": {"comment_comments.comment_author_is_uploader": True}})
     return {
         "size": size,
         "_source": ["youtube_id", "comment_comments"],
@@ -331,9 +352,10 @@ def select_comments(
         body = (comment.get("comment_text") or "").lower()
         if terms and not all(term in body for term in terms):
             continue
-        if author_needle and author_needle not in (
-            comment.get("comment_author") or ""
-        ).lower():
+        if (
+            author_needle
+            and author_needle not in (comment.get("comment_author") or "").lower()
+        ):
             continue
         if uploader_only and not comment.get("comment_author_is_uploader"):
             continue

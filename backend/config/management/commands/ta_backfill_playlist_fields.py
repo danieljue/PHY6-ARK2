@@ -15,7 +15,7 @@ from django.core.management.base import BaseCommand
 
 # defaults mirror what upstream writes when creating these documents
 DEFAULTS = {
-    "playlist_sort_order": "top",   # see playlist/src/index.py
+    "playlist_sort_order": "top",  # see playlist/src/index.py
     "playlist_type": "regular",
     "playlist_entries": [],
     "playlist_active": True,
@@ -29,7 +29,9 @@ class Command(BaseCommand):
     help = "backfill required ta_playlist fields on archives upgraded from <=0.4.x"
 
     def add_arguments(self, parser):
-        parser.add_argument("--dry-run", action="store_true", help="count without writing")
+        parser.add_argument(
+            "--dry-run", action="store_true", help="count without writing"
+        )
 
     def handle(self, *args, **options):
         dry_run = options["dry_run"]
@@ -61,7 +63,9 @@ class Command(BaseCommand):
                     "params": {"v": DEFAULTS[field]},
                 },
             }
-            response, _ = ElasticWrap("ta_playlist/_update_by_query?refresh=true").post(data=data)
+            response, _ = ElasticWrap("ta_playlist/_update_by_query?refresh=true").post(
+                data=data
+            )
             if isinstance(response, tuple):
                 response = response[0]
             self.stdout.write(

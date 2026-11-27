@@ -4,9 +4,8 @@ functionality:
 - index and update in es
 """
 
-import logging
-
 import json
+import logging
 import os
 from datetime import datetime
 
@@ -28,6 +27,7 @@ from video.src.media_streams import MediaStreamExtractor
 from video.src.subtitle import YoutubeSubtitle
 
 logger = logging.getLogger(__name__)
+
 
 class SponsorBlock:
     """handle sponsor block integration"""
@@ -73,9 +73,7 @@ class SponsorBlock:
         }
         logger.info(f"{youtube_id}: get sponsorblock timestamps")
         try:
-            response = requests.get(
-                url, headers=headers, params=params, timeout=10
-            )
+            response = requests.get(url, headers=headers, params=params, timeout=10)
         except (requests.ReadTimeout, requests.ConnectionError) as err:
             logger.error(f"{youtube_id}: sponsorblock API error: {str(err)}")
             return False
@@ -272,9 +270,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
 
         upload_date = self.youtube_meta.get("upload_date")
         if not upload_date:
-            raise ValueError(
-                f"Could not extract published date for {self.youtube_id}"
-            )
+            raise ValueError(f"Could not extract published date for {self.youtube_id}")
         upload_date_time = datetime.strptime(upload_date, "%Y%m%d")
         published = upload_date_time.strftime("%Y-%m-%d")
 
@@ -556,9 +552,7 @@ class YoutubeVideo(YouTubeItem, YoutubeSubtitle):
         ThumbManager(self.youtube_id).embed_video_art(self.json_data)
 
 
-def index_new_video(
-    youtube_id, video_type=VideoTypeEnum.VIDEOS, youtube_meta=None
-):
+def index_new_video(youtube_id, video_type=VideoTypeEnum.VIDEOS, youtube_meta=None):
     """combined classes to create new video in index"""
     from appsettings.src.reindex import Reindex
 

@@ -6,7 +6,6 @@ behaves as "on" is an open endpoint nobody asked for.
 """
 
 import pytest
-
 from common.src.env_settings import env_flag
 
 

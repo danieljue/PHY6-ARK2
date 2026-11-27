@@ -25,7 +25,6 @@ rebuilding the image:
 """
 
 import logging
-
 import os
 import shutil
 

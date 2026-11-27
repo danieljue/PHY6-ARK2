@@ -70,9 +70,7 @@ def _resolve_range(first: str, last: str, file_size: int) -> tuple[int, int]:
     return start, end
 
 
-def parse_range(
-    range_header: str | None, file_size: int
-) -> tuple[int, int] | None:
+def parse_range(range_header: str | None, file_size: int) -> tuple[int, int] | None:
     """Parse a single HTTP byte range into inclusive file offsets."""
     parsed_range = _parse_range_header(range_header)
     if parsed_range is None:
@@ -117,9 +115,7 @@ class RangedFileResponse(StreamingHttpResponse):
         stat = path.stat()
         file_size = stat.st_size
 
-        range_header = (
-            request.headers.get("Range") if request.method == "GET" else None
-        )
+        range_header = request.headers.get("Range") if request.method == "GET" else None
 
         # If-Range not implemented
         if request.headers.get("If-Range"):

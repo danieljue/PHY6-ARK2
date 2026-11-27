@@ -38,9 +38,7 @@ def frontend_asset(_request, asset_path: str, directory: str):
         cache_control = "public, max-age=31536000, immutable"
     elif directory == "css":
         cache_control = "no-cache, must-revalidate"
-    return _serve_file(
-        FRONTEND_ROOT, f"{directory}/{asset_path}", cache_control
-    )
+    return _serve_file(FRONTEND_ROOT, f"{directory}/{asset_path}", cache_control)
 
 
 @require_safe

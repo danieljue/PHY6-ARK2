@@ -4,9 +4,8 @@ functionality:
 - index and update in es
 """
 
-import logging
-
 import json
+import logging
 import os
 from datetime import datetime
 from typing import Literal, TypedDict
@@ -196,9 +195,7 @@ class ReindexManual(ReindexBase):
 
             self.process_index(reindex_config, values)
 
-    def process_index(
-        self, index_config: ReindexConfigType, values: list[str]
-    ) -> None:
+    def process_index(self, index_config: ReindexConfigType, values: list[str]) -> None:
         """process values per index"""
         index_name = index_config["index_name"]
         if index_name == "ta_video":
@@ -355,8 +352,7 @@ class Reindex(ReindexBase):
 
         # Preserve existing languages unless successfully refreshed.
         subtitles = {
-            subtitle["lang"]: subtitle
-            for subtitle in es_meta.get("subtitles", [])
+            subtitle["lang"]: subtitle for subtitle in es_meta.get("subtitles", [])
         }
         subtitles.update(
             {
@@ -433,15 +429,14 @@ class Reindex(ReindexBase):
         """refresh playlist data"""
         playlist = YoutubePlaylist(playlist_id)
         playlist.get_from_es()
-        if (
-            not playlist.json_data
-            or playlist.json_data["playlist_type"] == "custom"
-        ):
+        if not playlist.json_data or playlist.json_data["playlist_type"] == "custom":
             return
 
         is_active = playlist.update_playlist()
         if is_active is None:
-            logger.info(f"{playlist_id}: playlist refresh deferred, YouTube busy - left active")
+            logger.info(
+                f"{playlist_id}: playlist refresh deferred, YouTube busy - left active"
+            )
             return
         if not is_active:
             playlist.deactivate()
@@ -471,9 +466,7 @@ class Reindex(ReindexBase):
         return message
 
 
-ReindexStateType = Literal[
-    "in_queue", "not_in_queue", "running", "empty", "processing"
-]
+ReindexStateType = Literal["in_queue", "not_in_queue", "running", "empty", "processing"]
 RequestType = Literal["video", "channel", "playlist"]
 QueueType = RequestType | Literal["all"]
 
@@ -544,9 +537,7 @@ class ReindexProgress(ReindexBase):
 
         return total
 
-    def _get_state(
-        self, total, queue_name
-    ) -> tuple[int | None, ReindexStateType]:
+    def _get_state(self, total, queue_name) -> tuple[int | None, ReindexStateType]:
         """get state based on request_id"""
         if not self.request_id:
             return (None, "running") if total else (None, "empty")
@@ -581,9 +572,7 @@ class ChannelFullScan:
         self.to_update = []
         for video in all_local_videos:
             video_id = video["youtube_id"]
-            remote_match = [
-                i for i in all_remote_videos if i["id"] == video_id
-            ]
+            remote_match = [i for i in all_remote_videos if i["id"] == video_id]
             if not remote_match:
                 logger.info(f"{video_id}: no remote match found")
                 continue
@@ -615,9 +604,7 @@ class ChannelFullScan:
         logger.info(f"{self.channel_id}: fixing {len(self.to_update)} videos")
         bulk_list = []
         for video in self.to_update:
-            action = {
-                "update": {"_id": video.get("video_id"), "_index": "ta_video"}
-            }
+            action = {"update": {"_id": video.get("video_id"), "_index": "ta_video"}}
             source = {"doc": {"vid_type": video.get("vid_type")}}
             bulk_list.append(json.dumps(action))
             bulk_list.append(json.dumps(source))

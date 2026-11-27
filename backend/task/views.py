@@ -76,9 +76,7 @@ class TaskNameListView(ApiBaseView):
     @extend_schema(
         responses={
             200: OpenApiResponse(AsyncTaskResponseSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
             404: OpenApiResponse(
                 ErrorResponseSerializer(), description="task name not found"
             ),
@@ -144,9 +142,7 @@ class TaskIDView(ApiBaseView):
         request=TaskIDDataSerializer(),
         responses={
             204: OpenApiResponse(description="task command sent"),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
             404: OpenApiResponse(
                 ErrorResponseSerializer(), description="task not found"
             ),
@@ -168,17 +164,13 @@ class TaskIDView(ApiBaseView):
         task_conf = TASK_CONFIG.get(task_result.get("name"))
         if command == "stop":
             if not task_conf.get("api_stop"):
-                error = ErrorResponseSerializer(
-                    {"error": "task can not be stopped"}
-                )
+                error = ErrorResponseSerializer({"error": "task can not be stopped"})
                 return Response(error.data, status=400)
 
             TaskCommand().stop(task_id)
         if command == "kill":
             if not task_conf.get("api_stop"):
-                error = ErrorResponseSerializer(
-                    {"error": "task can not be killed"}
-                )
+                error = ErrorResponseSerializer({"error": "task can not be killed"})
                 return Response(error.data, status=400)
 
             TaskCommand().kill(task_id)
@@ -232,9 +224,7 @@ class ScheduleView(ApiBaseView):
         request=TaskCreateDataSerializer(),
         responses={
             200: OpenApiResponse(CustomPeriodicTaskSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         },
     )
     def post(self, request, task_name):
@@ -307,9 +297,7 @@ class ScheduleNotification(ApiBaseView):
         request=TaskNotificationPostSerializer(),
         responses={
             200: OpenApiResponse(TaskNotificationSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         },
     )
     def post(self, request):
@@ -334,9 +322,7 @@ class ScheduleNotification(ApiBaseView):
         request=TaskNotificationPostSerializer(),
         responses={
             204: OpenApiResponse(description="notification url deleted"),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         },
     )
     def delete(self, request):
@@ -366,9 +352,7 @@ class NotificationTestView(ApiBaseView):
         request=TaskNotificationTestSerializer(),
         responses={
             200: OpenApiResponse(description="test notification sent"),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         },
     )
     def post(self, request):
@@ -383,6 +367,4 @@ class NotificationTestView(ApiBaseView):
         success, message = Notifications(task_name).test(url)
 
         status = 200 if success else 400
-        return Response(
-            {"success": success, "message": message}, status=status
-        )
+        return Response({"success": success, "message": message}, status=status)

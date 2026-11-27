@@ -69,7 +69,9 @@ class PendingInteract:
             "script": {"source": source, "lang": "painless"},
         }
 
-        update_by_query("ta_download/_update_by_query?refresh=true", data, "queue status")
+        update_by_query(
+            "ta_download/_update_by_query?refresh=true", data, "queue status"
+        )
 
     def update_status(self):
         """update status of pending item"""

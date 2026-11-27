@@ -5,7 +5,6 @@ Functionality:
 """
 
 import logging
-
 from random import randint
 from time import sleep
 from typing import Literal, TypedDict
@@ -203,9 +202,7 @@ class AppConfig:
                 cleared.append(str({key: value}))
                 continue
 
-            expected_keys = set(
-                self.CONFIG_DEFAULTS[key].keys()  # type: ignore
-            )
+            expected_keys = set(self.CONFIG_DEFAULTS[key].keys())  # type: ignore
             is_keys = set(list(self.config[key].keys()))
 
             for to_delete in is_keys - expected_keys:

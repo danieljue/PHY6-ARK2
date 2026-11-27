@@ -9,7 +9,9 @@ on purpose so the numbers can be tested without HTTP.
 from common.src.es_connect import ElasticWrap
 
 
-def coverage_body(channel_id: str | None = None, channel_name: str | None = None) -> dict:
+def coverage_body(
+    channel_id: str | None = None, channel_name: str | None = None
+) -> dict:
     """ES body counting captioned vs silent videos, and which kind of caption.
 
     A video carrying both an auto track and a manual one counts once in ``captioned``
@@ -34,9 +36,15 @@ def coverage_body(channel_id: str | None = None, channel_name: str | None = None
         "aggs": {
             "captioned": {
                 "filter": {"exists": {"field": "subtitles.name"}},
-                "aggs": {"by_source": {"terms": {"field": "subtitles.source", "size": 10}}},
+                "aggs": {
+                    "by_source": {"terms": {"field": "subtitles.source", "size": 10}}
+                },
             },
-            "silent": {"filter": {"bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}}},
+            "silent": {
+                "filter": {
+                    "bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}
+                }
+            },
             "with_documents": {
                 "filter": {"exists": {"field": "captions_cue_mapped.state"}},
             },
@@ -73,7 +81,9 @@ def shape_coverage(response: dict) -> dict:
     }
 
 
-def fetch_coverage(channel_id: str | None = None, channel_name: str | None = None) -> dict:
+def fetch_coverage(
+    channel_id: str | None = None, channel_name: str | None = None
+) -> dict:
     """Run the aggregation and return the shaped answer."""
     data, status = ElasticWrap("ta_video/_search").get(
         data=coverage_body(channel_id=channel_id, channel_name=channel_name), timeout=30

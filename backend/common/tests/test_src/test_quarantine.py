@@ -10,7 +10,6 @@ The properties under test are the ones the design depends on:
 import pathlib
 
 import pytest
-
 from common.src.quarantine import (
     QUARANTINE_SUFFIX,
     purge_quarantined,

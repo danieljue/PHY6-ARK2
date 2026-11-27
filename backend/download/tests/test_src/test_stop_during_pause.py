@@ -8,7 +8,6 @@ rather than as throttling.
 """
 
 import pytest
-
 from download.src import evasion
 from download.src.evasion import Evader, RunStopped
 
@@ -27,7 +26,9 @@ def _evader(monkeypatch, stop_after=None, paused=None):
         clock["now"] += seconds
 
     monkeypatch.setattr(evasion, "sleep", fake_sleep, raising=True)
-    monkeypatch.setattr(Evader, "update_base_sleep_from_config", lambda self: None, raising=True)
+    monkeypatch.setattr(
+        Evader, "update_base_sleep_from_config", lambda self: None, raising=True
+    )
     monkeypatch.setattr(Evader, "check_trend", lambda self: (False, 0.0), raising=True)
     monkeypatch.setattr(Evader, "penalty_time", lambda self: 0.0, raising=True)
     monkeypatch.setattr(Evader, "pause_time", lambda self: 1800.0, raising=True)
@@ -81,7 +82,9 @@ def test_a_throttle_stop_is_not_an_operator_stop(monkeypatch):
     instruction, and the two must not be confused by the caller."""
     slept = []
     monkeypatch.setattr(evasion, "sleep", slept.append, raising=True)
-    monkeypatch.setattr(Evader, "update_base_sleep_from_config", lambda self: None, raising=True)
+    monkeypatch.setattr(
+        Evader, "update_base_sleep_from_config", lambda self: None, raising=True
+    )
     monkeypatch.setattr(Evader, "check_trend", lambda self: (True, 1.0), raising=True)
 
     evader = Evader("test")

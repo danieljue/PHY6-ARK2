@@ -58,7 +58,11 @@ def request_transcription(video: dict, requested_by: str = "ui") -> dict:
     if status == 200:
         current = (existing or {}).get("_source") or {}
         if current.get("status") in ("requested", "claimed", "done"):
-            return {"video_id": video_id, "status": current.get("status"), "created": False}
+            return {
+                "video_id": video_id,
+                "status": current.get("status"),
+                "created": False,
+            }
 
     player = video.get("player") or {}
     channel = video.get("channel") or {}
@@ -99,7 +103,9 @@ def video_state(video_id: str) -> dict:
         return {
             "video_id": video_id,
             "state": "done",
-            "tracks": [{"lang": t.get("lang"), "source": t.get("source")} for t in tracks],
+            "tracks": [
+                {"lang": t.get("lang"), "source": t.get("source")} for t in tracks
+            ],
         }
 
     row, row_status = ElasticWrap(f"{INDEX}/_doc/{video_id}").get()
@@ -130,7 +136,14 @@ def pending(limit: int = 50) -> dict:
         "size": limit,
         "query": {"term": {"status": "requested"}},
         "sort": [{"requested_at": {"order": "asc"}}],
-        "_source": ["youtube_id", "title", "channel", "channel_id", "duration", "requested_at"],
+        "_source": [
+            "youtube_id",
+            "title",
+            "channel",
+            "channel_id",
+            "duration",
+            "requested_at",
+        ],
     }
     data, status = ElasticWrap(f"{INDEX}/_search").get(data=body)
     if status == 404:

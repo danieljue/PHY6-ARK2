@@ -176,9 +176,7 @@ class AppConfigApiView(ApiBaseView):
         request=AppConfigSerializer(),
         responses={
             200: OpenApiResponse(AppConfigSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def post(request):
@@ -233,9 +231,7 @@ class CookieView(ApiBaseView):
         request=CookieUpdateSerializer(),
         responses={
             200: OpenApiResponse(CookieValidationSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def put(self, request):
@@ -416,9 +412,7 @@ class SnapshotApiView(ApiBaseView):
     @extend_schema(
         responses={
             200: OpenApiResponse(SnapshotRestoreResponseSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         }
     )
     def post(request, snapshot_id):
@@ -426,9 +420,7 @@ class SnapshotApiView(ApiBaseView):
         # pylint: disable=unused-argument
         response = ElasticSnapshot().restore_all(snapshot_id)
         if not response:
-            error = ErrorResponseSerializer(
-                {"error": "failed to restore snapshot"}
-            )
+            error = ErrorResponseSerializer({"error": "failed to restore snapshot"})
             return Response(error.data, status=400)
 
         serializer = SnapshotRestoreResponseSerializer(response)
@@ -446,9 +438,7 @@ class SnapshotApiView(ApiBaseView):
         # pylint: disable=unused-argument
         response = ElasticSnapshot().delete_single_snapshot(snapshot_id)
         if not response:
-            error = ErrorResponseSerializer(
-                {"error": "failed to delete snapshot"}
-            )
+            error = ErrorResponseSerializer({"error": "failed to delete snapshot"})
             return Response(error.data, status=400)
 
         return Response(status=204)

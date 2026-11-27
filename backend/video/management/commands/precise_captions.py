@@ -21,11 +21,10 @@ import json
 import os
 from datetime import datetime
 
-from django.core.management.base import BaseCommand
-
 from common.src import cuemap
 from common.src.env_settings import EnvironmentSettings
 from common.src.es_connect import ElasticWrap
+from django.core.management.base import BaseCommand
 
 VIDEO_INDEX = "ta_video"
 SUBTITLE_INDEX = "ta_subtitle"
@@ -38,17 +37,27 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--limit", type=int, default=50, help="videos per run")
-        parser.add_argument("--apply", action="store_true", help="write (default: dry run)")
+        parser.add_argument(
+            "--apply", action="store_true", help="write (default: dry run)"
+        )
         parser.add_argument("--video", default="", help="one youtube_id only")
         parser.add_argument("--lang", default="en", help="caption language suffix")
         parser.add_argument(
-            "--refresh", action="store_true", help="also rewrite documents that already have a map"
+            "--refresh",
+            action="store_true",
+            help="also rewrite documents that already have a map",
         )
         parser.add_argument(
-            "--remap", action="store_true", help="include videos already marked as mapped"
+            "--remap",
+            action="store_true",
+            help="include videos already marked as mapped",
         )
-        parser.add_argument("--status", action="store_true", help="report progress and exit")
-        parser.add_argument("--json", action="store_true", help="status as JSON, for a dashboard")
+        parser.add_argument(
+            "--status", action="store_true", help="report progress and exit"
+        )
+        parser.add_argument(
+            "--json", action="store_true", help="status as JSON, for a dashboard"
+        )
 
     def handle(self, *args, **options):
         self.json_status = options.get("json", False)
@@ -74,7 +83,8 @@ class Command(BaseCommand):
             self.stdout.flush()
             self.stdout.write(
                 f"  {video['youtube_id']}  cues={result.get('cues', 0):>4} "
-                f"matched={result.get('matched', 0):>3} mismatched={result.get('mismatched', 0):>3} "
+                f"matched={result.get('matched', 0):>3} "
+                f"mismatched={result.get('mismatched', 0):>3} "
                 f"written={result.get('updated', 0):>3}{result.get('note', '')}"
             )
 
@@ -86,13 +96,18 @@ class Command(BaseCommand):
 
     def _status(self) -> None:
         """How much of the caption layer has a cue map, without changing anything."""
+
         def count(index: str, body: dict) -> int:
             data, status = ElasticWrap(f"{index}/_count").post(body)
             return (data or {}).get("count", 0) if status == 200 else 0
 
         total = count(VIDEO_INDEX, {"query": {"exists": {"field": "subtitles.name"}}})
-        mapped = count(VIDEO_INDEX, {"query": {"exists": {"field": "captions_cue_mapped"}}})
-        documents = count(SUBTITLE_INDEX, {"query": {"exists": {"field": "cue_starts"}}})
+        mapped = count(
+            VIDEO_INDEX, {"query": {"exists": {"field": "captions_cue_mapped"}}}
+        )
+        documents = count(
+            SUBTITLE_INDEX, {"query": {"exists": {"field": "cue_starts"}}}
+        )
 
         if self.json_status:
             self.stdout.write(
@@ -144,7 +159,10 @@ class Command(BaseCommand):
         )
         if status != 200:
             return []
-        return [hit.get("_source") or {} for hit in (data.get("hits") or {}).get("hits") or []]
+        return [
+            hit.get("_source") or {}
+            for hit in (data.get("hits") or {}).get("hits") or []
+        ]
 
     def _vtt_path(self, video: dict) -> str | None:
         media_url = video.get("media_url") or ""
@@ -241,8 +259,9 @@ class Command(BaseCommand):
                 [
                     cue["text"]
                     for cue in cues[
-                        (chunk["subtitle_index"] - 1) * cuemap.CHUNK_SIZE :
-                        chunk["subtitle_index"] * cuemap.CHUNK_SIZE
+                        (chunk["subtitle_index"] - 1)
+                        * cuemap.CHUNK_SIZE : chunk["subtitle_index"]
+                        * cuemap.CHUNK_SIZE
                     ]
                 ],
             )
@@ -261,7 +280,9 @@ class Command(BaseCommand):
         if self.apply:
             state = "mapped" if matched else "unlocatable"
             self._mark(
-                video, {"mapped": matched, "skipped": mismatched, "written": updated}, state
+                video,
+                {"mapped": matched, "skipped": mismatched, "written": updated},
+                state,
             )
 
         return {

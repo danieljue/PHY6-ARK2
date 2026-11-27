@@ -2,8 +2,8 @@
 
 import logging
 
-from download.src.strategies.base import Strategy, _hits
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from download.src.strategies.base import Strategy, _hits
 
 logger = logging.getLogger(__name__)
 

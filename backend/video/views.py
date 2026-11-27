@@ -40,9 +40,7 @@ class VideoApiListView(ApiBaseView):
         parameters=[VideoListQuerySerializer()],
         responses={
             200: VideoListSerializer(),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
         },
     )
     def get(self, request):
@@ -174,9 +172,7 @@ class VideoApiNavView(ApiBaseView):
             if playlist.nav:
                 playlist_nav.append(playlist.nav)
 
-        response_serializer = PlaylistNavItemSerializer(
-            playlist_nav, many=True
-        )
+        response_serializer = PlaylistNavItemSerializer(playlist_nav, many=True)
 
         return Response(response_serializer.data)
 
@@ -216,9 +212,7 @@ class VideoProgressView(ApiBaseView):
         position = validated_data["position"]
         key = self._get_key(request.user.id, video_id)
         redis_con = RedisArchivist()
-        current_progress = (
-            redis_con.get_message_dict(key) or self.response["player"]
-        )
+        current_progress = redis_con.get_message_dict(key) or self.response["player"]
 
         current_progress.update({"position": position, "youtube_id": video_id})
         watched = self._check_watched(request, video_id, current_progress)

@@ -6,14 +6,13 @@ Functionality:
 """
 
 import logging
-
 from datetime import datetime
 
 from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap
-from download.src.evasion import throttle_evade
 from common.src.ta_redis import RedisQueue
 from common.src.youtube_gate import YouTubeGate
+from download.src.evasion import throttle_evade
 from download.src.yt_dlp_base import YtWrap
 
 logger = logging.getLogger(__name__)
@@ -91,9 +90,7 @@ class Comments:
     def get_yt_comments(self):
         """get comments from youtube"""
         yt_obs = self.build_yt_obs()
-        info_json, _ = YtWrap(yt_obs, config=self.config).extract(
-            self.youtube_id
-        )
+        info_json, _ = YtWrap(yt_obs, config=self.config).extract(self.youtube_id)
         if not info_json:
             return False, False
 
@@ -162,13 +159,13 @@ class Comments:
         logger.info(f"{self.youtube_id}: upload comments")
         data, status = ElasticWrap(self.es_path).put(self.json_data)
         if status not in (200, 201):
-            logger.error(f"{self.youtube_id}: comment index write failed ({status}) {data}")
+            logger.error(
+                f"{self.youtube_id}: comment index write failed ({status}) {data}"
+            )
             return status
 
         vid_path = f"ta_video/_update/{self.youtube_id}"
-        update = {
-            "doc": {"comment_count": len(self.json_data["comment_comments"])}
-        }
+        update = {"doc": {"comment_count": len(self.json_data["comment_comments"])}}
         _, update_status = ElasticWrap(vid_path).post(data=update)
         if update_status not in (200, 201):
             logger.error(

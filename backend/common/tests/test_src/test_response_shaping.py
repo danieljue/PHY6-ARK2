@@ -10,7 +10,6 @@ anything enforces.
 from unittest.mock import Mock
 
 import pytest
-
 from appsettings.src.backup import ElasticBackup
 from appsettings.src.manual import sibling_path
 from common.src.es_connect import IndexPaginate, decode_response

@@ -2,17 +2,18 @@
 
 import logging
 
-from download.src.strategies.base import Strategy, _hits
 from common.src.es_connect import ElasticWrap, IndexPaginate
+from download.src.strategies.base import Strategy, _hits
 
 logger = logging.getLogger(__name__)
 
 
 class PublishedAscending(Strategy):
     sort = [
-                {"auto_start": {"order": "asc"}},
-                {"published": {"order": "asc"}},
-            ]
+        {"auto_start": {"order": "asc"}},
+        {"published": {"order": "asc"}},
+    ]
+
     def get_download_queue(self):
         """get a list of all pending videos in ta_download by Published"""
         data = {
@@ -24,9 +25,9 @@ class PublishedAscending(Strategy):
 
         return self._break_into_lists(all_results)
 
-    def get_next(self,auto_only):
+    def get_next(self, auto_only):
         """get next item in queue"""
-        #this gets called each time we download a new item
+        # this gets called each time we download a new item
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
         if auto_only:
@@ -45,16 +46,17 @@ class PublishedAscending(Strategy):
         hits = _hits(response)
         if not hits:
             logger.debug("No hits in _get_next!")
-            return False, self.desc+" (No hits in _get_next!)"
+            return False, self.desc + " (No hits in _get_next!)"
 
-        return hits[0]["_source"],self.desc
+        return hits[0]["_source"], self.desc
 
 
 class PublishedDescending(Strategy):
     sort = [
-                {"auto_start": {"order": "asc"}},
-                {"published": {"order": "desc"}},
-            ]
+        {"auto_start": {"order": "asc"}},
+        {"published": {"order": "desc"}},
+    ]
+
     def get_download_queue(self):
         """get a list of all pending videos in ta_download by Published"""
         data = {
@@ -66,9 +68,9 @@ class PublishedDescending(Strategy):
 
         return self._break_into_lists(all_results)
 
-    def get_next(self,auto_only):
+    def get_next(self, auto_only):
         """get next item in queue"""
-        #this gets called each time we download a new item
+        # this gets called each time we download a new item
         must_list = [{"term": {"status": {"value": "pending"}}}]
         must_not_list = [{"exists": {"field": "message"}}]
         if auto_only:
@@ -87,6 +89,6 @@ class PublishedDescending(Strategy):
         hits = _hits(response)
         if not hits:
             logger.debug("No hits in _get_next!")
-            return False, self.desc+" (No hits in _get_next!)"
+            return False, self.desc + " (No hits in _get_next!)"
 
-        return hits[0]["_source"],self.desc
+        return hits[0]["_source"], self.desc

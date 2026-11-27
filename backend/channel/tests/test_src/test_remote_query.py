@@ -82,9 +82,7 @@ def test_build_unknown_type(default_config, empty_overwrites):
 def test_build_multiple_queries(default_config, empty_overwrites):
     """vid_type list"""
     builder = VideoQueryBuilder(default_config, empty_overwrites)
-    result = builder.build_queries(
-        [VideoTypeEnum.VIDEOS, VideoTypeEnum.SHORTS]
-    )
+    result = builder.build_queries([VideoTypeEnum.VIDEOS, VideoTypeEnum.SHORTS])
     assert result == [(VideoTypeEnum.VIDEOS, 5), (VideoTypeEnum.SHORTS, 2)]
 
 

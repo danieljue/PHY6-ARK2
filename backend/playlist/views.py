@@ -1,7 +1,6 @@
 """all playlist API views"""
 
 import logging
-
 import uuid
 
 from common.serializers import (
@@ -45,17 +44,13 @@ class PlaylistApiListView(ApiBaseView):
     @extend_schema(
         responses={
             200: OpenApiResponse(PlaylistListSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
         parameters=[PlaylistListQuerySerializer],
     )
     def get(self, request):
         """get playlist list"""
-        query_serializer = PlaylistListQuerySerializer(
-            data=request.query_params
-        )
+        query_serializer = PlaylistListQuerySerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)
         validated_query = query_serializer.validated_data
         try:
@@ -75,9 +70,7 @@ class PlaylistApiListView(ApiBaseView):
         request=PlaylistBulkAddSerializer(),
         responses={
             200: OpenApiResponse(AsyncTaskResponseSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def post(self, request):
@@ -115,9 +108,7 @@ class PlaylistCustomApiListView(ApiBaseView):
         request=PlaylistListCustomPostSerializer(),
         responses={
             200: OpenApiResponse(PlaylistSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="Bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="Bad request"),
         },
     )
     def post(self, request):
@@ -148,9 +139,7 @@ class PlaylistCustomApiView(ApiBaseView):
         request=PlaylistCustomPostSerializer(),
         responses={
             200: OpenApiResponse(PlaylistSerializer()),
-            400: OpenApiResponse(
-                ErrorResponseSerializer(), description="bad request"
-            ),
+            400: OpenApiResponse(ErrorResponseSerializer(), description="bad request"),
             404: OpenApiResponse(
                 ErrorResponseSerializer(), description="playlist not found"
             ),
@@ -282,9 +271,7 @@ class PlaylistApiView(ApiBaseView):
         """delete playlist"""
         logger.info(f"{playlist_id}: delete playlist")
 
-        query_serializer = PlaylistDeleteQuerySerializer(
-            data=request.query_params
-        )
+        query_serializer = PlaylistDeleteQuerySerializer(data=request.query_params)
         query_serializer.is_valid(raise_exception=True)
         validated_query = query_serializer.validated_data
 

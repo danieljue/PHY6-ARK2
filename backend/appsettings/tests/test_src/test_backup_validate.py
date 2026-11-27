@@ -7,10 +7,11 @@ empty zip left seven empty indexes and a "restore completed" message.
 import zipfile
 
 import pytest
-
 from appsettings.src.backup import validate_backup_zip
 
-GOOD_LINE = '{"index": {"_index": "ta_video_v2", "_id": "abc"}}\n{"youtube_id": "abc"}\n'
+GOOD_LINE = (
+    '{"index": {"_index": "ta_video_v2", "_id": "abc"}}\n{"youtube_id": "abc"}\n'
+)
 
 
 def make_zip(path, members):

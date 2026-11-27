@@ -24,9 +24,7 @@ class DownloadItemSerializer(serializers.Serializer):
     dl_priority = serializers.IntegerField(required=False, allow_null=True)
     message = serializers.CharField(required=False)
     published = serializers.CharField(allow_null=True)
-    status = serializers.ChoiceField(
-        choices=["pending", "ignore"], required=False
-    )
+    status = serializers.ChoiceField(choices=["pending", "ignore"], required=False)
     timestamp = serializers.IntegerField(allow_null=True)
     title = serializers.CharField()
     vid_thumb_url = serializers.CharField(allow_null=True)
@@ -43,14 +41,10 @@ class DownloadListSerializer(serializers.Serializer):
     paginate = PaginationSerializer()
 
 
-class DownloadListQuerySerializer(
-    ValidateUnknownFieldsMixin, serializers.Serializer
-):
+class DownloadListQuerySerializer(ValidateUnknownFieldsMixin, serializers.Serializer):
     """serialize query params for download list"""
 
-    filter = serializers.ChoiceField(
-        choices=["pending", "ignore"], required=False
-    )
+    filter = serializers.ChoiceField(choices=["pending", "ignore"], required=False)
     vid_type = serializers.ChoiceField(
         choices=VideoTypeEnum.values_known(), required=False
     )

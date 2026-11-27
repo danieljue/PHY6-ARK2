@@ -17,9 +17,8 @@ The download loop asks this tier first and falls back to the strategy untouched,
 so an archive with nothing bumped behaves exactly as before.
 """
 
-import logging
-
 import json
+import logging
 import re
 import time
 import uuid
@@ -78,9 +77,7 @@ def ensure_mapping() -> bool:
         return True
 
     try:
-        response, status = ElasticWrap(f"{QUEUE_INDEX}/_mapping").get(
-            print_error=False
-        )
+        response, status = ElasticWrap(f"{QUEUE_INDEX}/_mapping").get(print_error=False)
     except Exception as exc:  # pylint: disable=broad-except
         logger.error(f"[priority] mapping read failed: {exc}")
         return False
@@ -172,19 +169,13 @@ def _rule_clause(rule: dict) -> dict:
     if keyword_path is None:
         # bare keyword field: exact or pattern matching, there is no analyzer
         if mode == "regex":
-            return {
-                "regexp": {text_path: {"value": value, "case_insensitive": True}}
-            }
+            return {"regexp": {text_path: {"value": value, "case_insensitive": True}}}
         if "*" in value or "?" in value:
-            return {
-                "wildcard": {text_path: {"value": value, "case_insensitive": True}}
-            }
+            return {"wildcard": {text_path: {"value": value, "case_insensitive": True}}}
         return {"term": {text_path: {"value": value}}}
 
     if mode == "regex":
-        return {
-            "regexp": {keyword_path: {"value": value, "case_insensitive": True}}
-        }
+        return {"regexp": {keyword_path: {"value": value, "case_insensitive": True}}}
     if mode == "all_words":
         return {"match": {text_path: {"query": value, "operator": "and"}}}
     return {"match_phrase": {text_path: {"query": value}}}
@@ -196,9 +187,7 @@ def _update_by_query(data: dict, label: str) -> tuple:
     Thin wrapper over ``common.src.es_connect.update_by_query`` so the queue
     module and every other bulk update share one definition of "partial".
     """
-    return update_by_query(
-        f"{QUEUE_INDEX}/_update_by_query?refresh=true", data, label
-    )
+    return update_by_query(f"{QUEUE_INDEX}/_update_by_query?refresh=true", data, label)
 
 
 class PriorityQueue:
@@ -316,7 +305,9 @@ class PriorityBump:
         errors = [i for i in items if i.get("update", {}).get("error")]
         self.updated = len(items) - len(errors)
         if errors:
-            logger.warning(f"[priority] {len(errors)} bulk bump errors, first: {errors[0]}")
+            logger.warning(
+                f"[priority] {len(errors)} bulk bump errors, first: {errors[0]}"
+            )
         return self.updated
 
     def by_query(self, query: dict, value=None, download_now=True) -> int:
@@ -414,9 +405,9 @@ class QueueRules:
         }
         _rule_clause(payload)
         doc_id = _rule_id(rule_id) if rule_id else uuid.uuid4().hex
-        response, status = ElasticWrap(
-            f"{RULE_INDEX}/_doc/{doc_id}?refresh=true"
-        ).post(payload)
+        response, status = ElasticWrap(f"{RULE_INDEX}/_doc/{doc_id}?refresh=true").post(
+            payload
+        )
         if status not in (200, 201):
             raise ValueError(f"rule save failed: {str(response)[:200]}")
         return doc_id
