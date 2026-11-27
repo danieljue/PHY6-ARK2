@@ -391,9 +391,12 @@ def test_a_stop_during_the_start_up_delay_ends_it(monkeypatch):
         def _build_message(self, level="info"):
             return {}, "message:download:run:abc12345"
 
+        @property
+        def request(self):
+            # celery's request is dict-like and read-only: the jitter reads it with .get()
+            return {"periodic_task_name": "download_pending", "id": "x"}
+
     task = object.__new__(_Task)
-    # celery's request is dict-like: the jitter reads it with .get()
-    task.request = {"periodic_task_name": "download_pending", "id": "x"}
     monkeypatch.setattr(tasks_module.random, "randint", lambda a, b: 30, raising=True)
     monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
     monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
@@ -413,9 +416,12 @@ def test_a_start_up_delay_with_no_stop_returns_the_delay(monkeypatch):
         def _build_message(self, level="info"):
             return {}, "message:download:run:abc12345"
 
+        @property
+        def request(self):
+            # celery's request is dict-like and read-only: the jitter reads it with .get()
+            return {"periodic_task_name": "download_pending", "id": "x"}
+
     task = object.__new__(_Task)
-    # celery's request is dict-like: the jitter reads it with .get()
-    task.request = {"periodic_task_name": "download_pending", "id": "x"}
     monkeypatch.setattr(tasks_module.random, "randint", lambda a, b: 0, raising=True)
     monkeypatch.setattr(tasks_module, "sleep", lambda seconds: None, raising=True)
     monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
