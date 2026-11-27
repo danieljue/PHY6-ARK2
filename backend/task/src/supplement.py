@@ -14,6 +14,7 @@ from common.src.ta_redis import RedisBase
 from common.src.youtube_gate import YouTubeGate
 from video.src.comments import Comments
 from video.src.index import YoutubeVideo
+from video.src.subtitle import YoutubeSubtitle
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +120,14 @@ def find_gaps(kind: str, limit: int = 100) -> list:
 
 
 def fix_subtitles(yt_id: str) -> str:
-    """download and index subtitles for one existing video"""
+    """download and index subtitles for one existing video
+
+    "Nothing came down" and "there is nothing to come down" are opposites, and the sweep
+    used to record both as no-captions-available -- which is a dead result, so a video
+    throttled by a 429 was written off for a month. The difference is knowable before any
+    fetch: the metadata says which tracks exist. A listed track that fails to arrive is a
+    transient fetch failure and gets a short cooldown, not a verdict.
+    """
     video = YoutubeVideo(yt_id)
     video.get_from_es()
     if not video.json_data:
@@ -129,12 +137,17 @@ def fix_subtitles(yt_id: str) -> str:
     video.get_from_youtube()
     if not video.youtube_meta:
         return f"no-yt-meta ({video.error})"
+
+    wanted = YoutubeSubtitle(video).get_subtitles() or []
+
     video.check_subtitles()
     subs = video.json_data.get("subtitles") or []
-    if not subs:
-        return "no-captions-available"
-    video.upload_to_es()
-    return f"ok ({len(subs)} tracks)"
+    if subs:
+        video.upload_to_es()
+        return f"ok ({len(subs)} tracks)"
+    if wanted:
+        return f"captions-listed-but-fetch-failed ({len(wanted)})"
+    return "no-captions-available"
 
 
 def fix_comments(yt_id: str) -> str:
