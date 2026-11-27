@@ -79,7 +79,9 @@ class _NullVideoAggs(VideoAggs):
 
 def test_null_aggregation_values_are_zero_not_a_crash(monkeypatch):
     """int(None) used to take the whole dashboard down when a bucket had nothing to add."""
-    monkeypatch.setattr(_NullVideoAggs, "get_duration_str", lambda self, value: "0s", raising=False)
+    from stats.src import aggs as aggs_module
+
+    monkeypatch.setattr(aggs_module, "get_duration_str", lambda value: "0s", raising=True)
 
     response = _NullVideoAggs().process()
 

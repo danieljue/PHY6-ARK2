@@ -37,6 +37,7 @@ class _Video:
 
     def upload_to_es(self):
         self.uploaded = True
+        return 200
 
 
 class _SubtitleHandler:

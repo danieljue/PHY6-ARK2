@@ -44,6 +44,8 @@ class _FakeGate:
 
 
 class _FakeComments:
+    fetch_failed = False
+
     built = []
 
     def __init__(self, youtube_id, config=None):
