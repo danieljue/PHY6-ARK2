@@ -117,7 +117,7 @@ def test_a_record_that_never_reported_and_is_not_active_is_cleared(monkeypatch):
 
     assert manager.is_pending(_Named()) is False
     assert store[TASK_ID]["status"] == "FAILED"
-    assert "never reported" in store[TASK_ID]["traceback"]
+    assert "no progress was ever reported" in store[TASK_ID]["traceback"]
 
 
 def test_a_record_the_cluster_is_working_on_is_kept(monkeypatch):
