@@ -16,6 +16,20 @@ from pathlib import Path
 import os
 
 from common.src.env_settings import EnvironmentSettings
+
+# PHY6: rate limiting has to be shared between web workers, and Django's default cache is
+# per-process, so a limit set on the default cache is really "ten per worker per minute" --
+# the number in the code then means something other than what it says. This alias puts the
+# counters in redis, where every worker sees the same one.
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "throttle": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": str(EnvironmentSettings.REDIS_CON),
+        "KEY_PREFIX": "ta:throttle:",
+        "TIMEOUT": 300,
+    },
+}
 from common.src.helper import ta_host_parser
 from common.src.ta_redis import RedisArchivist
 from corsheaders.defaults import default_headers

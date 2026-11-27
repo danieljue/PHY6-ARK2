@@ -9,6 +9,7 @@ from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.permissions import AllowAny
+from django.core.cache import caches
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -88,6 +89,20 @@ class LoginRateThrottle(AnonRateThrottle):
 
     scope = "login"
     rate = "10/min"
+    # Shared across web workers: the default cache is per-process, and with several worker
+    # processes a "10 per minute" limit silently becomes ten per worker per minute.
+    cache = caches["throttle"]
+
+    def allow_request(self, request, view):
+        """Fail open when the cache is unreachable.
+
+        A rate limiter that turns a redis hiccup into "nobody can log in" is worse than the
+        risk it addresses: this is a self-hosted archive, not a public login page.
+        """
+        try:
+            return super().allow_request(request, view)
+        except Exception:  # noqa: BLE001 - see docstring
+            return True
 
 
 @method_decorator(csrf_exempt, name="dispatch")
