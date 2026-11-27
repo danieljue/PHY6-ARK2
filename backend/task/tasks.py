@@ -9,6 +9,7 @@ Functionality:
 import logging
 
 import random
+from datetime import datetime, timezone
 from time import sleep
 
 from appsettings.src.backup import ElasticBackup
@@ -128,6 +129,11 @@ class BaseTask(Task):
             {
                 "messages": message_lines,
                 "progress": progress,
+                # When this was last written. Without it a PENDING record cannot be told
+                # apart from a dead one: the queue reads the record, sees PENDING, decides
+                # a run is in flight, and refuses to start one for as long as the corpse
+                # sits there. The timestamp is the difference between a claim and evidence.
+                "date": datetime.now(timezone.utc).isoformat(),
             }
         )
         if title:

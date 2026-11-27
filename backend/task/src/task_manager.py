@@ -6,6 +6,8 @@ functionality:
 
 import logging
 
+from datetime import datetime, timezone
+
 from common.src.ta_redis import RedisArchivist, TaskRedis
 from task.celery import app as celery_app
 from task.src.task_config import TASK_CONFIG
@@ -88,12 +90,108 @@ class TaskManager:
         return message or None
 
     def is_pending(self, task):
-        """check if task_name is pending, pass task object"""
-        tasks = self.get_tasks_by_name(task.name)
+        """Is a run of this task genuinely in flight?
+
+        A PENDING record used to be taken at its word, and that wedged the download queue
+        for hours: a run died while moving a file into the archive, left its record behind,
+        and every twenty-minute start after that read PENDING, decided a download was
+        already running, and exited in six seconds. Stale records are cleared first, so the
+        answer is about a live run rather than about paperwork.
+        """
+        name = getattr(task, "name", task)
+        self.clear_stale(name)
+
+        tasks = self.get_tasks_by_name(name)
         if not tasks:
             return False
 
         return bool([i for i in tasks if i.get("status") == "PENDING"])
+
+    # How long a PENDING record may go without a progress message before it is treated as
+    # abandoned. A running task writes one every few seconds, so the gap between "busy" and
+    # "dead" is enormous and a half hour cannot mistake one for the other -- while still
+    # being far shorter than the hours a wedged queue costs.
+    STALE_SECONDS = 1800
+
+    def _heartbeat_age(self, task_id, task_name):
+        """Seconds since this task last reported progress, or None if it never did.
+
+        Records written before heartbeats carried timestamps have no date. None is not the
+        same as zero: it means this record cannot testify about itself, so the caller has to
+        fall back to asking the cluster.
+        """
+        group = (TASK_CONFIG.get(task_name) or {}).get("group")
+        if not group:
+            return None
+        key = f"message:{group}:{str(task_id).split('-')[0]}"
+        try:
+            message = RedisArchivist().get_message_dict(key)
+        except Exception:  # noqa: BLE001 - a broken read must not clear anything
+            return None
+        if not message:
+            return None
+        stamp = message.get("date")
+        if not stamp:
+            return None
+        try:
+            seen = datetime.fromisoformat(str(stamp))
+        except (TypeError, ValueError):
+            return None
+        if seen.tzinfo is None:
+            seen = seen.replace(tzinfo=timezone.utc)
+        return max(0.0, (datetime.now(timezone.utc) - seen).total_seconds())
+
+    def clear_stale(self, task_name):
+        """Mark abandoned PENDING records FAILED. Returns the ids it cleared.
+
+        Two ways to know a record is abandoned: it has a heartbeat and the heartbeat is old,
+        or it has never had one and the cluster does not list it as active. Neither is
+        guesswork, and a record that cannot be shown dead is left alone -- an honest
+        "still pending" costs a delay, a fabricated failure costs a run.
+        """
+        tasks = self.get_tasks_by_name(task_name)
+        pending = [i for i in (tasks or []) if i.get("status") == "PENDING"]
+        if not pending:
+            return []
+
+        active = None
+        cleared = []
+        for record in pending:
+            task_id = record.get("task_id") or ""
+            age = self._heartbeat_age(task_id, task_name)
+
+            if age is not None:
+                if age < self.STALE_SECONDS:
+                    continue
+                reason = (
+                    f"marked failed: no progress for {int(age // 60)} minutes, "
+                    "so the run that wrote this record is gone"
+                )
+            else:
+                if active is None:
+                    active = active_task_ids()
+                if active is None:
+                    # Nothing answered. No idea is not the same as dead.
+                    continue
+                if task_id in active:
+                    continue
+                reason = (
+                    "marked failed: no progress was ever reported and the cluster is not "
+                    "working on it"
+                )
+
+            record["status"] = "FAILED"
+            record["traceback"] = reason
+            TaskRedis().set_key(task_id, record, expire=True)
+            cleared.append(task_id)
+
+        if cleared:
+            logger.warning(
+                f"[tasks] cleared {len(cleared)} abandoned pending record(s) for "
+                f"{task_name}: {', '.join(i[:8] for i in cleared)}"
+            )
+
+        return cleared
 
     def is_stopped(self, task_id):
         """check if task_id has received STOP command"""
