@@ -792,7 +792,12 @@ class DownloadRuleApiView(ApiBaseView):
         if not rule_id:
             return Response({"message": "id required"}, status=400)
         rules = QueueRules()
-        rules.delete(rule_id)
+        try:
+            rules.delete(rule_id)
+        except ValueError as error:
+            # The id is part of an Elasticsearch path; a malformed one is a bad
+            # request, not a server error.
+            return Response({"message": str(error)}, status=400)
         # A deleted rule must stop having an effect: `_apply_rule` only ever
         # raises a priority, so without a recompute the value it handed out
         # would outlive the rule that justifies it.

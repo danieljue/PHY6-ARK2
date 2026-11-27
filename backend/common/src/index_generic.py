@@ -12,7 +12,7 @@ from common.src.es_connect import ElasticWrap
 from common.src.youtube_gate import YouTubeGate
 from download.src.yt_dlp_base import YtWrap
 from rest_framework.exceptions import ValidationError
-from user.src.user_config import UserConfig
+from user.src.user_config import DEFAULT_PAGE_SIZE, UserConfig
 
 logger = logging.getLogger(__name__)
 
@@ -154,7 +154,19 @@ class Pagination:
 
     def get_page_size(self):
         """get default or user modified page_size"""
-        return UserConfig(self.request.user.id).get_value("page_size")
+        raw = UserConfig(self.request.user.id).get_value("page_size")
+        # A stored 0 divides the page count by zero in validate(), which takes every
+        # list endpoint down for that account. The serializer refuses new ones; this
+        # covers a config written before it did.
+        if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+            return DEFAULT_PAGE_SIZE
+        try:
+            page_size = int(raw)
+        except ValueError:
+            return DEFAULT_PAGE_SIZE
+        if page_size < 1:
+            return DEFAULT_PAGE_SIZE
+        return page_size
 
     def first_guess(self):
         """build first guess before api call"""

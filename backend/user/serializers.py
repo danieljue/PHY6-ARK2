@@ -28,7 +28,10 @@ class UserMeConfigSerializer(serializers.Serializer):
     """serialize user me config"""
 
     stylesheet = serializers.ChoiceField(choices=get_stylesheets())
-    page_size = serializers.IntegerField()
+    # 1..the ES result window: 0 divides the page count by zero in Pagination and
+    # leaves every list endpoint answering 500 for that account, and anything above the
+    # window is an Elasticsearch error dressed as a page size.
+    page_size = serializers.IntegerField(min_value=1, max_value=10000)
     sort_by = serializers.ChoiceField(choices=SortEnum.names())
     sort_order = serializers.ChoiceField(choices=OrderEnum.values())
     view_style_home = serializers.ChoiceField(

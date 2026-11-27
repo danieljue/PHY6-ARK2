@@ -220,3 +220,25 @@ class TestCounting:
         """Aggregations do not need documents; refusing 0 forced callers to fetch 20
         hits they would throw away."""
         assert build_query({"exists": ["media_url"], "size": 0})["size"] == 0
+
+
+class TestParameterTypes:
+    """A parameter that cannot be read is a 400, never a 500.
+
+    ``int()`` on a JSON value reached the view as an unhandled ValueError, so a mistyped
+    page size or offset was a server error with a traceback and no explanation.
+    """
+
+    @pytest.mark.parametrize("spec", [{"size": "abc"}, {"size": None}, {"from": "1e3"}])
+    def test_numeric_parameters_are_refused_not_crashed(self, spec) -> None:
+        with pytest.raises(QueryError, match="must be an integer"):
+            build_query(spec)
+
+    @pytest.mark.parametrize("key", ["term", "match", "range", "bool", "any"])
+    def test_a_filter_block_that_is_not_an_object_is_refused(self, key) -> None:
+        with pytest.raises(QueryError, match=key):
+            build_query({key: "youtube_id"})
+
+    def test_aggregation_size_is_refused_not_crashed(self) -> None:
+        with pytest.raises(QueryError, match="size"):
+            build_query({"agg": {"a": {"terms": {"field": "youtube_id", "size": "ten"}}}})

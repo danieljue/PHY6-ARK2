@@ -5,6 +5,8 @@ functionality:
 
 import logging
 
+import re
+
 from datetime import datetime
 
 from common.src.es_connect import ElasticWrap
@@ -22,7 +24,11 @@ class WatchState:
         self.is_watched = is_watched
         self.user_id = user_id
         self.stamp = int(datetime.now().timestamp())
-        self.pipeline = f"_ingest/pipeline/watch_{youtube_id}"
+        # The id is part of an ingest pipeline name: keep it to characters a pipeline
+        # name accepts, so a stray slash cannot address a different ingest endpoint.
+        safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", youtube_id)
+        self.pipeline_name = f"watch_{safe_id}"
+        self.pipeline = f"_ingest/pipeline/{self.pipeline_name}"
 
     def change(self):
         """change watched state of item(s)"""
@@ -38,10 +44,15 @@ class WatchState:
             self.reset_playlist_progress()
 
         self._add_pipeline()
-        path = f"ta_video/_update_by_query?pipeline=watch_{self.youtube_id}"
-        data = self._build_update_data(url_type)
-        _, _ = ElasticWrap(path).post(data)
-        self._delete_pipeline()
+        try:
+            path = f"ta_video/_update_by_query?pipeline={self.pipeline_name}"
+            data = self._build_update_data(url_type)
+            _, _ = ElasticWrap(path).post(data)
+        finally:
+            # A pipeline left behind by a failed update is cluster metadata that grows
+            # with every bad request and names a video the operator no longer asked
+            # about; delete it on both paths.
+            self._delete_pipeline()
 
     def _dedect_type(self):
         """find youtube id type"""

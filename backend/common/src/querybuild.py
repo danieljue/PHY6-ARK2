@@ -140,6 +140,30 @@ def _suggest(field: str, allowed: set) -> list:
     return hits[:5]
 
 
+def _int(value, label: str) -> int:
+    """An integer parameter, refused with a QueryError instead of a 500.
+
+    ``int("abc")`` used to reach the view as an unhandled ValueError, so a mistyped
+    ``size`` was a server error rather than a sentence saying what was wrong.
+    """
+    if isinstance(value, bool):
+        raise QueryError(f"{label} must be an integer, not a boolean")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise QueryError(f"{label} must be an integer, got {value!r}") from None
+
+
+def _mapping(spec: dict, key: str) -> dict:
+    """A filter block, refused when it is not an object of field -> value."""
+    block = spec.get(key)
+    if block is None:
+        return {}
+    if not isinstance(block, dict):
+        raise QueryError(f"{key!r} must be an object of field: value")
+    return block
+
+
 def _require(field: str, allowed: set, label: str) -> str:
     if field in allowed:
         return field
@@ -212,7 +236,7 @@ def _aggregations(spec: dict) -> dict:
 
         if kind == "terms":
             field = _require(options.get("field", ""), AGG_TERMS_FIELDS, "terms-aggregatable")
-            size = int(options.get("size", 10))
+            size = _int(options.get("size", 10), f"aggregation {name!r} size")
             if size < 1 or size > MAX_BUCKETS:
                 raise QueryError(f"terms size must be 1..{MAX_BUCKETS}")
             aggs[name] = {"terms": {"field": field, "size": size}}
@@ -244,27 +268,27 @@ def build_query(spec: dict) -> dict:
     if not isinstance(spec, dict):
         raise QueryError("spec must be a JSON object")
 
-    size = int(spec.get("size", 20))
+    size = _int(spec.get("size", 20), "size")
     # 0 is legitimate and useful: aggregations alone, no documents fetched.
     if size < 0 or size > MAX_SIZE:
         raise QueryError(f"size must be 0..{MAX_SIZE}")
-    offset = int(spec.get("from", 0))
+    offset = _int(spec.get("from", 0), "from")
     if offset < 0 or offset > MAX_FROM:
         raise QueryError(f"from must be 0..{MAX_FROM}")
 
     must, should, must_not = [], [], []
     have_filter = False
 
-    for field, value in (spec.get("term") or {}).items():
+    for field, value in _mapping(spec, "term").items():
         must.append(_clause(field, value, "term"))
         have_filter = True
-    for field, value in (spec.get("match") or {}).items():
+    for field, value in _mapping(spec, "match").items():
         must.append(_clause(field, value, "match"))
         have_filter = True
-    for field, value in (spec.get("range") or {}).items():
+    for field, value in _mapping(spec, "range").items():
         must.append(_clause(field, value, "range"))
         have_filter = True
-    for field, value in (spec.get("bool") or {}).items():
+    for field, value in _mapping(spec, "bool").items():
         must.append(_clause(field, value, "bool"))
         have_filter = True
     for field in spec.get("exists") or []:
@@ -273,7 +297,7 @@ def build_query(spec: dict) -> dict:
     for field in spec.get("missing") or []:
         must_not.append({"exists": {"field": _require(field, EXISTS_FIELDS, "known")}})
         have_filter = True
-    for field, value in (spec.get("any") or {}).items():
+    for field, value in _mapping(spec, "any").items():
         should.append(_clause(field, value, "term"))
         have_filter = True
 

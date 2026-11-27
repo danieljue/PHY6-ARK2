@@ -140,6 +140,20 @@ def bump_value(value=None) -> int:
     return int(time.time() * 1000)
 
 
+#: A rule id is this node's own document id, and it is concatenated into an
+#: Elasticsearch path. ES resolves ``..`` segments, so an id such as
+#: ``x/../../<index>`` turns a rule DELETE into a DELETE of an arbitrary index. Only
+#: the alphabet a generated id uses is accepted.
+_RULE_ID_OK = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _rule_id(rule_id: str) -> str:
+    """A rule id that is safe to place in an Elasticsearch path."""
+    if not isinstance(rule_id, str) or not _RULE_ID_OK.fullmatch(rule_id):
+        raise ValueError(f"rule id must be 1-64 of [A-Za-z0-9_-], got {rule_id!r}")
+    return rule_id
+
+
 def _rule_clause(rule: dict) -> dict:
     """turn a stored rule into an es clause, using the path the mapping has"""
     field = rule.get("field") or "title"
@@ -399,7 +413,7 @@ class QueueRules:
             "enabled": bool(rule.get("enabled", True)),
         }
         _rule_clause(payload)
-        doc_id = rule_id or uuid.uuid4().hex
+        doc_id = _rule_id(rule_id) if rule_id else uuid.uuid4().hex
         response, status = ElasticWrap(
             f"{RULE_INDEX}/_doc/{doc_id}?refresh=true"
         ).post(payload)
@@ -409,7 +423,7 @@ class QueueRules:
 
     def delete(self, rule_id: str) -> None:
         """remove one rule"""
-        ElasticWrap(f"{RULE_INDEX}/_doc/{rule_id}").delete(refresh=True)
+        ElasticWrap(f"{RULE_INDEX}/_doc/{_rule_id(rule_id)}").delete(refresh=True)
 
     def _apply_rule(self, rule: dict, extra_query: dict | bool = False) -> tuple:
         """raise the priority of every pending doc this rule matches"""

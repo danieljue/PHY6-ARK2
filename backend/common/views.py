@@ -1,5 +1,7 @@
 """all API views"""
 
+import re
+
 from appsettings.src.config import ReleaseVersion
 from appsettings.src.reindex import ReindexProgress
 from common.serializers import (
@@ -124,6 +126,12 @@ class RefreshView(ApiBaseView):
         return Response(serializer.data)
 
 
+#: An id that may be placed in an Elasticsearch path segment or a pipeline name.
+#: Elasticsearch resolves ``..`` segments, so the alphabet is what stands between an
+#: id and the path next to it. ``@`` is allowed for channel handles.
+WATCH_ID_SAFE = re.compile(r"[A-Za-z0-9_@-]{1,64}")
+
+
 class WatchedView(ApiBaseView):
     """resolves to /api/watched/
     POST: change watched state of video, channel or playlist
@@ -152,7 +160,17 @@ class WatchedView(ApiBaseView):
             )
             return Response(error.data, status=400)
 
-        WatchState(youtube_id, is_watched, request.user.id).change()
+        # The id is concatenated into Elasticsearch paths and a pipeline name, and
+        # Elasticsearch resolves dot segments, so only the alphabet an id can contain
+        # is accepted. The type check (video/channel/playlist) still happens below.
+        if not WATCH_ID_SAFE.fullmatch(youtube_id):
+            return Response({"message": f"invalid id: {youtube_id}"}, status=400)
+
+        try:
+            WatchState(youtube_id, is_watched, request.user.id).change()
+        except ValueError as error:
+            return Response({"error": str(error)}, status=502)
+
         return Response(data_serializer.data)
 
 
@@ -245,10 +263,16 @@ class DiskBudgetView(ApiBaseView):
 class LogTailView(ApiBaseView):
     """PHY6: GET /api/logs/?lines=N returns the tail of the durable log file.
 
-    Auth is the inherited ApiBaseView policy (session or token), so the viewer page
-    uses the same credentials as the rest of the UI. There is deliberately no path
-    parameter: the only file reachable here is the one set by TA_LOG_FILE.
+    Admin-only: the log is a debugging surface, not a reading room. It carries cluster
+    errors, full request paths and tracebacks, and a reader account has no business
+    seeing any of that. The viewer page authenticates with the same session, so this
+    costs the operator nothing.
+
+    There is deliberately no path parameter: the only file reachable here is the one
+    set by TA_LOG_FILE.
     """
+
+    permission_classes = [AdminOnly]
 
     def get(self, request):
         """return the last N lines as text/plain"""
@@ -267,6 +291,12 @@ class LogTailView(ApiBaseView):
 
 # --- PHY6 deep search: what was said, and what was said about it ---------------
 
+#: An identifier that may be placed in an Elasticsearch path segment unchanged. YouTube
+#: ids are 11 characters of this alphabet; the bound is generous so nothing legitimate
+#: is refused, and the alphabet is what keeps a slash or a dot segment out of the path.
+ES_ID_SAFE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
 def _bounded(request, name, default, low, high):
     """Read an int query param inside [low, high], falling back on anything odd."""
     try:
@@ -278,6 +308,21 @@ def _bounded(request, name, default, low, high):
 
 def _truthy(request, name):
     return (request.GET.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _seconds(request, name):
+    """A time offset in seconds, or None. Raises ValueError on anything unparseable.
+
+    ``from=abc`` used to travel into the transcript assembler as a string and come back
+    as a 500; a parameter that cannot be read is the caller's error, not the server's.
+    """
+    raw = (request.GET.get(name) or "").strip()
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number of seconds, got {raw!r}") from None
 
 
 class SaidView(ApiBaseView):
@@ -451,10 +496,16 @@ class TranscriptView(ApiBaseView):
         video_id = (request.GET.get("video") or "").strip()
         if not video_id:
             return Response({"message": "no video specified"}, status=400)
+        if not ES_ID_SAFE.fullmatch(video_id):
+            return Response({"message": "video is not an identifier"}, status=400)
 
-        start = request.GET.get("from") or None
-        end = request.GET.get("to") or None
         max_chars = _bounded(request, "max_chars", 40000, 1000, 200000)
+
+        try:
+            start = _seconds(request, "from")
+            end = _seconds(request, "to")
+        except ValueError as error:
+            return Response({"message": str(error)}, status=400)
 
         # NOT ?format= -- DRF reserves that name for renderer selection and answers 404
         # before the view ever runs.
@@ -587,6 +638,8 @@ class TranscribeView(ApiBaseView):
         video_id = (request.data.get("video_id") or "").strip()
         if not video_id:
             return Response({"message": "no video_id specified"}, status=400)
+        if not ES_ID_SAFE.fullmatch(video_id):
+            return Response({"message": "video_id is not an identifier"}, status=400)
 
         data, status = ElasticWrap(f"ta_video/_doc/{video_id}").get()
         if status != 200:
@@ -624,6 +677,10 @@ class TranscribeView(ApiBaseView):
         """
         video_id = (request.query_params.get("video_id") or "").strip()
         if video_id:
+            if not ES_ID_SAFE.fullmatch(video_id):
+                return Response(
+                    {"message": "video_id is not an identifier"}, status=400
+                )
             return Response(asrqueue.video_state(video_id))
 
         limit = _bounded(request, "limit", 50, 1, 200)

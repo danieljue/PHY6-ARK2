@@ -41,6 +41,24 @@ def test_page_offset(make_pagination, page, expected_from):
     assert result["params"] == "channel=test"
 
 
+@pytest.mark.parametrize("stored", [0, -5, "abc", None, True])
+def test_an_unusable_stored_page_size_falls_back(make_pagination, stored):
+    """page_size 0 divides the page count by zero and breaks every list endpoint.
+
+    The serializer refuses new zeros; this covers a value already written to a user's
+    config, which must degrade to the default rather than take the account down.
+    """
+    from user.src.user_config import DEFAULT_PAGE_SIZE
+
+    result = make_pagination(1, stored).pagination
+    assert result["page_size"] == DEFAULT_PAGE_SIZE
+
+
+def test_a_numeric_string_page_size_is_honoured(make_pagination):
+    """configs come back from Elasticsearch as JSON, where the value may be a string"""
+    assert make_pagination(1, "50").pagination["page_size"] == 50
+
+
 @pytest.mark.parametrize(
     "page,total,last_page,next_pages",
     [
