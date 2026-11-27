@@ -312,9 +312,15 @@ def export_cues(fragments, fmt="vtt"):
 
 def comments_query(text, author=None, video_id=None, uploader_only=False, size=50):
     """ES body for a comment search. Returns candidate VIDEOS, not comments."""
-    must = [
-        {"match": {"comment_comments.comment_text": {"query": text, "operator": "and"}}}
-    ]
+    must = []
+    if text:
+        must.append(
+            {
+                "match": {
+                    "comment_comments.comment_text": {"query": text, "operator": "and"}
+                }
+            }
+        )
     if author:
         must.append({"match": {"comment_comments.comment_author": author}})
     filters = []

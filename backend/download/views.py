@@ -442,6 +442,7 @@ class DownloadAggsApiView(ApiBaseView):
     GET: get download aggregations
     """
 
+    permission_classes = [AdminOnly]
     search_base = "ta_download/_search"
     valid_filter_view = ["ignore", "pending"]
 

@@ -136,7 +136,7 @@ class VideoListQuerySerializer(serializers.Serializer):
     sort = serializers.ChoiceField(choices=SortEnum.names(), required=False)
     order = serializers.ChoiceField(choices=OrderEnum.values(), required=False)
     type = serializers.ChoiceField(choices=VideoTypeEnum.values_known(), required=False)
-    page = serializers.IntegerField(required=False)
+    page = serializers.IntegerField(required=False, min_value=1)
     height = serializers.IntegerField(required=False)
 
 

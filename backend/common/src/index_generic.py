@@ -169,6 +169,7 @@ class Pagination:
         """build first guess before api call"""
         page_get = self.page_get
         page_from = 0
+        prev_pages = None
         if page_get in [0, 1]:
             prev_pages = None
         elif page_get > 1:

@@ -10,12 +10,14 @@ import random
 import string
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 from time import sleep
 from typing import Any
 from urllib.parse import urlparse
 
 import requests
 from common.src.es_connect import IndexPaginate
+from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
@@ -171,8 +173,14 @@ def clear_dl_cache(cache_dir: str) -> int:
 
 
 def get_mapping() -> dict:
-    """read index_mapping.json and get expected mapping and settings"""
-    with open("appsettings/index_mapping.json", "r", encoding="utf-8") as f:
+    """read index_mapping.json and get expected mapping and settings
+
+    Resolved from the project directory, not the process working directory: a management
+    command, a test run from the repo root, or a celery worker started elsewhere would
+    otherwise open a path that only exists when CWD happens to be ``backend/``.
+    """
+    template = Path(settings.BASE_DIR).joinpath("appsettings", "index_mapping.json")
+    with open(template, "r", encoding="utf-8") as f:
         index_config: dict = json.load(f).get("index_config")
 
     return index_config

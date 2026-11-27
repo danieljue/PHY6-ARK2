@@ -11,7 +11,9 @@ class ChannelOverwriteSerializer(ValidateUnknownFieldsMixin, serializers.Seriali
     """serialize channel overwrites"""
 
     download_format = serializers.CharField(required=False, allow_null=True)
-    autodelete_days = serializers.IntegerField(required=False, allow_null=True)
+    autodelete_days = serializers.IntegerField(
+        required=False, allow_null=True, min_value=0
+    )
     index_playlists = serializers.BooleanField(required=False, allow_null=True)
     integrate_sponsorblock = serializers.BooleanField(required=False, allow_null=True)
     subscriptions_channel_size = serializers.IntegerField(
@@ -60,7 +62,7 @@ class ChannelListQuerySerializer(serializers.Serializer):
     filter = serializers.ChoiceField(
         choices=["subscribed", "unsubscribed"], required=False
     )
-    page = serializers.IntegerField(required=False)
+    page = serializers.IntegerField(required=False, min_value=1)
 
 
 class ChannelUpdateSerializer(serializers.Serializer):

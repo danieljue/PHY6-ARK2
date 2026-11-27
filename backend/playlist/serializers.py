@@ -48,7 +48,7 @@ class PlaylistListQuerySerializer(serializers.Serializer):
     channel = serializers.CharField(required=False)
     subscribed = serializers.BooleanField(required=False, allow_null=True)
     type = serializers.ChoiceField(choices=["regular", "custom"], required=False)
-    page = serializers.IntegerField(required=False)
+    page = serializers.IntegerField(required=False, min_value=1)
 
 
 class PlaylistSingleAddSerializer(serializers.Serializer):

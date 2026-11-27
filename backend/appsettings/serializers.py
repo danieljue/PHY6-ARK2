@@ -46,7 +46,9 @@ class AppConfigDownloadsSerializer(ValidateUnknownFieldsMixin, serializers.Seria
     videos_per_hour = serializers.IntegerField(
         allow_null=True, min_value=0, max_value=10000
     )
-    autodelete_days = serializers.IntegerField(allow_null=True)
+    # 0 disables the sweep; a negative value would make now - days a future
+    # instant and delete the whole watched catalogue on the next run.
+    autodelete_days = serializers.IntegerField(allow_null=True, min_value=0)
     format = serializers.CharField(allow_null=True)
     format_sort = serializers.CharField(allow_null=True)
     add_metadata = serializers.BooleanField()

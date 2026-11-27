@@ -175,6 +175,10 @@ class SearchView(ApiBaseView):
         search_query = request.GET.get("query", None)
         if search_query is None:
             return Response({"message": "no search query specified"}, status=400)
+        if not search_query.strip():
+            # An empty box is a refusal, not a search for everything: the parser has no
+            # words to map and the query builder would emit a body ES rejects.
+            return Response({"message": "search query is empty"}, status=400)
 
         captions = (request.GET.get("captions") or "").strip().lower() or None
         if captions and captions not in CAPTION_CHOICES:
@@ -413,7 +417,7 @@ class CommentsSearchView(ApiBaseView):
         scan = _bounded(request, "videos", 40, 1, 200)
 
         body = deepsearch.comments_query(
-            text or author,
+            text,
             author=author,
             video_id=video_id,
             uploader_only=uploader_only,

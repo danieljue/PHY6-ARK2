@@ -124,11 +124,20 @@ class SearchParser:
 
     def _find_map(self):
         """find query in keyword map"""
-        first_word = self.query_words[0]
         key_word_map = self._get_map()
+        if not self.query_words:
+            # An empty query is not a search. The view refuses it before the parser is
+            # reached, but a parser that raises IndexError on its first statement is a
+            # 500 waiting for any other caller.
+            self.query_map.update(key_word_map.get("simple") or {})
+            return "simple"
+
+        first_word = self.query_words[0]
 
         if ":" in first_word:
-            index_match, query_string = first_word.split(":")
+            # maxsplit=1: "a:b:c" is a value containing a colon, not a crash. The
+            # keyword is the part before the first colon and the rest is data.
+            index_match, query_string = first_word.split(":", 1)
             if index_match in key_word_map:
                 self.query_map.update(key_word_map.get(index_match))
                 self.query_words[0] = query_string
@@ -173,7 +182,7 @@ class SearchParser:
         """append word by word"""
         for word in self.query_words:
             if ":" in word:
-                keyword, search_string = word.split(":")
+                keyword, search_string = word.split(":", 1)
                 if keyword in self.query_map:
                     self.append_to = keyword
                     word = search_string

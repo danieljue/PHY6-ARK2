@@ -49,7 +49,7 @@ class DownloadListQuerySerializer(ValidateUnknownFieldsMixin, serializers.Serial
         choices=VideoTypeEnum.values_known(), required=False
     )
     channel = serializers.CharField(required=False, help_text="channel ID")
-    page = serializers.IntegerField(required=False)
+    page = serializers.IntegerField(required=False, min_value=1)
     q = serializers.CharField(required=False, help_text="Search Query")
     error = serializers.BooleanField(required=False, allow_null=True)
     # The whitelist below is closed on purpose: every value maps to a concrete

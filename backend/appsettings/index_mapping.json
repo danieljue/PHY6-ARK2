@@ -1,5 +1,6 @@
 {
-    "index_config": [{
+    "index_config": [
+        {
             "index_name": "config",
             "expected_map": {},
             "expected_set": {
@@ -100,7 +101,9 @@
                     "normalizer": {
                         "to_lower": {
                             "type": "custom",
-                            "filter": ["lowercase"]
+                            "filter": [
+                                "lowercase"
+                            ]
                         }
                     }
                 },
@@ -112,6 +115,53 @@
             "expected_map": {
                 "active": {
                     "type": "boolean"
+                },
+                "captions_cue_mapped": {
+                    "properties": {
+                        "at": {
+                            "type": "text",
+                            "fields": {
+                                "keyword": {
+                                    "type": "keyword",
+                                    "ignore_above": 256
+                                }
+                            }
+                        },
+                        "chunks": {
+                            "type": "long"
+                        },
+                        "skipped": {
+                            "type": "long"
+                        },
+                        "state": {
+                            "type": "text",
+                            "fields": {
+                                "keyword": {
+                                    "type": "keyword",
+                                    "ignore_above": 256
+                                }
+                            }
+                        }
+                    }
+                },
+                "captions_reindexed": {
+                    "properties": {
+                        "at": {
+                            "type": "text",
+                            "fields": {
+                                "keyword": {
+                                    "type": "keyword",
+                                    "ignore_above": 256
+                                }
+                            }
+                        },
+                        "created": {
+                            "type": "long"
+                        },
+                        "documents": {
+                            "type": "long"
+                        }
+                    }
                 },
                 "category": {
                     "type": "text",
@@ -345,7 +395,7 @@
                         },
                         "width": {
                             "type": "short"
-                        }                        
+                        }
                     }
                 },
                 "subtitles": {
@@ -420,7 +470,9 @@
                     "normalizer": {
                         "to_lower": {
                             "type": "custom",
-                            "filter": ["lowercase"]
+                            "filter": [
+                                "lowercase"
+                            ]
                         }
                     }
                 },
@@ -465,7 +517,7 @@
                 "timestamp": {
                     "type": "date",
                     "format": "epoch_second"
-                },                
+                },
                 "title": {
                     "type": "text",
                     "fields": {
@@ -491,7 +543,9 @@
                     "normalizer": {
                         "to_lower": {
                             "type": "custom",
-                            "filter": ["lowercase"]
+                            "filter": [
+                                "lowercase"
+                            ]
                         }
                     }
                 },
@@ -580,7 +634,7 @@
                 },
                 "playlist_sort_order": {
                     "type": "keyword"
-                },                
+                },
                 "playlist_subscribed": {
                     "type": "boolean"
                 },
@@ -596,7 +650,9 @@
                     "normalizer": {
                         "to_lower": {
                             "type": "custom",
-                            "filter": ["lowercase"]
+                            "filter": [
+                                "lowercase"
+                            ]
                         }
                     }
                 },
@@ -606,6 +662,24 @@
         {
             "index_name": "subtitle",
             "expected_map": {
+                "cue_mapped_at": {
+                    "type": "text",
+                    "fields": {
+                        "keyword": {
+                            "type": "keyword",
+                            "ignore_above": 256
+                        }
+                    }
+                },
+                "cue_offsets": {
+                    "type": "long"
+                },
+                "cue_probe": {
+                    "type": "boolean"
+                },
+                "cue_starts": {
+                    "type": "long"
+                },
                 "subtitle_channel": {
                     "type": "text",
                     "fields": {
@@ -664,7 +738,9 @@
                     "normalizer": {
                         "to_lower": {
                             "type": "custom",
-                            "filter": ["lowercase"]
+                            "filter": [
+                                "lowercase"
+                            ]
                         }
                     }
                 },
@@ -735,7 +811,9 @@
                     "normalizer": {
                         "to_lower": {
                             "type": "custom",
-                            "filter": ["lowercase"]
+                            "filter": [
+                                "lowercase"
+                            ]
                         }
                     }
                 },

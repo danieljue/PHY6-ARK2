@@ -6,6 +6,7 @@ functionality:
 """
 
 import logging
+import re
 from enum import Enum, auto
 
 from common.src.es_connect import ElasticWrap
@@ -35,6 +36,21 @@ def parse_alias_version(name: str, namespace: str) -> int | None:
         raise ValueError(f"unexpected index name {name!r} for {namespace!r}")
 
     return int(version_str)
+
+
+PROTECTED_FIELDS = {
+    # Written by the cue-map and caption-reindex passes, not declared by the template
+    # they were added to before this set existed.
+    "cue_starts",
+    "cue_offsets",
+    "cue_mapped_at",
+    "cue_probe",
+    "captions_cue_mapped",
+    "captions_reindexed",
+}
+
+# Mapping roots that are not document fields, so they are never "removed" from source.
+NON_FIELD_ROOTS = {"analysis", "settings", "dynamic", "date_detection"}
 
 
 class MappingAction(Enum):
@@ -197,15 +213,44 @@ class ElasticIndex:
         return False
 
     def _get_fields_to_delete(self, diff: DeepDiff) -> set[str]:
-        """fields to remove during next reindex"""
+        """fields to remove during next reindex
+
+        ``_get_mapping_diff`` asks DeepDiff for ``view="tree"``, so the removals are
+        DiffLevel objects that can be inspected. A diff built without that view yields
+        path strings instead; that shape is handled too, because silently raising
+        AttributeError here would turn a mapping check into a startup failure.
+        """
         removed_fields = set()
         for item in diff.get("dictionary_item_removed", []):
+            if isinstance(item, str):
+                segments = [p.strip("'\"") for p in re.findall(r"\[([^\]]+)\]", item)]
+                if not segments or segments[0] in NON_FIELD_ROOTS:
+                    continue
+                if segments[0] in PROTECTED_FIELDS:
+                    logger.info(
+                        f"[{self.index_namespace}] keeping {segments[0]} despite diff"
+                    )
+                    continue
+                removed_fields.add(".".join(segments))
+                continue
+
             value = item.t1 or {}
             is_field_definition = "type" in value or "properties" in value
             if not is_field_definition:
                 continue
 
             path = item.path(output_format="list")
+            # A field the fork fills outside the template must never be dropped: the
+            # template is the mapping a FRESH index gets, and these are added to a live
+            # index by the cue-map and transcription passes. Without this guard, any
+            # unrelated mapping change that triggers a reindex would strip the cue map
+            # from every caption fragment and erase the per-video progress markers.
+            if path and path[0] in PROTECTED_FIELDS:
+                logger.info(
+                    f"[{self.index_namespace}] keeping {path[0]} despite mapping diff"
+                )
+                continue
+
             removed_fields.add(".".join(path))
 
         return removed_fields
