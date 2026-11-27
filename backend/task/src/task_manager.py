@@ -216,6 +216,10 @@ class TaskManager:
             "date_done": False,
             "name": task.name,
             "task_id": task.request.id,
+            # Stamped from the first moment, not the first progress message: a run that
+            # dies during its start-up jitter otherwise leaves a record with nothing to
+            # say about when it was written.
+            "date": datetime.now(timezone.utc).isoformat(),
         }
         TaskRedis().set_key(task.request.id, message)
 
