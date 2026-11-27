@@ -36,6 +36,11 @@ def _ensure_error_key(response):
     token made it paint a green "already downloaded" tick on every YouTube thumbnail while
     the archive had nothing. One key, on both, cannot be misread either way.
     """
+    # Self-guarding: a successful body must never gain an error member. Relying on the caller
+    # to filter by status meant a 200 could be rewritten into something that looks failed.
+    if getattr(response, "status_code", 200) < 400:
+        return response
+
     data = getattr(response, "data", None)
     if not isinstance(data, dict) or "error" in data:
         return response
