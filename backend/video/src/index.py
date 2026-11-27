@@ -91,13 +91,20 @@ class SponsorBlock:
                 "segments": [],
             }
         else:
-            all_segments = response.json()
+            try:
+                all_segments = response.json()
+            except ValueError:
+                # a 200 carrying HTML (proxy, captive portal) is a failed lookup, not
+                # a reason to fail the video that was being indexed
+                logger.warning(f"{youtube_id}: sponsorblock returned a non-JSON body")
+                all_segments = None
             sponsor_dict = self._get_sponsor_dict(all_segments)
 
         return sponsor_dict
 
     def _get_sponsor_dict(self, all_segments):
         """format and process response"""
+        all_segments = all_segments or []
         has_unlocked = not any(i.get("locked") for i in all_segments)
 
         # Set only sponsor to skip (retain legacy behaviour)

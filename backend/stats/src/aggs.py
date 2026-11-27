@@ -234,7 +234,9 @@ class WatchProgress(AggBase):
             return None
 
         buckets = aggregations[self.name]["buckets"]
-        all_duration = int(aggregations["total_duration"].get("value"))
+        # `or 0`: the aggregation value is null on an archive where nothing has been
+        # watched yet, and int(None) turned the first visit to the stats page into a 500.
+        all_duration = int(aggregations["total_duration"].get("value") or 0)
         response.update(
             {
                 "total": {
@@ -254,9 +256,9 @@ class WatchProgress(AggBase):
     def _build_bucket(bucket, all_duration):
         """parse bucket"""
 
-        duration = int(bucket["watch_docs"]["duration"]["value"])
+        duration = int(bucket["watch_docs"]["duration"]["value"] or 0)
         duration_str = get_duration_str(duration)
-        items = bucket["watch_docs"]["true_count"]["value"]
+        items = bucket["watch_docs"]["true_count"]["value"] or 0
         if bucket["key_as_string"] == "false":
             key = "unwatched"
         else:
@@ -370,7 +372,7 @@ class BiggestChannel(AggBase):
                 "name": i["key"][0].title(),
                 "doc_count": i["doc_count"]["value"],
                 "duration": i["duration"]["value"],
-                "duration_str": get_duration_str(int(i["duration"]["value"])),
+                "duration_str": get_duration_str(int(i["duration"]["value"] or 0)),
                 "media_size": i["media_size"]["value"],
             }
             for i in buckets

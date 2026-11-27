@@ -82,9 +82,9 @@ class SearchProcess:
     @staticmethod
     def _process_channel(channel_dict):
         """run on single channel"""
-        channel_id = channel_dict["channel_id"]
+        channel_id = channel_dict.get("channel_id")
         art_base = f"/media/thumb/channel/{channel_id}"
-        date_str = date_parser(channel_dict["channel_last_refresh"])
+        date_str = date_parser(channel_dict.get("channel_last_refresh"))
         channel_dict.update(
             {
                 "channel_last_refresh": date_str,
@@ -110,20 +110,23 @@ class SearchProcess:
         return dict(sorted(channel_dict.items()))
 
     def _process_video(self, video_dict):
-        """run on single video dict"""
-        video_id = video_dict["youtube_id"]
-        media_url = urllib.parse.quote(video_dict["media_url"])
-        vid_last_refresh = date_parser(video_dict["vid_last_refresh"])
-        published = date_parser(video_dict["published"])
-        channel = self._process_channel(video_dict["channel"])
+        """run on single video dict
 
-        if "subtitles" in video_dict:
-            for idx, _ in enumerate(video_dict["subtitles"]):
-                url = video_dict["subtitles"][idx]["media_url"]
-                subtitle_url = f"/media/subtitle/{url}"
-                video_dict["subtitles"][idx]["media_url"] = subtitle_url
-        else:
-            video_dict["subtitles"] = []
+        Every field is read defensively: a video document without a media file (or one
+        written by an older version) is a legitimate row in this index, and it used to
+        turn the whole list endpoint into a 500 the moment it appeared in a page.
+        """
+        video_id = video_dict.get("youtube_id")
+        media_url = urllib.parse.quote(video_dict.get("media_url") or "")
+        vid_last_refresh = date_parser(video_dict.get("vid_last_refresh"))
+        published = date_parser(video_dict.get("published"))
+        channel = self._process_channel(video_dict.get("channel") or {})
+
+        for track in video_dict.get("subtitles") or []:
+            if isinstance(track, dict):
+                url = track.get("media_url") or ""
+                track["media_url"] = f"/media/subtitle/{url}"
+        video_dict.setdefault("subtitles", [])
 
         video_dict.update(
             {
@@ -138,7 +141,7 @@ class SearchProcess:
 
         if self.position_index:
             player_position = self.position_index.get(video_id)
-            total = video_dict["player"].get("duration")
+            total = (video_dict.get("player") or {}).get("duration")
             if player_position and total:
                 progress = 100 * (player_position / total)
                 video_dict["player"].update(
@@ -156,7 +159,7 @@ class SearchProcess:
     def _process_playlist(self, playlist_dict):
         """run on single playlist dict"""
         playlist_last_refresh = date_parser(
-            playlist_dict["playlist_last_refresh"]
+            playlist_dict.get("playlist_last_refresh")
         )
         playlist_thumbnail = self._playlist_thumb_vid_check(playlist_dict)
         description = playlist_dict.get("playlist_description")
@@ -175,13 +178,14 @@ class SearchProcess:
         """use first video in playlist if available
         this is usually higher resolution"""
         entries = playlist_dict.get("playlist_entries", [])
-        if len(entries) > 0 and entries[0]["downloaded"]:
-            first_vid_id = entries[0]["youtube_id"]
+        first = entries[0] if entries else None
+        if isinstance(first, dict) and first.get("downloaded") and first.get("youtube_id"):
+            first_vid_id = first["youtube_id"]
             vid_path = ThumbManager(first_vid_id).vid_thumb_path(absolute=True)
             if Path(vid_path).exists():
                 return f"/media/thumb/video/{first_vid_id}.jpg"
 
-        return f"/media/thumb/playlist/{playlist_dict['playlist_id']}.jpg"
+        return f"/media/thumb/playlist/{playlist_dict.get('playlist_id')}.jpg"
 
     def _process_download(self, download_dict):
         """run on single download item"""
@@ -197,7 +201,9 @@ class SearchProcess:
         download_dict.update(
             {
                 "vid_thumb_url": vid_thumb_url,
-                "published": date_parser(download_dict["published"]),
+                # a queue row for a video YouTube reported without a publish date is
+                # normal; indexing it used to raise KeyError and take the page down
+                "published": date_parser(download_dict.get("published")),
             }
         )
         return dict(sorted(download_dict.items()))
@@ -224,14 +230,15 @@ class SearchProcess:
 
     def _process_subtitle(self, result):
         """take complete result dict to extract highlight"""
-        subtitle_dict = result["_source"]
-        highlight = result.get("highlight")
-        if highlight:
-            # replace lines with the highlighted markdown
-            subtitle_line = highlight.get("subtitle_line")[0]
-            subtitle_dict.update({"subtitle_line": subtitle_line})
+        subtitle_dict = result.get("_source") or {}
+        highlight = result.get("highlight") or {}
+        # A hit can carry a highlight block for a different field, or none at all;
+        # subscripting it turned a plain search into a 500.
+        lines = highlight.get("subtitle_line") or []
+        if lines:
+            subtitle_dict["subtitle_line"] = lines[0]
 
-        video_id = subtitle_dict["youtube_id"]
+        video_id = subtitle_dict.get("youtube_id")
         subtitle_dict.update(
             {"vid_thumb_url": f"/media/thumb/video/{video_id}.jpg"}
         )
@@ -245,7 +252,8 @@ def process_aggs(response):
     if response.get("aggregations"):
         aggs = response["aggregations"]
         if "total_duration" in aggs:
-            duration_sec = int(aggs["total_duration"]["value"])
+            # null on an archive with no durations indexed; int(None) was a 500
+            duration_sec = int(aggs["total_duration"].get("value") or 0)
             aggs["total_duration"].update(
                 {"value_str": get_duration_str(duration_sec)}
             )

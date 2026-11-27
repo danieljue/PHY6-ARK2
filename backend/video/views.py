@@ -242,11 +242,11 @@ class VideoProgressView(ApiBaseView):
 
     def _check_watched(self, request, video_id, current_progress) -> bool:
         """check watched state"""
-        if current_progress["watched"]:
+        if current_progress.get("watched"):
             return True
 
         watched = calc_is_watched(
-            current_progress["duration"], current_progress["position"]
+            current_progress.get("duration"), current_progress.get("position")
         )
         if watched:
             WatchState(video_id, watched, request.user.id).change()

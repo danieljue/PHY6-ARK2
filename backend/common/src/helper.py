@@ -108,21 +108,30 @@ def requests_headers() -> dict[str, str]:
 
 
 def date_parser(timestamp: int | float | str | None) -> str | None:
-    """return formatted date string"""
+    """return formatted date string
+
+    Never raises. Every list endpoint runs documents through here, so one document with
+    a malformed date (or a millisecond value where seconds were expected) took a whole
+    page down; the honest answer for a date that cannot be read is "no date".
+    """
     if timestamp is None:
         return None
 
-    if isinstance(timestamp, int):
-        date_obj = datetime.fromtimestamp(timestamp, tz=timezone.utc)
-    elif isinstance(timestamp, float):
-        date_obj = datetime.fromtimestamp(int(timestamp), tz=timezone.utc)
-    elif isinstance(timestamp, str) and timestamp.isdigit():
-        date_obj = datetime.fromtimestamp(int(timestamp), tz=timezone.utc)
-    elif isinstance(timestamp, str):
-        date_obj = datetime.strptime(timestamp, "%Y-%m-%d")
-        date_obj = date_obj.replace(tzinfo=timezone.utc)
-    else:
-        raise TypeError(f"invalid timestamp: {timestamp}")
+    try:
+        if isinstance(timestamp, bool):
+            return None
+        if isinstance(timestamp, (int, float)):
+            date_obj = datetime.fromtimestamp(int(timestamp), tz=timezone.utc)
+        elif isinstance(timestamp, str) and timestamp.isdigit():
+            date_obj = datetime.fromtimestamp(int(timestamp), tz=timezone.utc)
+        elif isinstance(timestamp, str):
+            date_obj = datetime.strptime(timestamp, "%Y-%m-%d")
+            date_obj = date_obj.replace(tzinfo=timezone.utc)
+        else:
+            raise TypeError(f"invalid timestamp: {timestamp}")
+    except (TypeError, ValueError, OSError, OverflowError):
+        logger.warning(f"[date_parser] unreadable timestamp {timestamp!r}, returning None")
+        return None
 
     return date_obj.isoformat()
 
@@ -359,6 +368,14 @@ def get_playlists(
 
 def calc_is_watched(duration: float, position: float) -> bool:
     """considered watched based on duration position"""
+
+    # position arrives from a redis progress message, which may predate the field or
+    # carry null; comparing None to a number raised inside the progress endpoint.
+    try:
+        duration = float(duration or 0)
+        position = float(position or 0)
+    except (TypeError, ValueError):
+        return False
 
     if not duration or duration <= 0:
         return False

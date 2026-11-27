@@ -48,17 +48,18 @@ def test_date_parser_with_str():
 
 
 def test_date_parser_with_invalid_input():
-    """invalid type"""
-    invalid_input = [1621539600]
-    with pytest.raises(TypeError):
-        date_parser(invalid_input)
+    """invalid type -> no date, not an exception
+
+    This used to raise TypeError. date_parser runs on every document in every list
+    response, so raising meant one malformed row took the whole page down; the caller
+    has no way to recover from a date it cannot read, and "no date" is a true answer.
+    """
+    assert date_parser([1621539600]) is None  # type: ignore[arg-type]
 
 
 def test_date_parser_with_invalid_string_format():
-    """invalid date string"""
-    invalid_date_str = "21/05/2021"
-    with pytest.raises(ValueError):
-        date_parser(invalid_date_str)
+    """invalid date string -> no date, not an exception (see above)"""
+    assert date_parser("21/05/2021") is None
 
 
 def test_time_parser_with_numeric_string():
