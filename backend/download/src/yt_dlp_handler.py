@@ -28,7 +28,7 @@ from common.src.rate_budget import RateBudget
 from common.src.sidecar import write_video_sidecar
 from common.src.urlparser import ParsedURLType
 from common.src.youtube_gate import YouTubeGate
-from download.src.evasion import Evader
+from download.src.evasion import Evader, RunStopped
 from download.src.priority import PriorityQueue
 from download.src.queue import PendingList
 from download.src.yt_dlp_base import YtWrap
@@ -80,13 +80,38 @@ class VideoDownloader(DownloaderBase):
         # PHY6: escalating randomized throttling between videos. The interval
         # grows while downloads fail and decays on success; a fixed
         # sleep_interval ignores that signal entirely.
-        self.evader = Evader("download")
+        self.evader = Evader(
+            "download", should_stop=self._stop_requested, on_pause=self._announce_pause
+        )
+
+    def _stop_requested(self) -> bool:
+        """Is the operator asking this run to stop?
+
+        Called from inside the pause now, not only between videos: a stop request that has
+        to wait out a forty-minute sleep is indistinguishable from a button that does
+        nothing.
+        """
+        return bool(self.task and self.task.is_stopped())
+
+    def _announce_pause(self, seconds: float) -> None:
+        """Say the run is resting, and that stop ends the rest immediately."""
+        if not self.task:
+            return
+        minutes = max(1, int(seconds // 60))
+        self.task.send_progress(
+            ["Pausing", f"Stepping away for about {minutes} min - Stop ends the pause"]
+        )
 
     def _evade(self) -> bool:
         """sleep with escalating penalty; False means stop this run"""
         try:
             self.evader.evade()
             return True
+        except RunStopped:
+            logger.info("[download] stop requested - ending the run")
+            if self.task:
+                self.task.send_progress(["Stopping", "Stopped by the operator"])
+            return False
         except ValueError as exc:
             # Sustained climb in the penalty trend: stop rather than keep
             # hammering. The rest of the queue stays queued for the next run.
@@ -111,7 +136,13 @@ class VideoDownloader(DownloaderBase):
                 break
 
             video_data = self._get_next(auto_only)
-            if self.task.is_stopped() or not video_data:
+            if self.task.is_stopped():
+                logger.info("[download] stop requested - ending the run")
+                if self.task:
+                    self.task.send_progress(["Stopping", "Stopped by the operator"])
+                self._reset_auto()
+                break
+            if not video_data:
                 self._reset_auto()
                 break
 

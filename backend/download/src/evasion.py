@@ -10,11 +10,25 @@ hammering a service that is already refusing requests.
 import logging
 import math
 import random
+import time
 from time import sleep
 
 from appsettings.src.config import AppConfig
 
 logger = logging.getLogger(__name__)
+
+
+class RunStopped(Exception):
+    """The operator asked this run to stop while it was waiting.
+
+    Distinct from ValueError, which means the penalty is climbing: one is an instruction,
+    the other is the service pushing back, and the caller treats them differently.
+    """
+
+
+#: How often a pause checks for a stop request. Small enough that pressing stop during a
+#: forty-minute pause feels immediate, large enough not to hammer redis for the duration.
+STOP_POLL_SECONDS = 5
 
 # how much each failure raises and each success lowers the penalty
 FAILURE_PENALTY = 0.72
@@ -51,8 +65,13 @@ class Evader:
     so a healthy run is fast and a failing one widens out.
     """
 
-    def __init__(self, name="Evader"):
+    def __init__(self, name="Evader", should_stop=None, on_pause=None):
         self.name = name
+        # Both optional, both about being deaf while asleep: the evader could sit in a
+        # forty-minute pause with a stop request already recorded and never look, so the
+        # operator's only way out was to wait or restart the worker.
+        self.should_stop = should_stop
+        self.on_pause = on_pause
         self.base_sleep_time = 0
         self.update_base_sleep_from_config()
         self.current_penalty = 0
@@ -116,6 +135,23 @@ class Evader:
             return 0.0
         return random.uniform(PAUSE_MIN, PAUSE_MAX)
 
+    def _sleep_until_stopped(self, sleep_time: float) -> None:
+        """Sleep, but notice a stop request instead of sleeping through it.
+
+        A pause drawn from the long tail can be forty minutes. Checking the stop flag only
+        between videos meant the button did nothing observable for that long, which reads
+        as a broken button rather than a queued instruction.
+        """
+        deadline = time.monotonic() + sleep_time
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            if self.should_stop and self.should_stop():
+                logger.info("stop requested during a pause - ending the pause")
+                raise RunStopped()
+            sleep(min(STOP_POLL_SECONDS, remaining))
+
     def evade(self, error_to_report="Could not evade"):
         """Sleep before the next request, or raise when the penalty keeps climbing."""
         trend_indicator, average_derivative = self.check_trend()
@@ -132,10 +168,12 @@ class Evader:
         if pause:
             sleep_time += pause
             logger.info("stepping away for %.0fs (human pause)", pause)
+            if self.on_pause:
+                self.on_pause(pause)
         logger.info(
             "Current P:%.2f, Avg Penalty Derivative:%.2f. Sleeping for %.2f",
             self.current_penalty,
             average_derivative,
             sleep_time,
         )
-        sleep(sleep_time)
+        self._sleep_until_stopped(sleep_time)
