@@ -114,7 +114,7 @@ def main() -> int:
                 skipped += 1
                 # explicit null keeps the doc out of every length sort but is
                 # already the state it was in, so it must not be re-sent.
-                print(f"  skip {hit['_id']}: unparseable duration {source.get('duration')!r}")
+                print(f"  skip {hit['_id']}: unparsable duration {source.get('duration')!r}")
                 continue
             actions.append(json.dumps({"update": {"_index": INDEX, "_id": hit["_id"]}}))
             actions.append(json.dumps({"doc": {"dur_seconds": seconds}}))
@@ -131,7 +131,7 @@ def main() -> int:
             # dry run: the filter does not shrink, so stop after the first batch
             break
 
-    print(f"{'applied' if apply else 'dry run'}: would set {updated}, skipped {skipped} unparseable")
+    print(f"{'applied' if apply else 'dry run'}: would set {updated}, skipped {skipped} unparsable")
     return 0
 
 
