@@ -87,3 +87,20 @@ def _phy6_release_gate_from_a_dead_worker(sender=None, **_kwargs):  # pylint: di
         YouTubeGate().clear()
     except Exception:  # noqa: BLE001 - startup hygiene must never stop a worker
         pass
+
+    # Same reasoning, applied to the progress messages: the roll killed whatever was running,
+    # and nothing got to write a terminal message, so "Downloading, 34 seconds left" outlives
+    # the process that wrote it and the UI shows a run that is not happening.
+    try:
+        from task.src.task_manager import (  # pylint: disable=import-outside-toplevel
+            clear_orphaned_run_messages,
+        )
+
+        cleared = clear_orphaned_run_messages()
+        if cleared:
+            logger = getattr(sender, "logger", None) or __import__("logging").getLogger(
+                __name__
+            )
+            logger.info(f"cleared {len(cleared)} orphaned progress message(s): {cleared}")
+    except Exception:  # noqa: BLE001 - startup hygiene must never stop a worker
+        pass

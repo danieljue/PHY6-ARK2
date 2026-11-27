@@ -484,3 +484,55 @@ def test_an_existing_error_member_is_not_overwritten():
         data = {"error": "video not found"}
 
     assert _ensure_error_key(_Err()).data["error"] == "video not found"
+
+
+# --- a dead run must not keep claiming it is downloading ----------------------------------
+
+def test_an_orphaned_run_message_is_cleared(monkeypatch):
+    """A killed download leaves its last progress write behind ("34 seconds left"). The UI
+    reads that key as a live run, so the operator sees a download that is not happening."""
+    from task.src import task_manager
+
+    class _Redis:
+        deleted = []
+
+        def list_keys(self, _query):
+            return ["message:download:run:c72fcb2d", "message:download:run:aaaa1111"]
+
+        def del_message(self, key):
+            self.deleted.append(key)
+            return True
+
+    fake = _Redis()
+    monkeypatch.setattr(task_manager, "active_task_ids", lambda: {"aaaa1111-1"})
+    monkeypatch.setattr(
+        "common.src.ta_redis.RedisArchivist", lambda: fake, raising=True
+    )
+
+    cleared = task_manager.clear_orphaned_run_messages()
+
+    assert cleared == ["message:download:run:c72fcb2d"]
+    assert "message:download:run:aaaa1111" not in fake.deleted
+
+
+def test_the_sweep_does_nothing_when_no_worker_answers(monkeypatch):
+    """``inspect`` returning None means "no idea", not "nothing is running": deleting on that
+    would blank a live run's progress."""
+    from task.src import task_manager
+
+    class _Redis:
+        deleted = []
+
+        def list_keys(self, _query):
+            return ["message:download:run:c72fcb2d"]
+
+        def del_message(self, key):
+            self.deleted.append(key)
+            return True
+
+    fake = _Redis()
+    monkeypatch.setattr(task_manager, "active_task_ids", lambda: None)
+    monkeypatch.setattr("common.src.ta_redis.RedisArchivist", lambda: fake, raising=True)
+
+    assert task_manager.clear_orphaned_run_messages() == []
+    assert fake.deleted == []

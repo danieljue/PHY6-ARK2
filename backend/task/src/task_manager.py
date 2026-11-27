@@ -287,3 +287,32 @@ class TaskCommand:
         """send kill signal to task_id"""
         logger.info(f"[task][{task_id}]: received KILL signal.")
         celery_app.control.revoke(task_id, terminate=True)
+
+
+def clear_orphaned_run_messages():
+    """Delete progress messages whose run is not alive.
+
+    A container roll (deploy, OOM, an operator restart) kills a download mid-flight and no
+    callback gets to write a terminal message, so the last progress write -- "Downloading,
+    34 seconds left" -- stays in redis until its own TTL runs out. The UI reads that key and
+    shows a run that is not happening: the operator sees a stalled download and has no way to
+    tell it from a slow one.
+    """
+    from common.src.ta_redis import RedisArchivist
+
+    active = active_task_ids()
+    if active is None:
+        # Nothing answered: no idea who is running, so deleting could blank a live run.
+        logger.warning("orphan sweep skipped: the cluster did not answer inspect")
+        return []
+
+    prefixes = {task_id.split("-")[0] for task_id in active}
+    redis_con = RedisArchivist()
+    cleared = []
+    for key in redis_con.list_keys("message:download:run:"):
+        if key.rsplit(":", 1)[-1] in prefixes:
+            continue
+        if redis_con.del_message(key):
+            cleared.append(key)
+
+    return cleared
