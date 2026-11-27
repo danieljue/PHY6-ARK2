@@ -31,13 +31,27 @@ def serialize(doc: dict, index: str) -> bytes:
     return json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False).encode("utf-8")
 
 
+def media_path(rel: str, media_root: str = MEDIA_ROOT) -> str:
+    """Join ``rel`` under the media root and refuse anything that escapes it.
+
+    ``media_url`` is built from YouTube metadata -- a channel name is enough to steer it. A
+    name containing ".." or leading with "/" would write outside the media root, so the result
+    is resolved and checked rather than trusted. Cheap, and the failure is loud.
+    """
+    root = os.path.abspath(media_root)
+    path = os.path.abspath(os.path.join(root, rel.lstrip("/")))
+    if path != root and not path.startswith(root + os.sep):
+        raise ValueError(f"path escapes the media root: {rel!r}")
+    return path
+
+
 def video_sidecar_path(doc: dict, media_root: str = MEDIA_ROOT):
     """path for a ta_video document, or None when it has no media_url"""
     media_url = doc.get("media_url")
     if not media_url:
         return None
     rel = media_url[:-4] + ".info.json" if media_url.endswith(".mp4") else media_url + ".info.json"
-    return os.path.join(media_root, rel)
+    return media_path(rel, media_root)
 
 
 def write_sidecar(path: str, blob: bytes) -> bool:

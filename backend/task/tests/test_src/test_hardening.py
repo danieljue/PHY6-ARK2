@@ -587,3 +587,20 @@ def test_the_login_view_is_throttled():
 
     assert LoginRateThrottle in LoginApiView.throttle_classes
     assert LoginRateThrottle().rate == "10/min"
+
+
+# --- a metadata field must not steer a write out of the media root -------------------------
+
+def test_a_sidecar_path_cannot_escape_the_media_root():
+    """media_url comes from YouTube metadata; a channel name containing ".." would otherwise
+    write the sidecar outside the archive."""
+    import pytest
+
+    from common.src.sidecar import media_path
+
+    root = "/youtube"
+    assert media_path("Channel/video.info.json", root) == "/youtube/Channel/video.info.json"
+    assert media_path("/Channel/v.info.json", root) == "/youtube/Channel/v.info.json"
+    for bad in ("../etc/passwd", "Channel/../../x.json", "..\..\x.json"):
+        with pytest.raises(ValueError):
+            media_path(bad, root)
