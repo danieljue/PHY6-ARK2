@@ -154,6 +154,24 @@ class TestStatsAggregations:
         assert parsed["unwatched"]["progress"] == 0
 
 
+class TestVersionParsing:
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("0.6.0", (0, 6, 0)),
+            ("v0.6.0", (0, 6, 0)),
+            ("0.6.0-unstable", (0, 6, 0)),
+            ("1.2.3-b1", (1, 2, 3)),
+            ("garbage", ()),
+            (None, ()),
+        ],
+    )
+    def test_version_suffixes_are_not_a_character_set(self, raw, expected):
+        from appsettings.src.config import ReleaseVersion
+
+        assert ReleaseVersion._parse_version(raw) == expected
+
+
 class TestSearchHighlights:
     def test_a_highlight_without_a_subtitle_line(self):
         """the match can land on another field; subscripting it was a 500"""

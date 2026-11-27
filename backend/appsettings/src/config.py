@@ -275,9 +275,20 @@ class ReleaseVersion:
 
     @staticmethod
     def _parse_version(version) -> tuple[int, ...]:
-        """return version parts"""
-        clean = version.rstrip("-unstable").lstrip("v")
-        return tuple((int(i) for i in clean.split(".")))
+        """return version parts
+
+        removeprefix/removesuffix, not lstrip/rstrip: those take a character set, so
+        "1.2.3-b1" survived with its suffix and int("3-b1") raised inside the version
+        task. An unreadable version compares as () (older than anything) instead of
+        killing the check.
+        """
+        clean = (version or "").strip().removeprefix("v")
+        clean = clean.split("-", 1)[0]
+        try:
+            return tuple(int(i) for i in clean.split("."))
+        except ValueError:
+            logger.warning(f"[version] unreadable version {version!r}")
+            return ()
 
     def is_updated(self) -> str | bool:
         """check if update happened in the mean time"""

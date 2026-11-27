@@ -79,7 +79,7 @@ class ElasticIndex:
         if not alias_name:
             return None
 
-        version_str = alias_name[0].lstrip(f"{self.index_namespace}_v")
+        version_str = alias_name[0].removeprefix(f"{self.index_namespace}_v")
         if not version_str:
             # is initial version
             return None
