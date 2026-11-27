@@ -16,9 +16,11 @@ class _Video:
     """stand-in for YoutubeVideo covering the four states fix_subtitles distinguishes"""
 
     def __init__(self, es_doc=True, has_subs=False, meta=True, fetched=0):
-        self.json_data = {"subtitles": [{"lang": "en"}]} if has_subs else {}
-        if not es_doc:
-            self.json_data = {}
+        # a real ES document is never an empty dict -- the sweep's first question is
+        # whether one exists at all
+        self.json_data = {"_id": "x"} if es_doc else {}
+        if has_subs:
+            self.json_data["subtitles"] = [{"lang": "en"}]
         self.youtube_meta = {"id": "x"} if meta else {}
         self.error = "ERROR: [youtube] x: This video is unavailable"
         self._fetched = fetched
