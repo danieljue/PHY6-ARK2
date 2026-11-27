@@ -328,7 +328,27 @@ class ElasticIndex:
         response, status_code = ElasticWrap(path).post(data=data, timeout=1800)
         if status_code not in [200, 201]:
             logger.info(f"{status_code}: {response}")
-            raise ValueError("reindex failed failed")
+            raise ValueError(f"reindex {source} -> {dest} refused (http {status_code})")
+
+        # 200 does not mean "all documents moved": _reindex answers with a failures list
+        # and a timed_out flag, and the caller deletes the old index and moves the alias
+        # immediately afterwards. Treating the status as the verdict made a partial new
+        # index the only copy.
+        failures = (response or {}).get("failures") or []
+        timed_out = bool((response or {}).get("timed_out"))
+        created = (response or {}).get("created")
+        total = (response or {}).get("total")
+        if failures or timed_out:
+            raise ValueError(
+                f"reindex {source} -> {dest} incomplete: timed_out={timed_out} "
+                f"failures={len(failures)} created={created}/{total} "
+                f"first={str(failures[:1])[:200]}"
+            )
+        if created is not None and total is not None and created < total:
+            raise ValueError(
+                f"reindex {source} -> {dest} moved {created} of {total} documents"
+            )
+        logger.info(f"[{self.index_namespace}] reindexed {created}/{total} documents")
 
     def create_alias(self, new_version: int):
         """create aliast for moved index"""

@@ -19,6 +19,10 @@ from common.src.env_settings import EnvironmentSettings
 
 logger = logging.getLogger(__name__)
 
+# The one Elasticsearch "error" that means an empty index rather than a failed call: a
+# scan of an index that has never been created must return no documents, not raise.
+INDEX_MISSING_ERROR = "index_not_found_exception"
+
 
 def decode_response(response) -> dict:
     """The response body as JSON, or a dict that says why it was not.
@@ -265,7 +269,14 @@ class IndexPaginate:
         self.data["pit"] = {"id": self.pit_id, "keep_alive": "15m"}
 
     def run_loop(self):
-        """loop through results until last hit"""
+        """loop through results until last hit
+
+        The status of each page is checked. Discarding it meant an Elasticsearch error
+        in the middle of a scan -- an expired point-in-time, a circuit breaker, a shard
+        failure -- came back with no hits, which this loop read as "that was the end of
+        the index". A backup then packed a truncated dump, the validator counted it as
+        valid, and a restore wrote the partial set over the only copy of the metadata.
+        """
         all_results = []
         counter = 0
         while True:
@@ -273,7 +284,17 @@ class IndexPaginate:
             if timeout_overwrite := self.kwargs.get("timeout"):
                 get_kwargs.update({"timeout": timeout_overwrite})
 
-            response, _ = ElasticWrap("_search").get(**get_kwargs)
+            response, status = ElasticWrap("_search").get(**get_kwargs)
+            if status != 200:
+                if status == 404 and INDEX_MISSING_ERROR in str(response):
+                    # the index has never been created; that is an empty index, not a
+                    # failed scan
+                    break
+                raise ValueError(
+                    f"scan of {self.index_name} failed at page {counter} "
+                    f"(http {status}): {str(response)[:200]}"
+                )
+
             all_hits = ((response or {}).get("hits") or {}).get("hits") or []
             if not all_hits:
                 break
