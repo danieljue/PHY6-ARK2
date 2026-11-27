@@ -105,3 +105,17 @@ def test_a_video_without_metadata_is_not_a_captions_verdict(monkeypatch):
 
     assert result.startswith("no-yt-meta")
     assert result not in supplement.DEAD_RESULTS
+
+
+def test_the_sweep_rests_between_videos_without_a_fixed_beat(monkeypatch):
+    """Five seconds apart for an hour is a crawler; the interval has to vary."""
+    slept = []
+    monkeypatch.setattr(supplement.time, "sleep", lambda seconds: slept.append(seconds))
+
+    for _ in range(40):
+        supplement._rest(8)
+
+    assert len(slept) == 40
+    assert all(8 <= value <= 24 for value in slept), slept
+    # a metronome is the thing being avoided
+    assert len(set(slept)) > 30

@@ -6,6 +6,7 @@ functionality:
 """
 
 import logging
+import random
 
 import time
 
@@ -104,6 +105,15 @@ def _has_comments(yt_ids: list) -> set:
     return found
 
 
+def _rest(pause: int) -> None:
+    """Wait between videos, with the interval scattered either side.
+
+    A fixed five seconds for an hour is not a person reading a page, and the timedtext
+    endpoint answered 49 rate limits in one such hour. Real intervals vary; this varies.
+    """
+    time.sleep(random.uniform(pause, pause * 3))
+
+
 def find_gaps(kind: str, limit: int = 100) -> list:
     """youtube_ids missing the requested supplement, newest first"""
     scan = min(max(limit * 20, 200), 2000)
@@ -197,9 +207,9 @@ def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
                 _mark(DEAD_KEY, yt_id)
             elif result == "skipped (youtube busy)":
                 # Not an outcome. Marking it would start a cooldown that hides the gap.
-                time.sleep(pause)
+                _rest(pause)
                 continue
             else:
                 _mark(COOLDOWN_KEY, yt_id)
-            time.sleep(pause)
+            _rest(pause)
     return summary

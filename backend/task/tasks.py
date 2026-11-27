@@ -421,7 +421,7 @@ def version_check():
 
 
 @shared_task(bind=True, name="supplement_sweep", base=BaseTask)
-def supplement_sweep(self, limit: int = 20, pause: int = 5):
+def supplement_sweep(self, limit: int = 20, pause: int = 8):
     """PHY6: fill in subtitles and comments for already downloaded videos"""
     from task.src.supplement import sweep  # pylint: disable=import-outside-toplevel
 
