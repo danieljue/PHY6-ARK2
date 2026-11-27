@@ -29,9 +29,20 @@ class _FakeAppConfig:
 
 @pytest.fixture
 def evader(monkeypatch):
+    """An evader whose sleep advances its clock.
+
+    The pause now sleeps in slices and checks the deadline against its clock, so a fake
+    sleep that does not move time spins for the full real duration of the pause -- which is
+    what stalled this suite when the slice loop landed.
+    """
     monkeypatch.setattr(evasion, "AppConfig", lambda: _FakeAppConfig(10))
-    monkeypatch.setattr(evasion, "sleep", lambda seconds: None)
-    return Evader("test")
+    clock = {"now": 0.0}
+
+    def fake_sleep(seconds):
+        clock["now"] += seconds
+
+    monkeypatch.setattr(evasion, "sleep", fake_sleep)
+    return Evader("test", clock=lambda: clock["now"])
 
 
 def test_base_sleep_comes_from_config(evader):
