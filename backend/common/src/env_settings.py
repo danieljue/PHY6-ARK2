@@ -45,6 +45,19 @@ def get_password_from_file(env_var_name) -> str:
     return file_content
 
 
+def env_flag(name: str, default: bool = False) -> bool:
+    """Read a boolean switch from the environment, honestly.
+
+    ``bool(os.environ.get("X"))`` is True for the string "0", so ``X=0`` -- which every
+    operator writes to mean "off" -- turns the switch ON. For a DISABLE_* variable that
+    is the difference between a guarded endpoint and an open one.
+    """
+    raw = environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() not in ("", "0", "false", "no", "off")
+
+
 class EnvironmentSettings:
     """
     Handle settings for the application that are driven from the environment.
@@ -52,7 +65,7 @@ class EnvironmentSettings:
     These settings are only provided only on startup.
     """
 
-    DISABLE_STATIC_AUTH: bool = bool(environ.get("DISABLE_STATIC_AUTH"))
+    DISABLE_STATIC_AUTH: bool = env_flag("DISABLE_STATIC_AUTH")
     TZ: str = str(environ.get("TZ", "UTC"))
     TA_PORT: int = int(environ.get("TA_PORT", False))
     TA_USERNAME: str = str(environ.get("TA_USERNAME"))

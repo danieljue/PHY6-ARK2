@@ -15,7 +15,7 @@ from os import environ, path
 from pathlib import Path
 import os
 
-from common.src.env_settings import EnvironmentSettings
+from common.src.env_settings import EnvironmentSettings, env_flag
 
 # PHY6: rate limiting has to be shared between web workers, and Django's default cache is
 # per-process, so a limit set on the default cache is really "ten per worker per minute" --
@@ -50,10 +50,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/
 
 PW_HASH = hashlib.sha256(EnvironmentSettings.TA_PASSWORD.encode())
-SECRET_KEY = PW_HASH.hexdigest()
+# The password-derived key stays the default so an existing deployment keeps its
+# sessions across the upgrade. TA_SECRET_KEY overrides it: rotating the signing key
+# should not require changing the password, and two instances that share a default
+# password must not share a signing key.
+SECRET_KEY = environ.get("TA_SECRET_KEY") or PW_HASH.hexdigest()
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = bool(environ.get("DJANGO_DEBUG"))
+# Read as a switch, not as truthiness: DJANGO_DEBUG=0 used to enable debug mode.
+DEBUG = env_flag("DJANGO_DEBUG")
 
 ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS = ta_host_parser(
     environ.get("TA_HOST", "localhost")
@@ -177,10 +182,10 @@ elif _login_auth_mode == "ldap_local":
 else:
     # If none of these cases match, AUTHENTICATION_BACKENDS is unset, which
     # means the ModelBackend should be used by default
-    if bool(environ.get("TA_LDAP")):
+    if env_flag("TA_LDAP"):
         AUTHENTICATION_BACKENDS = ("django_auth_ldap.backend.LDAPBackend",)
         from .ldap_settings import *  # noqa: F403 F401
-    if bool(environ.get("TA_ENABLE_AUTH_PROXY")):
+    if env_flag("TA_ENABLE_AUTH_PROXY"):
         from .fwd_auth_settings import *  # noqa: F403 F401
 
         AUTHENTICATION_BACKENDS = (
@@ -215,13 +220,23 @@ LOGOUT_REDIRECT_URL = "/login/"
 
 # Cors needed for browser extension
 # background.js makes the request so HTTP_ORIGIN will be from extension
-if environ.get("DISABLE_CORS"):
+if env_flag("DISABLE_CORS"):
     # disable cors
     CORS_ALLOW_ALL_ORIGINS = True
 else:
+    # An extension origin is ``chrome-extension://<32 chars a-p>``. The previous
+    # patterns (``chrome-extension://*``) were unanchored and only required the scheme,
+    # so every installed extension -- not just the companion -- was granted credentialed
+    # CORS against this archive. Set TA_EXTENSION_ORIGINS to an explicit list to narrow
+    # it further.
+    _extension_origins = [
+        i.strip()
+        for i in (environ.get("TA_EXTENSION_ORIGINS") or "").split()
+        if i.strip()
+    ]
+    CORS_ALLOWED_ORIGINS = CSRF_TRUSTED_ORIGINS + _extension_origins
     CORS_ALLOWED_ORIGIN_REGEXES = [
-        r"moz-extension://*",
-        r"chrome-extension://*",
+        r"^(?:chrome|moz|safari-web)-extension://[a-p]{32}$",
     ]
 
 CORS_ALLOW_CREDENTIALS = True
