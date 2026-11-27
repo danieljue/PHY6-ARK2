@@ -429,3 +429,58 @@ def test_a_finished_start_up_delay_is_not_a_stop(monkeypatch):
     monkeypatch.setattr(tasks_module, "AppConfig", lambda: (_ for _ in ()).throw(RuntimeError()), raising=False)
 
     assert task._jitter_start() is False
+
+
+# --- a refusal must be recognisable as a refusal -------------------------------------------
+
+def test_a_401_says_error_not_only_detail():
+    """The browser extension treats a response without an ``error`` member as "this video is
+    in the archive". DRF's own 401 says ``detail``, so a stale token painted a green tick on
+    every thumbnail while the archive had nothing behind it."""
+    from rest_framework.exceptions import NotAuthenticated
+    from rest_framework.test import APIRequestFactory
+
+    from common.exceptions import bad_request_logging_exception_handler
+
+    request = APIRequestFactory().get("/api/video/abc/")
+    response = bad_request_logging_exception_handler(
+        NotAuthenticated("Invalid token."), {"request": request}
+    )
+
+    assert response.status_code == 401
+    assert response.data["error"] == "Invalid token."
+    assert "detail" in response.data  # the original shape is preserved
+
+
+def test_a_404_from_drf_also_carries_error():
+    from django.http import Http404
+    from rest_framework.test import APIRequestFactory
+
+    from common.exceptions import bad_request_logging_exception_handler
+
+    request = APIRequestFactory().get("/api/video/abc/")
+    response = bad_request_logging_exception_handler(Http404(), {"request": request})
+
+    assert response.status_code == 404
+    assert response.data["error"]
+
+
+def test_a_successful_response_is_untouched():
+    """Only errors are rewritten: adding a key to a 200 would be its own kind of lie."""
+    from common.exceptions import _ensure_error_key
+
+    class _Ok:
+        status_code = 200
+        data = {"title": "a video"}
+
+    assert _ensure_error_key(_Ok()).data == {"title": "a video"}
+
+
+def test_an_existing_error_member_is_not_overwritten():
+    from common.exceptions import _ensure_error_key
+
+    class _Err:
+        status_code = 404
+        data = {"error": "video not found"}
+
+    assert _ensure_error_key(_Err()).data["error"] == "video not found"
