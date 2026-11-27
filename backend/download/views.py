@@ -74,8 +74,8 @@ def _field_clause(fields, value):
                         "type": "cross_fields",
                     }
                 },
-                # phrase hits rank above scattered ones, and a prefix match
-                # means "sorce" already finds "The Math Sorcerer" mid-typing
+                # phrase hits rank above scattered ones, and a mid-word prefix
+                # ("Math Sorc") still finds the channel
                 {
                     "multi_match": {
                         "query": value,

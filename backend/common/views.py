@@ -296,7 +296,7 @@ def _truthy(request, name):
 
 
 def _seconds(request, name):
-    """A time offset in seconds, or None. Raises ValueError on anything unparseable.
+    """A time offset in seconds, or None. Raises ValueError on anything unparsable.
 
     ``from=abc`` used to travel into the transcript assembler as a string and come back
     as a 500; a parameter that cannot be read is the caller's error, not the server's.

@@ -50,7 +50,7 @@ def test_meta_random_never_delegates_to_itself():
     assert isinstance(meta, MetaRandom)
     for _ in range(50):
         meta._roll()
-        assert not isinstance(meta.strat, MetaRandom)
+        assert not isinstance(meta.strategy, MetaRandom)
 
 
 class _FakeAppConfig:

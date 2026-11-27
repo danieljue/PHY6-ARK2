@@ -155,7 +155,7 @@ def pacing() -> dict:
     omits two numbers.
     """
     from appsettings.src.config import AppConfig
-    from common.src.rate_budget import DEFAULT_PER_HOUR, WINDOW_KEY, RateBudget
+    from common.src.rate_budget import DEFAULT_PER_HOUR, RateBudget
     from common.src.ta_redis import RedisBase
     from common.src.youtube_gate import GATE_KEY
 

@@ -200,9 +200,12 @@ async function poll() {
     neverFetched = false;
     let text = await res.text();
     const f = $("filter").value.trim();
-    if (f) text = text.split("\\n").filter((l) => l.toLowerCase().includes(f.toLowerCase())).join("\\n");
+    if (f)
+      text = text.split("\\n")
+        .filter((l) => l.toLowerCase().includes(f.toLowerCase())).join("\\n");
     if ($("onlywarn").classList.contains("on"))
-      text = text.split("\\n").filter((l) => /WARNING|ERROR|CRITICAL|Traceback/.test(l)).join("\\n");
+      text = text.split("\\n")
+        .filter((l) => /WARNING|ERROR|CRITICAL|Traceback/.test(l)).join("\\n");
     const out = $("out");
     out.innerHTML = colour(text);
     if ($("follow").classList.contains("on")) window.scrollTo(0, document.body.scrollHeight);

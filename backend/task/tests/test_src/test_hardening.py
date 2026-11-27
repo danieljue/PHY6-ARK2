@@ -5,8 +5,6 @@ on a value it should have tolerated. They are grouped because they share one sub
 claim must be backed by evidence, and a missing piece of evidence must not be a crash.
 """
 
-import pathlib
-
 import pytest
 from common.src import index_generic
 from stats.src.aggs import Video as VideoAggs

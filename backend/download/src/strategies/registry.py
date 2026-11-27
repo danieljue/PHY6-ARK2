@@ -123,7 +123,7 @@ class MetaRandom(Strategy):
         super().__init__()
         self.desc = "random strategy per video"
         self.key: str | None = None
-        self.strat: Strategy | None = None
+        self.strategy: Strategy | None = None
 
     def _roll(self) -> None:
         pool = {
@@ -133,14 +133,14 @@ class MetaRandom(Strategy):
         }
         if not pool:
             raise RuntimeError("MetaRandom has no candidate strategy to delegate to")
-        self.key, self.strat = random.choice(list(pool.items()))
+        self.key, self.strategy = random.choice(list(pool.items()))
 
     def get_download_queue(self):
-        if self.strat is None:
+        if self.strategy is None:
             self._roll()
-        return self.strat.get_download_queue()
+        return self.strategy.get_download_queue()
 
     def get_next(self, auto_only):
         self._roll()
         logger.debug("%s chose %s", self.name, self.key)
-        return self.strat.get_next(auto_only)
+        return self.strategy.get_next(auto_only)

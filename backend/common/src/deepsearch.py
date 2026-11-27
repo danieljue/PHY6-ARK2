@@ -34,7 +34,7 @@ RELAXATIONS = ("phrase", "all-words", "any-words")
 
 
 def parse_timestamp(value):
-    """'00:01:23.400' -> 83.4 seconds. Unparseable input returns 0.0, never raises."""
+    """'00:01:23.400' -> 83.4 seconds. Unparsable input returns 0.0, never raises."""
     if value is None:
         return 0.0
     if isinstance(value, (int, float)):

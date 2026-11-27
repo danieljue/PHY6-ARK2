@@ -36,14 +36,14 @@ TB = 1024**4
 
 
 def _float_env(name, default):
-    """Read a float from the environment, falling back on anything unparseable."""
+    """Read a float from the environment, falling back on anything unparsable."""
     raw = os.environ.get(name)
     if raw is None or raw == "":
         return default
     try:
         return float(raw)
     except (TypeError, ValueError):
-        logger.info(f"[budget] ignoring unparseable {name}={raw!r}, using {default}")
+        logger.info(f"[budget] ignoring unparsable {name}={raw!r}, using {default}")
         return default
 
 
