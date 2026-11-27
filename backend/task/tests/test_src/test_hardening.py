@@ -11,7 +11,7 @@ import pytest
 
 from common.src import index_generic
 from stats.src.aggs import Video as VideoAggs
-from task.src import tasks as tasks_module
+from task import tasks as tasks_module
 from task.src.task_manager import TaskManager
 from video.src.media_streams import MediaStreamExtractor
 
