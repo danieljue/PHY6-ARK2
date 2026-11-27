@@ -144,7 +144,12 @@ class VideoDownloader(DownloaderBase):
                 self._reset_auto()
                 break
             if not video_data:
-                self._reset_auto()
+                # The only path that means "this pass consumed the automatic queue". If
+                # videos failed during it, the latch stays so the retry has work to do:
+                # clearing it here is what made `raise self.retry()` a no-op, which then
+                # recorded SUCCESS while the log line said "Videos failed, retry".
+                if not failed:
+                    self._reset_auto()
                 break
 
             # PHY6: the hourly ceiling. Spacing keeps requests apart but does not bound

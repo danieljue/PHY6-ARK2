@@ -98,8 +98,9 @@ def test_an_old_heartbeat_is_a_corpse(monkeypatch):
 
 
 def test_the_boundary_clears_and_just_under_it_does_not(monkeypatch):
-    """Thirty minutes without a heartbeat is the line; a running task writes every few
-    seconds, so nothing legitimate sits anywhere near it."""
+    """The line is STALE_SECONDS; a running task writes every few seconds, so nothing
+    legitimate sits near it -- except a pause, which is why the constant is above one.
+    """
     fresh = _Manager([_record()], age=TaskManager.STALE_SECONDS - 1)
     _writes(monkeypatch, fresh)
     assert fresh.is_pending(_Named()) is True
@@ -179,3 +180,16 @@ def test_a_message_without_a_timestamp_cannot_testify(monkeypatch):
     _fake_archivist(monkeypatch, {"messages": ["Downloading"]})
 
     assert TaskManager()._heartbeat_age(TASK_ID, TASK) is None
+
+
+def test_the_stale_threshold_is_longer_than_a_legal_pause():
+    """A run that draws a human pause announces it once and then sleeps.
+
+    PAUSE_MAX is 45 minutes and the announcement is a single progress write, so any
+    threshold at or below it turns a healthy, resting run into a corpse -- and a corpse
+    is exactly what lets a second download run start beside the first. Keeping the two
+    constants tied by a test stops a future tweak to either from re-opening that hole.
+    """
+    from download.src.evasion import PAUSE_MAX
+
+    assert TaskManager.STALE_SECONDS > PAUSE_MAX

@@ -108,9 +108,11 @@ class TaskManager:
 
     # How long a PENDING record may go without a progress message before it is treated as
     # abandoned. A running task writes one every few seconds, so the gap between "busy" and
-    # "dead" is enormous and a half hour cannot mistake one for the other -- while still
-    # being far shorter than the hours a wedged queue costs.
-    STALE_SECONDS = 1800
+    # "dead" is enormous -- but a legal long pause is longer still: Evader draws a human
+    # pause of up to 45 minutes (PAUSE_MAX) and announces it once at the start, so a
+    # threshold below that would declare a healthy, resting run dead and let a second run
+    # start beside it. The invariant is enforced by test_stale_pending.
+    STALE_SECONDS = 3600
 
     def _heartbeat_age(self, task_id, task_name):
         """Seconds since this task last reported progress, or None if it never did.
