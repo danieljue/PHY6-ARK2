@@ -74,12 +74,12 @@ const Login = () => {
 
   return (
     <>
-      <title>TA | Welcome</title>
+      <title>PHY6 ARK2</title>
       <Colours />
       <div className="boxed-content login-page">
-        <img alt="tube-archivist-logo" />
-        <h1>Tube Archivist</h1>
-        <h2>Your Self Hosted YouTube Media Server</h2>
+        <img alt="PHY6 ARK2" />
+        <h1>PHY6 ARK2</h1>
+        <h2>A private archive that answers questions</h2>
 
         {errorMessage !== null && (
           <p className="danger-zone">

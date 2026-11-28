@@ -43,4 +43,4 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Run unit tests
-        run: pytest backend
+        run: pytest backend mcp/tests

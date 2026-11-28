@@ -1,268 +1,162 @@
-# PHY6 ARK2
+<div align="center">
 
-A fork of [TubeArchivist](https://github.com/tubearchivist/tubearchivist), taken from
-**v0.6.0**.
+<img src="assets/ark2-hero.svg" alt="PHY6 ARK2 — a private video archive that answers questions" width="900">
 
-TubeArchivist is a self-hosted YouTube archive: subscribe to channels, download with
-yt-dlp, index the metadata in Elasticsearch, and search and play it all offline. That
-design, the UI and the great majority of this code are the TubeArchivist project's work.
+**A private video archive that answers questions — and tells you the second it was said.**
 
-This fork is built for a different question. TubeArchivist asks *how do I get everything
-a channel ever published*; this archive asks *how do I get the right part of it, prove
-what I have, find the second a sentence was spoken, and leave a traffic pattern that
-looks like a person rather than a machine*. Everything below is a consequence of that.
+</div>
 
-**Not affiliated with the TubeArchivist project.** Do not report bugs in this fork
-upstream — open them here. Upstream's documentation at
-[docs.tubearchivist.com](https://docs.tubearchivist.com/) still describes the UI.
+ARK2 keeps a copy of the videos you chose to keep, and makes that copy *answerable*. Ask it
+what was said about valve lash and it comes back with the sentence, the exact second, and a
+link that starts playback there — including for the multi-hour streams YouTube never
+captioned, because ARK2 can transcribe them itself on your own GPU.
+
+It is built on [TubeArchivist](https://github.com/tubearchivist/tubearchivist) v0.6.0 and it
+is not upstream: subscriptions, downloads, playback and playlists are that project's work.
+Everything below is what this fork adds, and every row says whether it runs today.
 
 ---
 
-## How this fork differs
+## What this fork does that the upstream does not
 
-| Concern | TubeArchivist v0.6.0 | This fork |
+| Capability | What it means | Status |
 | --- | --- | --- |
-| Acquisition policy | rescan subscriptions, add everything to the queue, download as fast as the worker allows | a hard per-hour ceiling, one voice towards YouTube at a time, jitter that escalates when YouTube pushes back, and a disk floor that refuses to start rather than fill the pool |
-| Queue control | `pending` / `ignore` | integer priority tiers on top of status: keyword rules assign small values, an operator bump assigns an epoch value that always wins, and every action is verifiable from the API |
-| Searching what was *said* | titles and metadata | captions and comments, each hit carrying the second it was spoken and a link that lands on it |
-| Citation accuracy | the start of a 5-cue caption chunk | per-cue offsets, so a link points at the sentence, not at the chunk it happens to live in |
-| Videos with no captions | invisible to search, silently | a transcription queue drained by a separate GPU worker; results are added as a new track and existing captions are never touched |
-| Knowing what search can reach | not exposed | a coverage report: how much of the archive is captioned, by source, per channel |
-| Honest task state | a run that dies can sit in the UI looking alive | every run records why it stopped, a refused write is never reported as a success, abandoned runs are reconciled instead of displayed |
-| Portability | metadata lives in Elasticsearch | yt-dlp `.info.json` sidecars written next to the media at download time by the same serializer the bulk export uses — the format is stable, the bytes are not: a later export re-reads the document, which by then carries the subtitle track an ASR transcription added and refreshed stats |
-| Operations | `docker compose up` | a health-gated deploy with automatic rollback and a DB snapshot per deploy, a disk guard, backup rotation, a re-installable ops bundle |
-| API hardening | ids are concatenated into Elasticsearch paths | ids are validated before they reach a path, unreadable parameters are 400s rather than 500s, and the log tail is admin-only |
+| **Search the speech** | Captions and comments, not just titles. Each hit carries the second it was spoken, whether that second is exact or approximate, and a link that plays from there. | **shipped** |
+| **Caption the streams** | A video with no caption track can be transcribed locally by a GPU worker; the result is added as a new track and an existing caption is never overwritten. | **shipped** (queue, API, UI; the worker is yours to run) |
+| **Know what is reachable** | A coverage report: captioned vs silent, by caption source, so "nothing was said about it" can be distinguished from "no transcript exists yet". | **shipped** |
+| **Pace the acquisition** | A per-hour ceiling, one voice towards YouTube at a time, jitter that backs off when pushed, and a disk floor that refuses to start rather than fill the pool. | **shipped** |
+| **Leave through somewhere else** | The stack can egress through a VPN tunnel rather than the house, with a leak guard that stops the tier if the tunnel drops. | **ops scripts shipped**; the compose wiring is per deployment |
+| **Say what it did** | Every run records why it stopped — allowance spent, disk floor, stop pressed, YouTube pushing back — and a refused write is never reported as success. | **shipped** |
+| **Survive its own operations** | Health-gated deploys with automatic rollback, a database snapshot per deploy, and backups that carry a manifest of counts and hashes a restore verifies. | **shipped** |
+| **Be readable by an agent** | A small MCP server exposes search-the-speech, transcripts, comments, coverage and pacing as tools. | **shipped** (`mcp/`) |
+| **Semantic search** | Vector search across transcripts, so "what did they say about *this idea*" need not share my words. | **roadmap** |
 
-## Acquisition, deliberately paced
+## Ask it what was said
 
-The default behaviour of a download worker is to fetch as fast as it can, which is both
-the loudest thing an archive can do and, on a large channel, the fastest way to a 429 that
-stops everything for hours. Three mechanisms bound it:
-
-- **A per-hour ceiling** (fixed window, so the allowance really does come back at the
-  hour). When it is spent the run stops and leaves the queue exactly as it was — nothing
-  is marked ignored, and the next hour picks up where this one stopped.
-- **A single gate towards YouTube.** Every task that speaks to YouTube takes it first —
-  the download loop, the subtitle sweep, the comment fetcher — so however many celery
-  slots are busy, the traffic leaves as one request sequence with no overlaps. It is held
-  per unit of work (one video, one comment thread), not per run, so a long run cannot
-  starve the sweeps and the interleaving looks like a person moving between videos.
-- **Escalating jitter.** The delay between requests grows with consecutive failures and
-  decays on success; when the penalty keeps climbing the run *stops* rather than
-  hammering a service that is already refusing it.
-
-And a fourth floor that has nothing to do with YouTube: **the disk budget**. A byte floor
-and a percentage floor are checked before a run starts and again before every single
-video, because an Elasticsearch index flips to read-only at its flood-stage watermark and
-a download that eats the last few hundred GB takes the whole stack down with it.
-
-## Queue priority you can prove
-
-`status` alone cannot express "run these twenty next" without throwing the rest away.
-Every download row carries an integer `dl_priority`:
-
-- `0` / missing — no opinion, the configured strategy decides as it always did
-- small integers — assigned by keyword rules (say, `600` for a topic), so matching videos
-  drift to the front of the strategy's order without displacing an explicit choice
-- epoch-sized integers — an operator bump, always larger than any rule value, so a bump
-  always wins
-
-The API exposes `top`, `set` and `clear` over either an id list or a filter, plus the
-rules themselves; and a page of the queue can be fetched in the same order the bump would
-use, so "I moved these to the top" is a claim the API can be asked to confirm.
-
-## Answers, not just titles
-
-- `GET /api/said/?q=<phrase>` — phrase search over caption text, returning video,
-  timestamp and a ready-to-play link per hit.
-- `GET /api/comments/search/` — comments by text or author, with the thread they belong
-  to.
-- `GET /api/transcript/?video=<id>` — one video's full track, ordered and bounded, for
-  the transcript panel.
-- `GET /api/coverage/` — captioned vs silent videos, by caption source, overall or per
-  channel.
-- `GET /api/queue/stats/`, `GET /api/queue/pacing/` — a six-figure queue summarised, and
-  the two numbers that explain its speed: the hourly allowance and whether the gate is
-  held.
-
-**Why the cue map exists.** A caption document holds five cues glued together and carries
-only the first cue's start, so a citation is the start of the *chunk*: ask about a line
-said at 00:04:30 in a chunk that begins 00:04:11 and the link is 19 seconds early.
-Re-cutting to one document per cue would fix the citation and break phrase search across
-cue boundaries ("torque on the barrel nut" routinely spans two cues). So the chunks stay
-as they are and each document gains two small integer arrays — where each cue starts, and
-where it sits in the text — which makes citations exact at no cost to search.
-
-## Videos with no caption track
-
-The browser cannot run whisper and the machine that can is not reachable from the app, so
-a request is a row in Elasticsearch: the UI writes it, the transcription worker claims it,
-and both sides can see what happened without either holding a connection to the other. The
-result is added as a subtitle track tagged with its source; a video that already has
-captions is never touched.
-
-## An honest task layer
-
-Every background run keeps a record that says what it was doing, what it finished, and —
-when it stops early — why: allowance spent, disk floor reached, YouTube pushing back,
-abandoned by a restart. A write that was refused is never reported as a success. A run
-whose worker died is reconciled at startup instead of being displayed as alive. This
-matters more than it sounds: an archive that cannot tell you it stopped is an archive you
-have to babysit.
-
-## Deploying it
-
-`deploy/` holds the operational side. Site-specific values — host, directories, dataset,
-backup path — live in `deploy/ops/ops.env`, which is **git-ignored**; only
-`deploy/ops/ops.env.example` is tracked. Nothing here hard-codes a hostname.
-
-- `deploy/ops/redeploy.sh` — build, snapshot the database, recreate the web tier behind a
-  health gate, then verify; a container that comes up **unhealthy** is rolled back
-  automatically, a failed verify sweep is not — it exits non-zero with the failing
-  checks named and leaves the new image live. Every outcome is recorded.
-- `deploy/ops/phy6-disk-guard.sh` — the host-side counterpart of the in-app disk budget
-- `deploy/ops/beat-backup.sh` — rotating backups with a naming scheme you can parse
-- `deploy/ops/cue-map.sh` — rebuilds cue maps for tracks that predate them
-- `deploy/ops/install-ops.sh`, `quarantine.sh` — install the units, and move media aside
-  instead of deleting it
-
-### Upgrading an existing archive
-
-The schema travels with the image; the shell around it does not.
-
-```sh
-bash deploy/ops/redeploy.sh --status      # what is live, the anchors, the recent runs
-bash deploy/ops/redeploy.sh --push        # push committed work, build, deploy
-sudo sh deploy/ops/cue-map.sh             # only for videos the cue pass has not seen
+```
+GET /api/said/?q=barrel+nut+torque&limit=2
 ```
 
-Migrations are planned before anything is recreated (`migrate --plan` inside the new
-image). An empty plan deploys; a plan that carries operations stops the deploy and prints
-them — re-run with `--schema-ok`, which snapshots the database first. A mapping change on
-a `ta_*` index is reindexed once at startup and the move is logged
-(`reindex … moved created/total`), so "it upgraded" is a line, not a guess. `cue-map.sh`
-is bounded and resumable and marks each video it finishes; without it citations are
-chunk-accurate rather than sentence-accurate, and nothing else depends on it. The worker
-tier rolls only when it is idle — if the queue was busy, the web tier is current and the
-worker is one build behind until `redeploy.sh --worker` runs.
-
-### Rolling back
-
-```sh
-bash deploy/ops/redeploy.sh --rollback                     # newest keep-* anchor
-bash deploy/ops/redeploy.sh --rollback keep-<sha>-<stamp>  # a named one
+```json
+{
+  "query": "barrel nut torque",
+  "relaxation": "phrase",
+  "count": 2,
+  "hits": [
+    { "title": "5 Mistakes To Avoid When Building An AR-15",
+      "start": "00:07:12", "precision": "cue", "link": "/video/YjUKaoZxtkc?t=432" }
+  ]
+}
 ```
 
-It retags the anchor as the running tag, mirrors **that image's** SPA over the host mount,
-recreates `ta`, waits for healthy, runs the same verify sweep, and rolls the worker only
-if the queue is idle. What it cannot do is un-migrate: if the bad deploy advanced the
-schema, the old code now runs against a newer database. Each deploy snapshots the database
-before it recreates (`$STACK_DIR/backups/db.sqlite3.*@<sha>`, integrity-checked), and
-restoring one is a deliberate manual act — stop the app, restore the file, then roll the
-image back. Nothing deletes a `keep-*` tag except `--gc`, which keeps five.
+`precision: "cue"` means the archive located the exact sentence inside a caption chunk;
+`"chunk"` means the phrase is somewhere in a five-cue passage, and the UI shows it with a ≈
+rather than pretending to a second it does not know. That distinction is the whole design:
+a caption document holds five cues glued together and only the first one's timestamp, so
+naively "the start of the matching document" is a citation that is routinely twenty seconds
+early. ARK2 stores the offset of every cue inside the chunk, which keeps phrase search
+across cue boundaries working *and* makes the second exact.
 
-### API tokens
+In the archive this was built against: **238,225 videos indexed, 204,808 with a caption
+track (86%), 33,417 silent — and 1,322 of those transcribed locally**, which is why the
+silent ones were the interesting number to chase.
 
-One token per user, sent as `Authorization: Token <key>` — scripted clients use it instead
-of the session cookie, which is what a browser keeps.
+## Captions for the streams nobody captioned
 
-```sh
-# read the token, creating it only if the user has none
-docker exec ta-v060 python manage.py shell -c \
-  "from rest_framework.authtoken.models import Token; \
-   from django.contrib.auth import get_user_model; \
-   u = get_user_model().objects.get(username='admin'); \
-   print(Token.objects.get_or_create(user=u)[0].key)"
+Conference talks, three-hour live streams and old uploads frequently have no track at all,
+and no amount of search over metadata will find the sentence you remember. The archive
+exposes a transcription request; a worker with a GPU claims it, transcribes it, and writes
+the result back as a new subtitle track tagged with its source. Nothing about the original
+captions is touched, and nothing breaks if no worker is running — requests simply wait.
 
-curl -s -H "Authorization: Token <key>" http://localhost:8000/api/coverage/ | head -c 200
+## It paces itself
+
+An archive that downloads as fast as it can is both the loudest thing on the network and
+the quickest way to a 429 that stops everything. Three mechanisms bound it: a per-hour
+ceiling (spent allowance stops the run and leaves the queue intact), a single gate that
+every YouTube-touching task takes first, and jitter that grows with failures and stops the
+run when the penalty keeps climbing. A fourth floor has nothing to do with YouTube: the disk
+budget is checked before a run and before every video, because a full volume takes the
+index read-only and the whole stack down with it.
+
+## Built for agents
+
+The point of the archive is that an agent can *use* it without touching YouTube and without
+guessing. `mcp/ark2_mcp.py` is a stdio MCP server — no SDK, one dependency — that exposes:
+
+| Tool | Returns |
+| --- | --- |
+| `search_transcripts` | the sentence, the second, the precision, a link |
+| `search_videos` | which videos exist on a topic |
+| `get_transcript` | the full track, segmented and timestamped |
+| `search_comments` | comment text and commenters, ranked by likes |
+| `coverage` | how much of the archive a transcript search can reach |
+| `queue_pacing` | whether it is acquiring now, and why not |
+| `transcribe_request` | queued local transcription of a silent video |
+
+```jsonc
+// mcp.json / claude_desktop_config.json
+{ "mcpServers": { "ark2": {
+    "command": "python", "args": ["/path/to/mcp/ark2_mcp.py"],
+    "env": { "ARK2_URL": "http://archive.lan:8000", "ARK2_TOKEN_FILE": "/path/to/token" }
+} } }
 ```
 
-An admin session can also read it with `GET /api/appsettings/token/` and revoke it with
-`DELETE` on the same path. Keep the key in the environment or a file, never in a command
-line: `deploy/ops/verify-new-api.sh` reads `TA_API_TOKEN` / `TA_API_TOKEN_FILE` and revokes
-only the token it minted itself, which is the whole point of it no longer sweeping the
-table. `/api/health/` is the unauthorised exception; everything else answers 401 without a
-session or a token.
+What that makes possible, in the shape a research agent actually gets asked for:
 
-## Also hardened in this fork
+> *"Find me the tips and tricks for rebuilding a small-block engine, and make a list of the
+> tools and parts I'd need to buy — specific to my engine."*
 
-- ids are validated before they are used to build an Elasticsearch path
-- unreadable parameters (`?from=abc`, a non-integer `size`, a zero page size) answer 400
-  with a sentence instead of 500 with a traceback
-- CORS is limited to the configured origins plus extension origins of a well-formed
-  shape (`chrome-extension://<32 characters a–p>`) — that shape admits **any** installed
-  extension, not just the companion one, so `TA_EXTENSION_ORIGINS` is how a deployment
-  narrows it to an explicit list
-- boolean switches read `0`, `false`, `no` and `off` as off
-- the log tail is admin-only; the log viewer page filters and can show warnings only
-- responses tolerate documents written by older versions: a missing field is not a crash
+The agent searches transcripts (`search_transcripts`), follows the hits to full tracks
+(`get_transcript`), pulls part numbers out of the sentences and the comments
+(`search_comments`), and gives back a list where every line carries a timestamped link a
+human can check. No YouTube request is made, no API key is spent, and the citation is to a
+file this machine holds.
 
-None of this changes the API shapes upstream clients already use.
+## Roadmap
 
-## What is unchanged
+Labelled honestly: none of this exists yet.
 
-Subscriptions, yt-dlp downloads and format selection, playback and progress tracking,
-playlists, comments, SponsorBlock, per-channel settings, user roles, backup/restore,
-import of existing media, and the Jellyfin/Plex integrations are upstream's work and
-behave as upstream documents them.
+- **Acquisition from anywhere.** Ingest from local disk without a yt-dlp run; then any source
+  a yt-dlp-style extractor reaches (Rumble, X, TikTok, …) as first-class channels.
+- **Search that is not literal.** Vector search over transcripts for questions that do not
+  share the archive's words, kept beside the exact-phrase path rather than replacing it.
+- **A UI refresh.** The interface is upstream's; it deserves to look like what this has
+  become.
+- **Bookmarks over REST.** Save a video or a moment in it, addressable by API so an agent or
+  a script can file something for later.
+- **Media tools on the copy you own.** Export a clip, downsize for space, extract mp3, make
+  a gif, and cull the video stream from audiobook-style videos — keep the audio track and a
+  still frame, reclaim the rest.
 
-## Installing
+## Operate it
 
-Use upstream's [installation docs](https://docs.tubearchivist.com/installation/docker-compose/)
-as the baseline: the stack is still TubeArchivist + Elasticsearch + Redis in Docker, and
-the environment variables are the same. What differs:
+Upstream's [installation docs](https://docs.tubearchivist.com/) remain the baseline: Django
++ Elasticsearch 9 + Redis, environment variables unchanged. What differs lives in
+`deploy/` — a health-gated `redeploy.sh` with rollback, `beat-backup.sh`, a disk guard, a
+cue-map rebuild, and `ops.env.example` for site values (only the example is tracked).
+[`deploy/README.md`](deploy/README.md) covers upgrading an existing archive, rolling back
+(and what a rollback cannot undo), and minting an API token.
 
-- **Elasticsearch 9.** This line of the fork is developed against ES 9 — use the image
-  named in `docker-compose.yml`.
-- **Site values go in `deploy/ops/ops.env`**, not in compose and not in the tree. Copy
-  `ops.env.example` and fill it in.
-- `TA_PASSWORD` and `ELASTIC_PASSWORD` may be suffixed with `_FILE` to read them from
-  secrets, as upstream and Elasticsearch both support.
-- The fork adds its own indexes (caption cue arrays, the transcription queue). The core
-  `ta_*` indexes are created and migrated on startup; `ta_asr_queue` and
-  `phy6_queue_rule` are created lazily the first time something writes to them, so they
-  do not exist on an archive that has never queued a transcription or a priority rule.
-  The cue arrays are not an index but two integer arrays on each caption document, filled
-  by a CLI pass (`manage.py precise_captions`, wrapped by `deploy/ops/cue-map.sh`) —
-  until it has run over a video, its citations start at the chunk, not the sentence.
+The gate that keeps this honest: `black`, `isort`, `flake8`, `codespell` and 748 backend
+tests, plus eslint/tsc/vitest on the frontend. CI runs it on every push.
 
-### Environment variables added by this fork
+## Limitations
 
-| Variable | Meaning | Default |
-| --- | --- | --- |
-| `PHY6_MIN_FREE_TB` | absolute free-space floor before a download may start | `1.0` |
-| `PHY6_MIN_FREE_PCT` | percentage floor of the media filesystem | `3.0` |
-| `PHY6_WARN_TB` | log a warning below this, but keep running | `1.5` |
-| `TA_SECRET_KEY` | override the session signing key independently of the password | derived |
-| `TA_EXTENSION_ORIGINS` | extra browser-extension origins allowed by CORS | none |
-
-`downloads.videos_per_hour` in the app's config sets the hourly ceiling; `0` turns the
-ceiling off.
-
-## Known limitations
-
-- This fork tracks upstream **v0.6.0**. It is not a drop-in replacement for later
-  upstream releases, and patches from either side will conflict.
-- Every yt-dlp limitation applies: if yt-dlp cannot extract or fetch it, neither can this.
-- Codec compatibility is whatever your browser supports; set a compatible download format
-  before the queue grows.
-- The transcription queue needs a separate worker with whisper installed. Without one,
-  requests simply accumulate as rows — nothing fails, nothing claims them.
-- Caption coverage depends on what YouTube offered; a video with no track and no
-  transcription request stays silent, and `/api/coverage/` is how you find it.
-
-## Common errors
-
-`vm.max_map_count` too low, Elasticsearch volume permissions, read-only indices at the
-flood-stage watermark, `error setting rlimit` under nested virtualisation — all of these
-are documented by upstream and unchanged here: [docs.tubearchivist.com](https://docs.tubearchivist.com/).
+- Tracks upstream **v0.6.0**; it is not a drop-in for later upstream releases.
+- Every yt-dlp limitation applies.
+- Caption coverage depends on what YouTube offered plus what you transcribed.
+- The transcription queue needs a worker with whisper; without one, requests wait.
+- The MCP server is a thin projection of the REST API — if the API refuses a request, the
+  tool returns the refusal, not a guess.
 
 ## Licence and attribution
 
-GPL-3.0, the same licence as upstream — see [LICENSE](LICENSE). TubeArchivist is the work
-of Simon and its contributors; the application, the UI and the API design are theirs. This
-fork's contributions are the acquisition controls, the priority layer, the caption and cue
-subsystems, the transcription queue, the sidecar writer, the operational scripts, and the
-hardening described above.
+GPL-3.0 — see [LICENSE](LICENSE). TubeArchivist is the work of Simon and its contributors;
+the application, the UI and the API design are theirs, and upstream's documentation still
+describes most of what you see. This fork's contributions are the caption/cue subsystem, the
+transcription queue, the acquisition controls, the priority layer, the backup manifest, the
+operational scripts, the MCP server, and the hardening described above.
 
-![Tube Archivist](assets/tube-archivist-front.jpg?raw=true "Tube Archivist UI")
+Not affiliated with the TubeArchivist project. Bugs belong here; upstream release notes
+describe a different tree.
