@@ -58,7 +58,10 @@ repos:
     rev: v4.0.0-alpha.8
     hooks:
       - id: prettier
-        entry: npm run --prefix ./frontend format
+        # format:check, not format: `prettier --write .` rewrites the whole frontend from a
+        # hook with pass_filenames: false, so a one-line python commit reformats files it
+        # never touched and the gate reports "files were modified" instead of a diff.
+        entry: npm run --prefix ./frontend format:check
         pass_filenames: false
   - repo: local
     hooks:

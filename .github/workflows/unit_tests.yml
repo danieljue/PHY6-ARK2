@@ -1,12 +1,22 @@
 name: python_unit_tests
 
 on:
+  # A dependency bump, a pytest config change or a Dockerfile edit can break these tests
+  # without touching a .py file, and none of them used to start a run.
   push:
     paths:
       - '**/*.py'
+      - '**/requirements*.txt'
+      - 'pytest.ini'
+      - 'Dockerfile'
+      - '.github/workflows/unit_tests.yml'
   pull_request:
     paths:
       - '**/*.py'
+      - '**/requirements*.txt'
+      - 'pytest.ini'
+      - 'Dockerfile'
+      - '.github/workflows/unit_tests.yml'
 
 permissions:
   contents: read

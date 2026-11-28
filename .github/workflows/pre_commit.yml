@@ -19,20 +19,22 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Set up Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version-file: frontend/.nvmrc
 
       - name: Install frontend dependencies
         run: |
           cd frontend
-          npm install
+          # npm ci installs exactly the lockfile under review; npm install may rewrite it,
+          # and the prettier hook then sees a changed file it did not cause.
+          npm ci
 
       - name: Cache pre-commit environment
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cache/pre-commit
@@ -42,7 +44,9 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install pre-commit
+          # Pinned to the version the repo pins, so a pre-commit release cannot change
+          # stage or node-env semantics without a commit here.
+          pip install pre-commit==4.7.0
           pre-commit install
 
       - name: Run pre-commit

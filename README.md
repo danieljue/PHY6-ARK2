@@ -140,7 +140,11 @@ cue-map rebuild, and `ops.env.example` for site values (only the example is trac
 VPN of your choice (`deploy/ops/setup-vpn.sh`, then `deploy/ops/vpn-check.sh` to prove it).
 
 The gate that keeps this honest: `black`, `isort`, `flake8`, `codespell` and 748 backend
-tests, plus eslint/tsc/vitest on the frontend. CI runs it on every push.
+tests, plus `eslint` and `prettier --check` on the frontend. CI runs it on every push, and
+`deploy/ops/publish.sh` runs the same hooks locally before it will push anything.
+
+Not in the gate yet: `tsc --noEmit` passes today and `vitest` has no CI job, so neither is
+claimed here until a workflow actually runs them.
 
 ## Limitations
 
