@@ -4,8 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{% block title %}Archive{% endblock %} | PHY6 ARK2</title>
-    {# The theme file is the SPA's, so the shell inherits the colours this archive
-       already uses instead of inventing a second palette. #}
+    {% comment %}
+      The theme file is the SPA's, so the shell inherits the colours this archive already
+      uses instead of inventing a second palette.
+    {% endcomment %}
     <link rel="stylesheet" href="/css/dark.css" />
     <link rel="stylesheet" href="{% static 'ui/ui.css' %}" />
   </head>

@@ -197,6 +197,20 @@ def test_the_switch_is_not_a_get(client, staff, stubbed):
     assert stubbed.set == []
 
 
+def test_no_template_comment_leaks_onto_the_page(client, staff, stubbed):
+    """Django reads `{# ... #}` as a comment on one line only; the same syntax wrapped
+    across two lines renders as text, and a page that shows its own source comments is a
+    page nobody reviewed. This was live for one deploy -- the rail displayed the note
+    about CSRF tokens -- so it is pinned rather than remembered."""
+    client.force_login(staff)
+
+    body = client.get(reverse("ui:queue")).content.decode()
+
+    assert "{#" not in body
+    assert "#}" not in body
+    assert "{%" not in body
+
+
 def test_a_non_administrator_cannot_flip_it(client, plain, stubbed):
     client.force_login(plain)
 

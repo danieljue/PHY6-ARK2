@@ -3,8 +3,10 @@
   <h2>Automatic downloads</h2>
   <p class="switch-state"><strong>{% if auto_enabled %}ON{% else %}OFF{% endif %}</strong></p>
 
-  {# A form, not a fetch: it works with scripting off, carries the CSRF token Django
-     already issued, and redirects so a reload cannot re-submit it. #}
+  {% comment %}
+    A form, not a fetch: it works with scripting off, carries the CSRF token Django
+    already issued, and redirects so a reload cannot re-submit it.
+  {% endcomment %}
   {% if can_flip %}
     <form method="post" action="{% url 'ui:queue_auto' %}">
       {% csrf_token %}
