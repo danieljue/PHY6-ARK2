@@ -1,6 +1,7 @@
 from os import environ
 
 import ldap
+from common.src.env_settings import env_flag
 from django_auth_ldap.config import LDAPSearch
 
 AUTH_LDAP_SERVER_URI = environ.get("TA_LDAP_SERVER_URI")
@@ -68,7 +69,7 @@ AUTH_LDAP_USER_ATTR_MAP = {
     "email": AUTH_LDAP_USER_ATTR_MAP_EMAIL,
 }
 
-if bool(environ.get("TA_LDAP_DISABLE_CERT_CHECK")):
+if env_flag("TA_LDAP_DISABLE_CERT_CHECK"):
     # pylint: disable=global-at-module-level
     global AUTH_LDAP_GLOBAL_OPTIONS
     AUTH_LDAP_GLOBAL_OPTIONS = {

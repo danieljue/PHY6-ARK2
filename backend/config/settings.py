@@ -170,7 +170,9 @@ elif _login_auth_mode == "ldap":
 elif _login_auth_mode == "forwardauth":
     from .fwd_auth_settings import *  # noqa: F403 F401
 
-    AUTHENTICATION_BACKENDS = ("django.contrib.auth.backends.RemoteUserBackend",)
+    AUTHENTICATION_BACKENDS = (
+        "user.src.remote_user_auth.TrustedProxyRemoteUserBackend",
+    )
     MIDDLEWARE.append("user.src.remote_user_auth.HttpRemoteUserMiddleware")
 elif _login_auth_mode == "ldap_local":
     AUTHENTICATION_BACKENDS = (
@@ -187,7 +189,9 @@ else:
     if env_flag("TA_ENABLE_AUTH_PROXY"):
         from .fwd_auth_settings import *  # noqa: F403 F401
 
-        AUTHENTICATION_BACKENDS = ("django.contrib.auth.backends.RemoteUserBackend",)
+        AUTHENTICATION_BACKENDS = (
+            "user.src.remote_user_auth.TrustedProxyRemoteUserBackend",
+        )
         MIDDLEWARE.append("user.src.remote_user_auth.HttpRemoteUserMiddleware")
 
 # Internationalization
@@ -214,6 +218,44 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_URL = "/login/"
 LOGOUT_REDIRECT_URL = "/login/"
+
+# Transport/cookie hardening is opt-in, because the in-tree deployment serves plain
+# HTTP: turning SECURE_* on unconditionally would mark every cookie Secure over a
+# scheme that never delivers it, and nobody could log in. TA_HTTPS=1 declares "this
+# instance is reached over TLS", directly or through a proxy that sets
+# X-Forwarded-Proto. Remember-me sessions last a year, so the flags matter here.
+
+
+def https_cookie_settings(enabled: bool) -> dict:
+    """SECURE_*/cookie settings for a TLS deployment, or the plain-HTTP defaults."""
+    if not enabled:
+        return {
+            "SECURE_PROXY_SSL_HEADER": None,
+            "SESSION_COOKIE_SECURE": False,
+            "CSRF_COOKIE_SECURE": False,
+            "SESSION_COOKIE_HTTPONLY": True,
+            "SESSION_COOKIE_SAMESITE": "Lax",
+            "CSRF_COOKIE_SAMESITE": "Lax",
+            "SECURE_REFERRER_POLICY": "same-origin",
+        }
+    return {
+        # Trust the proxy's scheme header so Django knows the request was TLS.
+        "SECURE_PROXY_SSL_HEADER": ("HTTP_X_FORWARDED_PROTO", "https"),
+        "SESSION_COOKIE_SECURE": True,
+        "CSRF_COOKIE_SECURE": True,
+        "SESSION_COOKIE_HTTPONLY": True,
+        "SESSION_COOKIE_SAMESITE": "Lax",
+        "CSRF_COOKIE_SAMESITE": "Lax",
+        "SECURE_REFERRER_POLICY": "same-origin",
+    }
+
+
+def https_cookie_settings_from_env() -> dict:
+    """The settings this deployment should run with, from TA_HTTPS."""
+    return https_cookie_settings(env_flag("TA_HTTPS"))
+
+
+globals().update(https_cookie_settings_from_env())
 
 # Cors needed for browser extension
 # background.js makes the request so HTTP_ORIGIN will be from extension

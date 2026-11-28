@@ -86,7 +86,9 @@ class EnvironmentSettings:
     ES_SNAPSHOT_DIR: str = str(
         environ.get("ES_SNAPSHOT_DIR", "/usr/share/elasticsearch/data/snapshot")
     )
-    ES_DISABLE_VERIFY_SSL: bool = bool(environ.get("ES_DISABLE_VERIFY_SSL"))
+    # Read as a switch: ES_DISABLE_VERIFY_SSL=0 must not turn certificate
+    # verification off, which is what bool("0") would do.
+    ES_DISABLE_VERIFY_SSL: bool = env_flag("ES_DISABLE_VERIFY_SSL")
 
     def get_cache_root(self):
         """get root for web server"""
