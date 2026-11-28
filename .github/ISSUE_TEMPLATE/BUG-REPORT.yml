@@ -1,38 +1,75 @@
 name: Bug Report
-description: File a bug report
+description: Report a defect in this fork's build
 title: "[Bug]: "
 
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to help improve this project! Please read the [how to open an issue](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#how-to-open-an-issue) guide carefully before continuing.
+        This repository is a **fork built on TubeArchivist v0.6.0**, not the upstream
+        project. Upstream release notes, version numbers and issue threads do not describe
+        this tree: a report that quotes "the latest TubeArchivist release" cannot be
+        triaged here, because no such release exists for this build.
+
+        Please search this repository's issues for the same symptom before filing.
 
   - type: checkboxes
-    id: latest
+    id: scope
     attributes:
-      label: "I've read the documentation"
+      label: Scope
       options:
-        - label: I'm running the latest version of Tube Archivist and have read the [release notes](https://github.com/tubearchivist/tubearchivist/releases/latest).
+        - label: This is a defect in this fork's build, not a question about upstream TubeArchivist and not a yt-dlp bug (if yt-dlp cannot fetch it, neither can this).
           required: true
-        - label: I'm [beta testing](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#beta-testing) and am running the latest unstable build. 
-        - label: I have read the [how to open an issue](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#how-to-open-an-issue) guide, particularly the [bug report](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#bug-report) section. I've double checked that I don't open a yt-dlp issue here.
+        - label: I have searched this repository's issues for the same symptom.
           required: true
 
   - type: input
-    id: os
+    id: build
     attributes:
-      label: Operating System
-      description: On what operating system are you running Tube Archivist on?
-      placeholder: ex. Linux, Unraid, Synology...
+      label: Deployed build
+      description: |
+        The commit or image tag this deployment actually runs. From the install directory:
+        `git rev-parse --short HEAD`, or the tag printed as "deployed <sha>" by the last
+        deploy run. A version number taken from upstream's releases does not identify this
+        build and will be asked for again.
+      placeholder: e.g. 837ac839, or phy6-archive:<tag>
+    validations:
+      required: true
+
+  - type: input
+    id: es
+    attributes:
+      label: Elasticsearch version
+      description: From `GET /` against the cluster, or the image tag in your compose file.
+      placeholder: e.g. 9.5.5
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How is it deployed?
+      options:
+        - The compose file from this repository, unmodified
+        - A copy of it with local changes (describe them below)
+        - Something else (describe it below)
+    validations:
+      required: true
+
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      description: The operating system and container runtime running the stack.
+      placeholder: e.g. Linux, Docker 27; or a NAS appliance running Docker
     validations:
       required: true
 
   - type: textarea
     id: what-happened
     attributes:
-      label: Your Bug Report
-      value: "## Describe the bug\n\n## Steps To Reproduce\n\n## Expected behavior"
+      label: Your bug report
+      value: "## Describe the bug\n\n## Steps to reproduce\n\n## Expected behaviour\n\n## What happens instead"
     validations:
       required: true
 
@@ -40,17 +77,17 @@ body:
     id: logs
     attributes:
       label: Relevant log output
-      description: Please copy and paste any relevant Docker logs. Make sure the logs are created with [DJANGO_DEBUG](https://docs.tubearchivist.com/installation/env-vars/#django_debug) enabled. This will be automatically formatted into code, so no need for backticks.
+      description: |
+        Container logs with `DJANGO_DEBUG=True` set for the run that reproduced it.
+        Remove cookies, tokens and anything else secret before pasting.
       render: shell
     validations:
       required: true
 
   - type: textarea
+    id: else
     attributes:
       label: Anything else?
-      description: |
-        Links? References? Anything that will give us more context about the issue you are encountering!
-
-        Tip: You can attach images or log files by clicking this area to highlight it and then dragging files in.
+      description: Links, references, or a screenshot. Files can be dragged into this box.
     validations:
       required: false

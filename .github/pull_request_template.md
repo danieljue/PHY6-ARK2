@@ -1,8 +1,27 @@
-Thank you for taking the time to improve this project. Please take a look at the [How to make a Pull Request](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#how-to-make-a-pull-request) section to help get your contribution merged.
+This repository is a fork built on TubeArchivist v0.6.0. Changes that belong in
+TubeArchivist itself go to the upstream project; a pull request here is judged against this
+fork's behaviour, not upstream's.
 
-Last updated: 2026-06-23
+**Target branch:** `upgrade/v0.6.0`.
 
-You can delete this text before submitting. But keep the header and text below at the bottom of the PR description. Check the box, if you are a human.
+Please describe, in the body:
+
+- the defect or gap, and how you reproduced it;
+- what you changed and why that is the smallest fix;
+- which tests cover it.
+
+The gate that has to be green before merge (see `.pre-commit-config.yaml`):
+
+    black --check -l 88 backend
+    isort --check-only --profile black -l 88 backend
+    flake8 backend
+    codespell --quiet-level=2 backend
+    pytest backend
+
+Frontend changes additionally need `npm run lint`, `npx tsc --noEmit` and `npm test` in
+`frontend/`. A change that also reformats unrelated files will be asked to drop them.
+
+---
 
 ## I'm a human
 

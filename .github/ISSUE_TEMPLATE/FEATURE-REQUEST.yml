@@ -1,14 +1,24 @@
 name: Feature Request
-description: This Project currently doesn't take any new feature requests.
+description: This repository does not run a feature-request process
 title: "[Feature Request]: "
 
 body:
+  - type: markdown
+    attributes:
+      value: |
+        This fork is maintained as one deployment's tool, so it does not collect feature
+        requests. That is a statement about this repository only -- it says nothing about
+        what the upstream project accepts, and an upstream wish does not apply here.
+
+        If something is broken rather than missing, file a bug report instead: that is the
+        kind of report this repository acts on.
+
   - type: checkboxes
     id: block
     attributes:
-      label: "This project doesn't accept any new feature requests for the foreseeable future. There is no shortage of ideas and the next development steps are clear for years to come."
+      label: Acknowledgement
       options:
-        - label: I understand that this issue will be closed without comment.
+        - label: I understand this repository does not track feature requests and that this issue will be closed without discussion.
           required: true
-        - label: I will resist the temptation and I will not submit this issue. If I submit this, I understand I might get blocked from this repo.
+        - label: I understand that upstream TubeArchivist's roadmap, releases and discussions are not a reference for this build.
           required: true

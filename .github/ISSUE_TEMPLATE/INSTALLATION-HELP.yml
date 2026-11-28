@@ -1,35 +1,71 @@
-name: Installation Help
-description: There is an issue with installing or configuring Tube Archivist
+name: Installation or deployment problem
+description: The stack does not come up, or comes up wrong, from this repository's compose file
 title: "[Installation]: "
 
 body:
   - type: markdown
     attributes:
       value: |
-        This is most likely not the best place to ask for installation help. There is a helpful community on [Discord](https://github.com/tubearchivist/tubearchivist#connect).
+        This repository ships its own compose file and ops scripts, so a failure to deploy
+        from them is a defect worth reporting here. Say which build and which compose file
+        you used -- a stack assembled from somewhere else cannot be reproduced.
 
   - type: checkboxes
-    id: instructions
+    id: scope
     attributes:
-      label: Installation instructions
+      label: Scope
       options:
-        - label: I have read the [how to open an issue](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#how-to-open-an-issue) guide, particularly the [installation help](https://github.com/tubearchivist/tubearchivist/blob/master/CONTRIBUTING.md#installation-help) section.
+        - label: I deployed from this repository (its compose file and deploy/ directory), not from another project's instructions.
+          required: true
+        - label: I checked that Elasticsearch is 9.x and is running before the app starts.
           required: true
 
   - type: input
-    id: os
+    id: build
     attributes:
-      label: Operating System
-      description: On what operating system do you want to install Tube Archivist on?
-      placeholder: ex. Linux, Unraid, Synology...
+      label: Deployed build
+      description: The commit or image tag you deployed (`git rev-parse --short HEAD`, or the tag printed by the deploy).
+      placeholder: e.g. 837ac839
+    validations:
+      required: true
+
+  - type: input
+    id: es
+    attributes:
+      label: Elasticsearch version
+      description: From `GET /` on the cluster, or the image tag in your compose file.
+      placeholder: e.g. 9.5.5
+    validations:
+      required: true
+
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      description: Operating system and container runtime, plus anything unusual about storage (network share, SMB/NFS mount, permissions model).
+      placeholder: e.g. Linux, Docker 27, media on a network share
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where it fails
+      options:
+        - Containers will not start
+        - Containers start but the app is unreachable
+        - Elasticsearch will not come up or the app cannot reach it
+        - The app starts but the index setup fails
+        - Downloads never begin
+        - Something else (describe below)
     validations:
       required: true
 
   - type: textarea
     id: description
     attributes:
-      label: Your installation or setup question
-      placeholder: Describe your issue
+      label: Your report
+      value: "## What I ran\n\n## What I expected\n\n## What happened\n\n## What I already changed from the shipped compose file"
     validations:
       required: true
 
@@ -37,7 +73,9 @@ body:
     id: logs
     attributes:
       label: Relevant log output
-      description: Please copy and paste any relevant Docker logs. This will be automatically formatted into code, so no need for backticks.
-      render: Shell
+      description: |
+        `docker compose logs` for the services that failed, and the output of the deploy
+        script if you used one. Remove cookies, tokens and anything else secret.
+      render: shell
     validations:
       required: true
