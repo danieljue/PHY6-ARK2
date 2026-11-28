@@ -1886,3 +1886,181 @@ video:-webkit-full-screen {
   margin: 0.3rem 0 0;
   line-height: 1.4;
 }
+
+/* --- page with a status rail ------------------------------------------------
+   The rail exists so that things which happen *to* the page (a task starting, a
+   run finishing, a scan beginning) cannot move the thing being read. It holds
+   state; the main column holds work. Sticky, so the switch stays reachable while
+   the queue scrolls underneath -- the queue is the long part, and re-scrolling to
+   the top to pause something is how an operator loses their place.
+
+   minmax(0, 1fr) rather than 1fr: a grid column defaults to min-content, and one
+   wide row (a long title, a table) then widens the whole page instead of
+   scrolling inside its own column. */
+.page-with-rail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: 1.5rem;
+  align-items: start;
+  width: 92%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding-top: 1rem;
+}
+
+.page-with-rail .boxed-content {
+  width: 100%;
+  max-width: unset;
+  margin: 0;
+}
+
+.page-main {
+  min-width: 0;
+}
+
+.page-rail {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  font-size: 0.9rem;
+}
+
+/* Side rail versions of components that were built to sit inline and centred. */
+.page-rail .notification {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  text-align: left;
+}
+
+.page-rail .notification h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.page-rail .notification p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.page-rail .queue-stats {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  background-color: var(--highlight-bg);
+}
+
+.page-rail .queue-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.page-rail .queue-stats-big {
+  font-size: 1.3rem;
+}
+
+/* Narrow screens have no side. The switch goes first because it is the control
+   someone hunts for; the numbers follow the list, where they are reference
+   rather than a warning. */
+@media (max-width: 1100px) {
+  .page-with-rail {
+    grid-template-columns: minmax(0, 1fr);
+    width: 94%;
+  }
+
+  .page-rail {
+    position: static;
+    order: -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .page-rail > * {
+    flex: 1 1 15rem;
+  }
+}
+
+/* --- the automatic-download switch ----------------------------------------- */
+.auto-download {
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid var(--accent-font-dark);
+  background-color: var(--highlight-bg);
+}
+
+.auto-download.is-on {
+  border-left-color: var(--accent-font-light);
+}
+
+.auto-download-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.auto-download-label {
+  font-weight: 600;
+}
+
+.auto-download-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 46px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid var(--accent-font-dark);
+  border-radius: 999px;
+  background-color: transparent;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.auto-download-switch:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+
+.auto-download.is-on .auto-download-switch {
+  background-color: var(--accent-font-light);
+  border-color: var(--accent-font-light);
+}
+
+.auto-download-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: var(--accent-font-dark);
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease;
+}
+
+.auto-download.is-on .auto-download-knob {
+  transform: translateX(22px);
+  background-color: var(--main-bg);
+}
+
+.auto-download-state {
+  margin: 0.35rem 0 0;
+  letter-spacing: 0.03em;
+}
+
+.auto-download-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--accent-font-dark);
+}
+
+.auto-download-error {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--accent-font-light);
+}
