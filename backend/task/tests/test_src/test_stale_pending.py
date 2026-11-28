@@ -209,4 +209,7 @@ def test_the_stale_threshold_is_longer_than_a_legal_pause():
     # legal silence is ~3607s and the fixed threshold of 3600 declared it dead.
     for sleep_interval in (0, 10, 22, 60):
         legal = PAUSE_MAX + sleep_interval * (PENALTY_POWER**MAX_PENALTY)
-        assert _Manager([_record()], age=0, sleep_interval=sleep_interval).stale_seconds() > legal
+        assert (
+            _Manager([_record()], age=0, sleep_interval=sleep_interval).stale_seconds()
+            > legal
+        )

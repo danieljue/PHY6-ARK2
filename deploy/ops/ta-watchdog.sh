@@ -59,8 +59,13 @@ now=$(date +%s)
 
 # A container that is created/restarting, or still in health start_period, is not
 # broken - it is booting. Judging it would restart it mid-boot forever.
+# Returns 0 = booting, 1 = running and judgeable, 2 = docker could not answer.
+# The 2 matters: `st=$(...) || return 0` made a container that does not exist (deleted,
+# renamed, never created) indistinguishable from one that is booting, so every run logged
+# "booting" and exited 0 and the missing tier was never restarted or reported.
 booting() {
-    st=$("$DC" inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null) || return 0
+    st=$("$DC" inspect -f '{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$1" 2>/dev/null) || return 2
+    [ -n "$st" ] || return 2
     case $st in
         created*|restarting*|*'|starting') return 0 ;;
     esac
@@ -134,10 +139,16 @@ else
 fi
 
 log "ACTION restarting $target"
-"$DC" restart "$target" >/dev/null 2>&1
-
-echo "$now" >"$STATE.last"
-echo 0 >"$STATE.fails"
-log "restart issued; counter reset"
+# The restart is the whole action. Writing the cooldown and resetting the counter after a
+# failed restart told the next run "handled" and suppressed every retry for $COOLDOWN seconds
+# while the tier stayed down -- a silent 15-minute outage recorded as a recovery.
+if "$DC" restart "$target" >/dev/null 2>&1; then
+    echo "$now" >"$STATE.last"
+    echo 0 >"$STATE.fails"
+    log "restart issued; counter reset"
+else
+    log "CRITICAL: restart of $target FAILED - tier is still down and no cooldown was recorded"
+    exit 1
+fi
 
 exit 0

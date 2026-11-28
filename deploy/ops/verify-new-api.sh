@@ -70,39 +70,66 @@ code() { curl -s -m 20 -o /dev/null -w '%{http_code}' -H "$AUTH" "$BASE$1"; }
 post() { curl -s -m 30 -o "$2" -w '%{http_code}' -X POST -H "$AUTH" \
               -H 'Content-Type: application/json' -d "$3" "$BASE$1"; }
 
-echo "  --- coverage (archive) ---"
-api "/api/coverage/" | head -c 260; echo
-echo
-echo "  --- queue stats ---"
-api "/api/queue/stats/" | head -c 420; echo
-echo
-echo "  --- search filters ---"
-api "/api/search/?query=engine&captions=none" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d.get('results',{}).get('video_results') or []; print('   captions=none:', len(v), 'videos | first:', v[0]['youtube_id'] if v else 'none')"
-api "/api/search/?query=engine&captions=asr"  | python3 -c "import json,sys; d=json.load(sys.stdin); v=d.get('results',{}).get('video_results') or []; print('   captions=asr :', len(v), 'videos | first:', v[0]['youtube_id'] if v else 'none')"
-echo
-echo "  --- transcript routes ---"
-echo "   no format  -> $(code '/api/transcript/?video=CMXKhfTUTIw')"
-echo "   format=vtt -> $(code '/api/transcript/?video=CMXKhfTUTIw&format=vtt')"
-echo "   said       -> $(code '/api/said/?q=valve%20lash')"
-api "/api/transcript/?video=CMXKhfTUTIw&format=vtt" | head -c 180; echo
-echo
-echo "  --- transcribe: captioned video (expect 409) ---"
-printf '   status %s\n' "$(post '/api/transcribe/' "$TMPD/a.json" '{"video_id":"CMXKhfTUTIw"}')"
-head -c 150 "$TMPD/a.json"; echo
+fail=0
+expect() {  # expect <path> <want> <label>
+    got=$(code "$1")
+    if [ "$got" = "$2" ]; then
+        printf '   ok    %-34s %s\n' "$3" "$got"
+    else
+        printf '   FAIL  %-34s got %s, want %s\n' "$3" "$got" "$2"
+        fail=$((fail + 1))
+    fi
+}
+
+expect_post() {  # expect_post <path> <body-file> <body> <want> <label>
+    got=$(post "$1" "$2" "$3")
+    if [ "$got" = "$4" ]; then
+        printf '   ok    %-34s %s\n' "$5" "$got"
+    else
+        printf '   FAIL  %-34s got %s, want %s\n' "$5" "$got" "$4"
+        head -c 160 "$2"; echo
+        fail=$((fail + 1))
+    fi
+}
+
+# Every one of these used to print its status and assert nothing, so the script exited 0
+# through a total API regression as long as a token could be obtained. A check that cannot
+# fail is a log line.
+echo "  --- endpoints ---"
+expect "/api/coverage/" 200 "coverage"
+expect "/api/queue/stats/" 200 "queue stats"
+expect "/api/queue/pacing/" 200 "queue pacing"
+expect "/api/disk/" 200 "disk budget"
+expect "/api/transcript/?video=CMXKhfTUTIw" 200 "transcript, no format"
+expect "/api/transcript/?video=CMXKhfTUTIw&format=vtt" 200 "transcript as vtt"
+expect "/api/said/?q=valve%20lash" 200 "said search"
 
 echo
-echo "  --- transcribe: captionless video (expect 200) ---"
+echo "  --- content ---"
+api "/api/coverage/" | head -c 160; echo
+api "/api/search/?query=engine&captions=none" | python3 -c "import json,sys; d=json.load(sys.stdin); v=d.get('results',{}).get('video_results') or []; print('   captions=none:', len(v), 'videos | first:', v[0]['youtube_id'] if v else 'none')" || fail=$((fail + 1))
+
+echo
+echo "  --- transcribe: a video that already has captions must be refused ---"
+expect_post '/api/transcribe/' "$TMPD/a.json" '{"video_id":"CMXKhfTUTIw"}' 409 "transcribe with captions"
+
+echo
+echo "  --- transcribe: a captionless video must be accepted ---"
 VIDEO=$(api "/api/search/?query=engine&captions=none" | python3 -c "import json,sys; d=json.load(sys.stdin); r=d.get('results',{}).get('video_results') or []; print(r[0]['youtube_id'] if r else '')")
 echo "   picked: ${VIDEO:-none}"
 if [ -n "$VIDEO" ]; then
-    printf '   status %s\n' "$(post '/api/transcribe/' "$TMPD/b.json" "{\"video_id\":\"$VIDEO\"}")"
-    head -c 200 "$TMPD/b.json"; echo
+    expect_post '/api/transcribe/' "$TMPD/b.json" "{\"video_id\":\"$VIDEO\"}" 200 "transcribe without captions"
     echo "   queue: $(api '/api/transcribe/?limit=3' | head -c 200)"
+else
+    say "   FAIL  no captionless video came back from the search that feeds this check"
+    fail=$((fail + 1))
 fi
 
 # --- revoke exactly what this run created -----------------------------------
 if [ "$MINTED" = 0 ]; then
     say "  token was supplied by the caller - left in place (this script does not revoke it)"
+    [ "$fail" = 0 ] || { say "  $fail check(s) FAILED"; exit 1; }
+    say "  all checks passed"
     exit 0
 fi
 
@@ -127,3 +154,6 @@ if [ "$RC" != 0 ] || ! printf '%s' "$REVOKED" | grep -qE 'revoked|already gone';
     exit 1
 fi
 say "  token revoked"
+
+[ "$fail" = 0 ] || { say "  $fail check(s) FAILED"; exit 1; }
+say "  all checks passed"
