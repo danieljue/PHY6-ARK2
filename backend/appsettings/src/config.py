@@ -34,6 +34,14 @@ class DownloadsConfigType(TypedDict):
 
     limit_speed: int | None
     sleep_interval: int | None
+    auto_download: bool
+    # PHY6 pacing keys: present in CONFIG_DEFAULTS and in the serializer, so the type
+    # has to carry them too -- a TypedDict that omits a real key rejects the literal
+    # that defines it (Pyright reportAssignmentType) while the app works fine.
+    sleep_requests: int | None
+    sleep_subtitles: int | None
+    pause_one_in: int | None
+    videos_per_hour: int | None
     autodelete_days: int | None
     format: str | None
     format_sort: str | None
@@ -85,6 +93,10 @@ class AppConfig:
             "dl_order": None,
             "limit_speed": None,
             "sleep_interval": 10,
+            # May the scheduler start a run by itself? A person starting one is always
+            # allowed; this only governs the beat and the auto-start chains. See
+            # download/src/auto.py.
+            "auto_download": True,
             # PHY6 pacing. Spacing inside a video, an occasional human-length pause, and
             # a hard hourly ceiling: the three numbers that decide how this archive looks
             # from YouTube's side.

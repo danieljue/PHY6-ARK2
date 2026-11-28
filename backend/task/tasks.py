@@ -24,6 +24,7 @@ from channel.src.index import YoutubeChannel
 from common.src.phy6_budget import can_download
 from common.src.ta_redis import RedisArchivist
 from common.src.urlparser import ParsedURLType, Parser
+from download.src.auto import auto_download_enabled
 from download.src.queue import PendingList
 from download.src.subscriptions import SubscriptionHandler, SubscriptionScanner
 from download.src.thumbnails import ThumbValidator
@@ -220,8 +221,19 @@ def update_subscribed(self):
     max_retries=3,
     default_retry_delay=10,
 )
-def download_pending(self, auto_only=False):
-    """download latest pending videos"""
+def download_pending(self, auto_only=False, force=False):
+    """download latest pending videos
+
+    ``force`` is what a person's request carries. Every automatic caller -- the beat,
+    a subscription scan, an item added with auto-start -- passes nothing, so the
+    automatic-download switch reaches all three of them from one place. Returning
+    before ``manager.init`` matters: a gated beat must not leave a PENDING record that
+    reads like a run in progress, which is the shape of bug this queue already had.
+    """
+    if not force and not auto_download_enabled():
+        logger.info(f"[task][{self.name}] automatic downloads are off, not starting")
+        return "skipped: automatic downloads are off"
+
     manager = TaskManager()
     if manager.is_pending(self):
         # A PENDING record left behind by a worker that was restarted will never be

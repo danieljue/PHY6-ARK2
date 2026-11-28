@@ -96,10 +96,19 @@ class TaskNameListView(ApiBaseView):
             )
             return Response(error.data, status=404)
 
-        message = TaskCommand().start(task_name)
+        message = TaskCommand().start(task_name, self._start_kwargs(task_name))
         serializer = AsyncTaskResponseSerializer(message)
 
         return Response(serializer.data)
+
+    @staticmethod
+    def _start_kwargs(task_name: str) -> dict | None:
+        """A dispatch from this endpoint is a person's request, so it bypasses the
+        automatic-download switch. Without this, clicking Start while automatic
+        downloads are off would report a task id and do nothing at all."""
+        if task_name == "download_pending":
+            return {"force": True}
+        return None
 
 
 class TaskIDView(ApiBaseView):

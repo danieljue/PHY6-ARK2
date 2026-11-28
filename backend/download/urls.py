@@ -12,6 +12,11 @@ urlpatterns = [
     ),
     # before the <slug:video_id> route, which would otherwise swallow them
     path(
+        "auto/",
+        views.AutoDownloadApiView.as_view(),
+        name="api-download-auto",
+    ),
+    path(
         "priority/",
         views.DownloadPriorityApiView.as_view(),
         name="api-download-priority",

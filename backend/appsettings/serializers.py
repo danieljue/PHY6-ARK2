@@ -32,6 +32,9 @@ class AppConfigDownloadsSerializer(ValidateUnknownFieldsMixin, serializers.Seria
 
     limit_speed = serializers.IntegerField(allow_null=True)
     sleep_interval = serializers.IntegerField(allow_null=True)
+    # The scheduler's own switch, set from the Downloads page rather than Settings;
+    # declared here so a full config save round-trips it instead of rejecting it.
+    auto_download = serializers.BooleanField(required=False, allow_null=True)
     # PHY6 pacing knobs. Zero is meaningful for each (no pause, no ceiling), so the
     # floor is 0 rather than 1.
     sleep_requests = serializers.IntegerField(

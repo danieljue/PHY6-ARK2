@@ -228,3 +228,14 @@ class DownloadAggsSerializer(serializers.Serializer):
     doc_count_error_upper_bound = serializers.IntegerField()
     sum_other_doc_count = serializers.IntegerField()
     buckets = DownloadAggBucketSerializer(many=True)
+
+
+class AutoDownloadSerializer(serializers.Serializer):
+    """the scheduler switch
+
+    ``enabled`` is required and strictly boolean: a missing key would otherwise read as
+    "leave it alone" on a PUT that RESUME happens to send without a value, and the
+    switch would answer 200 while doing nothing.
+    """
+
+    enabled = serializers.BooleanField()

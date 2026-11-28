@@ -13,6 +13,7 @@ from common.views_base import AdminOnly, ApiBaseView
 from download.serializers import (
     AddToDownloadListSerializer,
     AddToDownloadQuerySerializer,
+    AutoDownloadSerializer,
     BulkUpdateDowloadDataSerializer,
     BulkUpdateDowloadQuerySerializer,
     DownloadAggsSerializer,
@@ -24,6 +25,7 @@ from download.serializers import (
     QueuePriorityQuerySerializer,
     QueueRuleSerializer,
 )
+from download.src.auto import auto_download_enabled, set_auto_download
 from download.src.priority import (
     BUMP_FLOOR,
     PriorityBump,
@@ -791,3 +793,55 @@ class DownloadRuleApplyApiView(ApiBaseView):
         """apply all enabled rules now"""
         applied = QueueRules().apply()
         return Response({"applied": applied, "queue": describe_queue()})
+
+
+class AutoDownloadApiView(ApiBaseView):
+    """resolves to /api/download/auto/
+    GET: is the scheduler allowed to start downloads on its own?
+    PUT: set that switch; enabling starts a run, because that is what the gesture means
+
+    Kept separate from /api/appsettings/ on purpose: the switch is flipped from the
+    Downloads page, often, and a full config round-trip is both slower and racy against
+    anyone with the Settings page open. One key, one endpoint, one owner.
+    """
+
+    permission_classes = [AdminOnly]
+
+    @extend_schema(
+        responses={200: AutoDownloadSerializer()},
+        description="automatic download switch state",
+    )
+    def get(self, request):
+        """current state of the switch"""
+        return Response({"enabled": auto_download_enabled()})
+
+    @extend_schema(
+        request=AutoDownloadSerializer(),
+        responses={
+            200: AutoDownloadSerializer(),
+            400: OpenApiResponse(
+                ErrorResponseSerializer(), description="enabled must be a boolean"
+            ),
+        },
+        description="set the automatic download switch",
+    )
+    def put(self, request):
+        """set the switch, and start a run when it is turned on"""
+        serializer = AutoDownloadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        enabled = serializer.validated_data["enabled"]
+
+        try:
+            set_auto_download(enabled)
+        except (ValueError, KeyError, TypeError) as error:
+            return Response(
+                {"error": f"could not save the switch: {error}"}, status=400
+            )
+
+        started = None
+        if enabled:
+            # Turning it on is a request to resume, not merely to remember a preference.
+            # `force` because the flag we just set is what would otherwise gate it.
+            started = download_pending.delay(force=True).id
+
+        return Response({"enabled": enabled, "started_task": started})
