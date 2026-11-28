@@ -37,6 +37,14 @@ while [ $# -gt 0 ]; do
 done
 
 cd "$(dirname "$0")/../.." || exit 1
+if [ -f deploy/ops/ops.env ]; then
+    # A CRLF site file yields values with a trailing carriage return -- GIT_ASKPASS then names
+    # a path that does not exist and every read of the private mirror fails as if the refs
+    # were gone. Strip it once, here, rather than debugging credentials that are fine.
+    eval "$(tr -d '\r' < deploy/ops/ops.env | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | sed 's/^/export /')"
+fi
+GIT_TERMINAL_PROMPT=0
+export GIT_TERMINAL_PROMPT
 
 say() { printf '   %s\n' "$*"; }
 ok()  { printf '   ok   %s\n' "$*"; }
@@ -94,12 +102,20 @@ fi
 # --- the mirrors must agree ----------------------------------------------------------------
 say "comparing mirrors"
 status=0
+for m in $present; do
+    # Without this, an unreadable mirror (private repo, no GIT_ASKPASS) looks exactly like a
+    # mirror that is missing every ref, and the message blames the push instead of the auth.
+    git ls-remote "$m" >/dev/null 2>&1 || \
+        die "cannot read $m -- that mirror rejected the read (set GIT_ASKPASS in deploy/ops/ops.env, or gh auth login), so a comparison against it would be meaningless"
+done
 refs=$(git for-each-ref --format='%(refname)' refs/heads refs/tags)
 for ref in $refs; do
     want=$(git rev-parse "$ref")
     line=""
     for m in $present; do
-        got=$(git ls-remote "$m" "$ref" 2>/dev/null | awk '{print $1}')
+        # an annotated tag resolves to two lines (the tag object and its peeled commit), so
+        # take the first: comparing both against rev-parse reports a present tag as missing.
+        got=$(git ls-remote "$m" "$ref" 2>/dev/null | head -1 | awk '{print $1}')
         [ "$got" = "$want" ] || { line="$line ${m}=${got:-missing}"; status=1; }
     done
     [ -n "$line" ] && printf '   differs %s (want %s):%s\n' "$ref" "$(git rev-parse --short "$ref")" "$line"
