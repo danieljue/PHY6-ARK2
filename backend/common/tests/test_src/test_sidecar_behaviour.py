@@ -134,10 +134,13 @@ class TestTheWrite:
     def test_a_changed_document_replaces_the_file(self, tmp_path):
         sidecar.write_video_sidecar(DOC, str(tmp_path))
 
-        assert sidecar.write_video_sidecar(dict(DOC, title="new"), str(tmp_path)) is True
-        assert b'"new"' in (
-            tmp_path / ("c" * 11) / (("a" * 11) + ".info.json")
-        ).read_bytes()
+        assert (
+            sidecar.write_video_sidecar(dict(DOC, title="new"), str(tmp_path)) is True
+        )
+        assert (
+            b'"new"'
+            in (tmp_path / ("c" * 11) / (("a" * 11) + ".info.json")).read_bytes()
+        )
 
     def test_no_temporary_file_is_left_behind(self, tmp_path):
         """the write goes through a .tmp and a rename; a crash must not leave both"""

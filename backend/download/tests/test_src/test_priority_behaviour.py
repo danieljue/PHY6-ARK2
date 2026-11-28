@@ -108,14 +108,18 @@ def _must(query):
 
 
 def _priority_range(must_list):
-    return next(clause["range"]["dl_priority"] for clause in must_list if "range" in clause)
+    return next(
+        clause["range"]["dl_priority"] for clause in must_list if "range" in clause
+    )
 
 
 def _has_auto_start(must_list):
     return {"term": {"auto_start": {"value": True}}} in must_list
 
 
-HIT = {"_source": {"youtube_id": "a" * 11, "dl_priority": BUMP_FLOOR, "auto_start": False}}
+HIT = {
+    "_source": {"youtube_id": "a" * 11, "dl_priority": BUMP_FLOOR, "auto_start": False}
+}
 
 
 class TestTheAutoRunStaysInsideItsOwnPool:
@@ -124,9 +128,9 @@ class TestTheAutoRunStaysInsideItsOwnPool:
         PriorityQueue().get_next(auto_only=True)
 
         bump_tier, rule_tier = fake.queries()
-        assert not _has_auto_start(_must(bump_tier)), (
-            "a bump is an order and must not depend on auto_start"
-        )
+        assert not _has_auto_start(
+            _must(bump_tier)
+        ), "a bump is an order and must not depend on auto_start"
         assert _has_auto_start(_must(rule_tier))
 
     def test_a_full_run_is_not_narrowed(self, es):
@@ -158,7 +162,9 @@ class TestTheTwoTiers:
 
         assert item["youtube_id"] == "a" * 11
         assert message.startswith("priority ")
-        assert len(fake.queries()) == 1, "the rule tier is not asked once a bump answers"
+        assert (
+            len(fake.queries()) == 1
+        ), "the rule tier is not asked once a bump answers"
 
     def test_the_tiers_partition_the_priority_range(self, es):
         """the boundary is where a bump stops being a bump - no value in two tiers and
@@ -177,7 +183,9 @@ class TestTheTwoTiers:
         PriorityQueue().get_next(auto_only=False)
 
         for query in fake.queries():
-            assert query["sort"][0] == {"dl_priority": {"order": "desc", "missing": "_last"}}
+            assert query["sort"][0] == {
+                "dl_priority": {"order": "desc", "missing": "_last"}
+            }
             assert query["sort"][1] == {"timestamp": {"order": "asc"}}
 
     def test_a_failed_or_parked_row_is_never_promoted(self, es):
@@ -285,7 +293,7 @@ class TestPriorityBumpWrites:
         monkeypatch.setattr(priority.time, "time", lambda: 1_700_000_000.0)
         bump, fake = self._bump(es)
 
-        assert bump.by_ids(["a\"b\nc", "a" * 11]) == 1
+        assert bump.by_ids(['a"b\nc', "a" * 11]) == 1
         assert len(self._bulk_lines(fake)) == 2, "one action, one script"
 
     def test_nothing_writable_means_no_request(self, monkeypatch, es):
@@ -298,7 +306,12 @@ class TestPriorityBumpWrites:
         monkeypatch.setattr(priority.time, "time", lambda: 1_700_000_000.0)
         bump, fake = self._bump(es)
         fake.bulk_reply = (
-            {"items": [{"update": {"status": 200}}, {"update": {"error": {"type": "x"}}}]},
+            {
+                "items": [
+                    {"update": {"status": 200}},
+                    {"update": {"error": {"type": "x"}}},
+                ]
+            },
             200,
         )
 
@@ -399,9 +412,7 @@ class TestQueueRules:
         rules.delete("TA_rule-1")
         assert fake.calls[-1] == ("delete", "phy6_queue_rule/_doc/TA_rule-1", True)
 
-    def test_list_returns_the_id_with_the_source_and_survives_a_missing_index(
-        self, es
-    ):
+    def test_list_returns_the_id_with_the_source_and_survives_a_missing_index(self, es):
         rules, fake = self._rules(es)
         fake.on_search = lambda path, data: (
             {"hits": {"hits": [{"_id": "r1", "_source": {"label": "mig"}}]}},
@@ -412,7 +423,9 @@ class TestQueueRules:
         fake.on_search = lambda path, data: ({"error": "no index"}, 404)
         assert rules.list_rules() == []
 
-    def test_apply_runs_enabled_rules_only_and_adds_up_the_matches(self, monkeypatch, es):
+    def test_apply_runs_enabled_rules_only_and_adds_up_the_matches(
+        self, monkeypatch, es
+    ):
         rules, fake = self._rules(es)
         fake.on_search = lambda path, data: (
             {
@@ -530,7 +543,9 @@ class TestTheBoundaryIsShared:
         fake = es()
         PriorityQueue().get_next(auto_only=False)
 
-        panel = queuestats.stats_body()["aggs"]["bumped"]["filter"]["range"]["dl_priority"]
+        panel = queuestats.stats_body()["aggs"]["bumped"]["filter"]["range"][
+            "dl_priority"
+        ]
         engine = _priority_range(_must(fake.queries()[0]))
         rule_tier = _priority_range(_must(fake.queries()[1]))
 

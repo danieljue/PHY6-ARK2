@@ -95,7 +95,7 @@ def test_a_terms_aggregation_cannot_use_an_unindexed_field():
 
 
 def test_an_unindexed_field_is_never_suggested_as_a_filter():
-    """"Did you mean" must not name something that cannot be filtered on."""
+    """ "Did you mean" must not name something that cannot be filtered on."""
     with pytest.raises(QueryError) as err:
         build_query({"term": {"lang": "en"}})
 

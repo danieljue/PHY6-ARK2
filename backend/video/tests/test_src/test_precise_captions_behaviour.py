@@ -180,7 +180,9 @@ class TestItRefusesToGuess:
         result = cmd._one(_video(tmp_path))
 
         assert result["matched"] == 0
-        assert result["mismatched"] == 2, "one wrong chunk and one the index does not have"
+        assert (
+            result["mismatched"] == 2
+        ), "one wrong chunk and one the index does not have"
         assert fake.posts("/_bulk") == []
 
     def test_the_video_is_marked_unlocatable(self, command):

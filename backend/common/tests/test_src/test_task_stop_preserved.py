@@ -33,9 +33,7 @@ def store(monkeypatch):
 
 
 def _task(task_id="task-1", name="update_subscribed"):
-    return types.SimpleNamespace(
-        name=name, request=types.SimpleNamespace(id=task_id)
-    )
+    return types.SimpleNamespace(name=name, request=types.SimpleNamespace(id=task_id))
 
 
 def test_a_stop_that_arrived_before_init_survives(store):

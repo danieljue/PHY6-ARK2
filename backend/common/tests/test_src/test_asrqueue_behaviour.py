@@ -165,7 +165,9 @@ class TestTheIndex:
 
         assert es.index_exists is True
         assert es.mappings == asrqueue.MAPPINGS
-        assert es.mappings["mappings"]["properties"]["youtube_id"] == {"type": "keyword"}
+        assert es.mappings["mappings"]["properties"]["youtube_id"] == {
+            "type": "keyword"
+        }
 
     def test_an_existing_index_is_not_recreated(self, es):
         es.index_exists = True

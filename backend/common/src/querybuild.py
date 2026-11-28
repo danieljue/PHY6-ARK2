@@ -22,7 +22,9 @@ class QueryError(ValueError):
 
 #: Where the index mapping lives, relative to this file. That file is the one definition
 #: of which fields Elasticsearch can search, so it is read rather than restated here.
-MAPPING_FILE = Path(__file__).resolve().parents[2] / "appsettings" / "index_mapping.json"
+MAPPING_FILE = (
+    Path(__file__).resolve().parents[2] / "appsettings" / "index_mapping.json"
+)
 VIDEO_INDEX = "video"
 
 

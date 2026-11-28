@@ -187,7 +187,7 @@ class TestThePriorityRequest:
         assert recorder.writes() == []
 
     def test_a_value_that_would_look_like_a_bump_is_refused(self, api):
-        """"set" is the rule tier; a value at the bump boundary would make a keyword
+        """ "set" is the rule tier; a value at the bump boundary would make a keyword
         rule outrank an operator's explicit "download this now"""
         client, recorder, captures = api
 
@@ -301,9 +301,7 @@ class TestTheRuleRequest:
     def test_a_rule_with_no_value_is_refused(self, api):
         client, recorder, _captures = api
 
-        response = client.post(
-            RULE_URL, {"field": "title", "value": ""}, format="json"
-        )
+        response = client.post(RULE_URL, {"field": "title", "value": ""}, format="json")
 
         assert response.status_code == 400
         assert recorder.calls == []

@@ -74,8 +74,8 @@ const Search = () => {
 
   // The newest query owns the page. Aborting the previous request stops most stale
   // answers at the network, and the sequence number drops the ones already in flight
-  // when the fetch resolved before the abort landed -- a slow "wel" must never paint
-  // over the results for "welding rod".
+  // when the fetch resolved before the abort landed -- a slow answer for a half-typed
+  // phrase must never paint over the results for "welding rod".
   const requestSeq = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
 

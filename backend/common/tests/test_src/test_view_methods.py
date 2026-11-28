@@ -109,7 +109,11 @@ def test_every_view_method_is_a_handler_that_takes_a_request(method):
             param
             for param in inspect.signature(raw).parameters.values()
             if param.kind
-            in (param.POSITIONAL_ONLY, param.POSITIONAL_OR_KEYWORD, param.VAR_POSITIONAL)
+            in (
+                param.POSITIONAL_ONLY,
+                param.POSITIONAL_OR_KEYWORD,
+                param.VAR_POSITIONAL,
+            )
         ]
         if len(params) < wanted:
             offenders.append(
