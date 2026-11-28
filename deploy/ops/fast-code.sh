@@ -101,7 +101,7 @@ PRESPLIT=0
 docker inspect "$CT_WORKER" >/dev/null 2>&1 || PRESPLIT=1
 
 if [ "$PRESPLIT" = 1 ] && [ "$RESTART" = 1 ] && [ "$FORCE" = 0 ]; then
-    if docker exec "CT_WEB" timeout 40 celery -A task.celery inspect active 2>/dev/null | grep -q "'id':"; then
+    if docker exec "$CT_WEB" timeout 40 celery -A task.celery inspect active 2>/dev/null | grep -q "'id':"; then
         printf 'fast-code: REFUSING - celery still lives inside %s (pre-split layout)\n' "$CT_WEB" >&2
         printf '           restarting it would kill the download in flight.\n' >&2
         printf '           wait for the queue to drain, or pass --force if you accept that.\n' >&2

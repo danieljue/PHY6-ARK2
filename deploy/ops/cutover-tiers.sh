@@ -101,7 +101,7 @@ fi
 # or '?' meaning "cannot tell". '?' never counts towards the quiet target, the wait
 # loop treats it as busy, and a cutover is refused if the last word was '?'.
 active_now() {
-    if ! docker exec "CT" timeout 40 celery -A task.celery inspect active >/tmp/phy6-cut-busy 2>/dev/null; then
+    if ! docker exec "$CT" timeout 40 celery -A task.celery inspect active >/tmp/phy6-cut-busy 2>/dev/null; then
         echo '?'
         return 0
     fi
@@ -213,7 +213,7 @@ W=$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Sta
 A=$(docker inspect -f '{{.State.Status}}{{if .State.Health}}/{{.State.Health.Status}}{{end}}' "$CT")
 printf '   %-16s %s\n' "$CT" "$A"
 printf '   %-16s %s\n' "$CT_WORKER" "$W"
-if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-cut-worker 2>/dev/null; then
+if docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-cut-worker 2>/dev/null; then
     ok "celery now answers from $CT_WORKER (not $CT)"
 else
     bad "celery does not answer from $CT_WORKER - downloads are stopped, web tier is fine"

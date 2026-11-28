@@ -155,7 +155,11 @@ audit() {
         || printf '   WARN could not write audit log %s\n' "$AUDIT" >&2
 }
 LOCK_MKDIR=0
-release_lock() { [ "$LOCK_MKDIR" = 1 ] && rmdir "$LOCK.d" 2>/dev/null; return 0; }
+# One log per run, created by whoever runs the deploy. A fixed /tmp path is a trap: a
+# previous run as another user leaves a file this user cannot write, and the probe then
+# reports "worker not answering" because its own output went nowhere.
+BUSY_LOG=$(mktemp "${TMPDIR:-/tmp}/phy6-busy-count.XXXXXX") || BUSY_LOG=/dev/null
+release_lock() { [ "$LOCK_MKDIR" = 1 ] && rmdir "$LOCK.d" 2>/dev/null; rm -f "$BUSY_LOG"; return 0; }
 on_exit() { release_lock; audit; }
 trap on_exit EXIT
 
@@ -315,7 +319,7 @@ verify_live() {
     # The worker lives in its own container, so ask it there. A web deploy must
     # not be judged on the worker's state: that coupling is exactly what the tier
     # split removed. Only a worker roll is held to this check.
-    if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
+    if docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
         ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
     else
         if [ "$MODE" = worker ]; then
@@ -480,8 +484,8 @@ take_lock
 # A record whose time_start predates the container cannot be executing. Prints -1 if
 # the worker does not answer at all.
 worker_live_count() {
-    local log=/tmp/phy6-busy-count.log started_at started_epoch live=0 ts
-    if ! docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >"$log" 2>&1; then
+    local log="$BUSY_LOG" started_at started_epoch live=0 ts
+    if ! docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >"$log" 2>&1; then
         printf '%s' -1
         return 0
     fi
@@ -544,7 +548,7 @@ roll_worker_tier() {
 
     # Booting is not serving: ask celery to answer before calling it done.
     if [ "$VERIFY" = 1 ]; then
-        if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
+        if docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
             ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
         else
             if [ "$SOFT" = soft ]; then
@@ -621,7 +625,7 @@ if [ "$MODE" = rollback ]; then
     # split-brain the tier split exists to avoid. Roll it too, but never at the
     # cost of a download in flight: a rollback is urgent, not important.
     RB_BUSY=0
-    if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-rb-busy.log 2>&1; then
+    if docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-rb-busy.log 2>&1; then
         grep -q '{' /tmp/phy6-rb-busy.log && RB_BUSY=1
     fi
     if [ "$RB_BUSY" = 1 ]; then
@@ -707,7 +711,7 @@ if [ "$MODE" = worker ]; then
         BUSY=1
         if [ "$ALLOW_BUSY" != 1 ]; then
             bad "worker has $LIVE_TASKS live task(s) in flight:"
-            grep -A3 '{' /tmp/phy6-busy-count.log | head -8 | sed 's/^/        /' >&2
+            grep -A3 '{' "$BUSY_LOG" | head -8 | sed 's/^/        /' >&2
             die "worker busy - recreating it now would kill a download mid-file (override with --allow-busy)"
         fi
         warn "--allow-busy: recreating the worker mid-task"
@@ -932,7 +936,7 @@ fi
 # touched by `up -d --no-deps ta`, so an in-flight download no longer has any
 # say over whether a web fix ships. It is still worth knowing.
 BUSY=0
-if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
+if docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
     if grep -q '{' /tmp/phy6-busy.log; then
         BUSY=1
         warn "worker has a task in flight - it keeps running; this deploy only recreates $CT"
