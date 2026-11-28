@@ -88,8 +88,10 @@ done
 
 if [ "$CHECK_ONLY" = 0 ] && [ "$DRY" = 0 ]; then
     for m in $present; do
+        # --tags, not --follow-tags: a tag that points outside the pushed branches is
+        # still part of what a visitor expects to find, and --follow-tags would skip it.
         say "pushing to $m"
-        git push "$m" --all --follow-tags 2>&1 | sed 's/^/        /' || die "push to $m failed"
+        git push "$m" --all --tags 2>&1 | sed 's/^/        /' || die "push to $m failed"
     done
 elif [ "$DRY" = 1 ]; then
     for m in $present; do
