@@ -10,8 +10,13 @@ def _hits(response) -> list:
 
     ElasticWrap.get returns whatever JSON the cluster sent. A proxy error page or
     an error body carries no "hits", and indexing that directly raises inside the
-    download loop, which skips _reset_auto and leaves every auto_start row latched
-    true. An unreadable body is reported on stderr and read as an empty queue.
+    download loop - which ends a run through an exception instead of a decision.
+    An unreadable body is reported and read as an empty queue.
+
+    That is a last resort, not a normal answer: an empty queue is what closes a pass
+    as finished, and a finished pass is the one exit allowed to clear the automatic
+    schedule. A malformed reply therefore costs this pass's schedule rather than
+    raising into the task, and the warning below is the only record of why.
     """
     if not isinstance(response, dict):
         logger.warning("unexpected ES body: %s", str(response)[:200])
