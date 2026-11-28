@@ -42,16 +42,6 @@ const About = () => {
             page is a good place to get started.
           </p>
         </div>
-        <div className="about-section">
-          <h2>Donate</h2>
-          <p>
-            Here are{' '}
-            <a href="https://github.com/tubearchivist/tubearchivist#donate" target="_blank">
-              some links
-            </a>
-            , if you want to buy the developer a coffee. Thank you for your support!
-          </p>
-        </div>
       </div>
     </>
   );

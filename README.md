@@ -265,7 +265,4 @@ fork's contributions are the acquisition controls, the priority layer, the capti
 subsystems, the transcription queue, the sidecar writer, the operational scripts, and the
 hardening described above.
 
-If you want to support the project this is built on, upstream's
-[sponsor links](https://github.com/sponsors/bbilly1) are the right place.
-
 ![Tube Archivist](assets/tube-archivist-front.jpg?raw=true "Tube Archivist UI")
