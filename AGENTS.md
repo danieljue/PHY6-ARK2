@@ -121,6 +121,35 @@ app; views stay thin and delegate to `<app>/src/`.
 strings appear in the component, and a download-page addition normally has a tooltip explaining what it
 does: the owner reads those to learn the UI.
 
+## Publishing, and seeing the lint before it is public
+
+GitHub runs `.github/workflows/pre_commit.yml` on every push: black, isort, flake8, codespell,
+eslint and prettier, plus `unit_tests.yml` for pytest. A red lint on a pushed branch is a
+notification, not a gate, so `deploy/ops/publish.sh` runs the same hooks locally and refuses to
+push when they fail:
+
+```sh
+deploy/ops/publish.sh --check     # compare the mirrors only
+deploy/ops/publish.sh --dry-run   # what would be pushed
+deploy/ops/publish.sh             # lint -> push every branch and tag -> prove the mirrors agree
+```
+
+It also refuses a dirty tree and any history that still matches a credential pattern, then
+compares every branch and tag tip across `gitea` and `github` and fails if one did not receive
+the push. That comparison is the only thing that makes "the two remotes are the same" a fact.
+
+**The gate runs in WSL on this host.** pre-commit's npm-based hooks (`eslint`, `prettier`) cannot
+install here: nodeenv's internal clone trips over the msys path translation and dies with
+`fatal: not a git repository`. So `publish.sh` shells out to `wsl.exe -d Ubuntu`, where the same
+hooks install and run on the same Linux the workflow uses. `pre-commit` must be installed there:
+
+```sh
+wsl -d Ubuntu -- python3 -m pip install --user pre-commit
+```
+
+Running `pre-commit run --all-files` natively on Windows installs the python hooks fine and then
+fails on the node ones, which looks like a lint failure and is not.
+
 ## Hands off
 
 - Upstream files that carry no fork change: leave them upstream-shaped so rebases stay cheap.
