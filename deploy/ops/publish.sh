@@ -54,12 +54,16 @@ LOG=${TMPDIR:-/tmp}/phy6-lint.log
 if [ "$CHECK_ONLY" = 0 ]; then
     [ -z "$(git status --porcelain)" ] || die "working tree is dirty; commit or stash first"
 
-    # The two things the publication audit removed from history. If either is present, this
-    # repo is not fit to publish, and pushing is how a leaked key gets a second life.
-    pw=$(printf 'TA_PASS%s' 'WORD=')
-    for needle in "WIREGUARD_PRIVATE_KEY=" "$pw"; do
-        n=$(git log --all --oneline -S"$needle" 2>/dev/null | grep -vc '^$' || true)
-        [ "${n:-0}" = 0 ] || die "history still contains $needle ($n commits) -- refusing to publish"
+    # The audit removed two specific values. Match their shape, not their name: a template
+    # that says WIREGUARD_PRIVATE_KEY= with nothing after it is legitimate (deploy/vpn.env.example
+    # does exactly that), while a 44-character base64 value beside the name is the thing the
+    # audit was about. The same for a password: upstream's placeholder is ten characters,
+    # so a sixteen-character literal is somebody's actual password.
+    wg_shape='WIREGUARD_(PRIVATE_)?KEY[[:space:]]*=[[:space:]]*[A-Za-z0-9+/]{40,}'
+    pw_shape='TA_PASSWORD[[:space:]]*=[[:space:]]*[A-Za-z0-9_!@#%^&*.-]{16,}'
+    for pat in "$wg_shape" "$pw_shape"; do
+        n=$(git log --all --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
+        [ "${n:-0}" = 0 ] || die "history still contains a credential ($n commits match $pat) -- refusing to publish"
     done
     ok "clean tree, no credential patterns in history"
 
