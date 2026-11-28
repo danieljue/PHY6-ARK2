@@ -1,6 +1,6 @@
-# Working on phy6-archive as a coding agent
+# Working on PHY6-ARK2 as a coding agent
 
-This is `phy6-archive`, the PHY6 Heavy Industries fork of TubeArchivist, tracking upstream **v0.6.0** on
+This is `PHY6-ARK2` (the repository was called phy6-archive), the PHY6 Heavy Industries fork of TubeArchivist, tracking upstream **v0.6.0** on
 branch `upgrade/v0.6.0`. It runs in production: it is the archiver behind ARK2 at `:8000`, holding a
 curated offline library. Treat every change as a change to a live system.
 

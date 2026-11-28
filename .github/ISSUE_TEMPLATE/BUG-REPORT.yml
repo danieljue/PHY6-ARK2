@@ -32,7 +32,7 @@ body:
         `git rev-parse --short HEAD`, or the tag printed as "deployed <sha>" by the last
         deploy run. A version number taken from upstream's releases does not identify this
         build and will be asked for again.
-      placeholder: e.g. 837ac839, or phy6-archive:<tag>
+      placeholder: e.g. 837ac839, or PHY6-ARK2:<tag>
     validations:
       required: true
 

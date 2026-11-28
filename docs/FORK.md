@@ -1,6 +1,6 @@
 # FORK.md — what this fork changes, and why it must survive rebases
 
-`phy6-archive` is a fork of TubeArchivist, tracking upstream **v0.6.0** on branch `upgrade/v0.6.0`.
+`PHY6-ARK2` is a fork of TubeArchivist, tracking upstream **v0.6.0** on branch `upgrade/v0.6.0`.
 Five behavioural changes exist on top of upstream. Each one was made for a measured reason and each one
 **breaks silently** if a merge drops it — the archive keeps working, just worse, which is the dangerous
 kind of regression.
