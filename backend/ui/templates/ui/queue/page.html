@@ -1,0 +1,67 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Queue{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <h1>Download queue</h1>
+    <p class="page-sub">
+      {% if error_message %}Could not read the queue.{% else %}
+        {{ page.total }} videos waiting.{% endif %}
+    </p>
+  </div>
+
+  {# The study's C3-1: an unreachable index and an empty queue must not look the same. #}
+  {% if error_message %}<p class="notice bad">{{ error_message }}</p>{% endif %}
+
+  <form class="filters" method="get" action="{% url 'ui:queue' %}">
+    <label>
+      <span>Search</span>
+      <input type="search" name="q" value="{{ params.q }}" placeholder="title, channel, or title:word" />
+    </label>
+    <label>
+      <span>Status</span>
+      <select name="filter">
+        <option value="" {% if not params.filter %}selected{% endif %}>all</option>
+        <option value="pending" {% if params.filter == 'pending' %}selected{% endif %}>pending</option>
+        <option value="ignore" {% if params.filter == 'ignore' %}selected{% endif %}>ignored</option>
+      </select>
+    </label>
+    <label>
+      <span>Sort</span>
+      <select name="sort">
+        {% for value in sorts %}
+          <option value="{{ value }}" {% if params.sort == value %}selected{% endif %}>{{ value }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      <span>Errors</span>
+      <select name="error">
+        <option value="" {% if params.error == '' %}selected{% endif %}>any</option>
+        <option value="1" {% if params.error == '1' %}selected{% endif %}>with errors</option>
+        <option value="0" {% if params.error == '0' %}selected{% endif %}>clean only</option>
+      </select>
+    </label>
+    <button type="submit">Apply</button>
+    {% if self_qs %}<a class="clear" href="{% url 'ui:queue' %}">Clear</a>{% endif %}
+  </form>
+
+  {% include "ui/queue/_rows.html" %}
+
+  {% if page.total %}
+    <nav class="pager">
+      {% if page.page > 1 %}
+        <a href="?{{ prev_qs }}">← previous</a>
+      {% else %}<span class="off">← previous</span>{% endif %}
+      <span>rows {{ row_range.0 }}–{{ row_range.1 }} of {{ page.total }} · page {{ page.page }} of {{ page.pages }}</span>
+      {% if page.page < page.pages %}
+        <a href="?{{ next_qs }}">next →</a>
+      {% else %}<span class="off">next →</span>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  {% include "ui/queue/_rail.html" %}
+{% endblock %}

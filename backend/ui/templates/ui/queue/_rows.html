@@ -1,0 +1,37 @@
+{% load ui %}
+{% if page.rows %}
+  <table class="rows">
+    <thead>
+      <tr>
+        <th class="col-status">Status</th>
+        <th>Title</th>
+        <th class="col-channel">Channel</th>
+        <th class="col-len">Length</th>
+        <th class="col-added">Added</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in page.rows %}
+        <tr>
+          <td class="col-status">
+            <span class="badge {{ row.status|default:'pending' }}">{{ row.status|default:"pending" }}</span>
+            {% if row.auto_start %}<span class="badge auto" title="added with auto-start">auto</span>{% endif %}
+          </td>
+          <td class="col-title">
+            <a href="/video/{{ row.youtube_id }}">{{ row.title|default:"(no title)" }}</a>
+            {% if row.message %}<div class="row-note">{{ row.message }}</div>{% endif %}
+          </td>
+          <td class="col-channel">{{ row.channel_name|default:"—" }}</td>
+          <td class="col-len">{{ row.dur_seconds|duration }}</td>
+          <td class="col-added">{{ row.timestamp|default_if_none:""|slice:":10"|default:"—" }}</td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% elif not error_message %}
+  <p class="notice">
+    Nothing here. {% if params.q or params.filter or params.error %}The filter is narrower than
+    the queue — <a href="{% url 'ui:queue' %}">clear it</a>.{% else %}The queue is genuinely
+    empty.{% endif %}
+  </p>
+{% endif %}

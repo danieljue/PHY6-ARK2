@@ -22,6 +22,9 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 urlpatterns = [
     path("api/", include("common.urls")),
+    # The new shell. Must come before the frontend catch-all at the bottom, which
+    # otherwise answers every non-api path with the SPA's index.html.
+    path("v2/", include("ui.urls")),
     path("api/video/", include("video.urls")),
     path("api/channel/", include("channel.urls")),
     path("api/playlist/", include("playlist.urls")),

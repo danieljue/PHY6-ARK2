@@ -1,0 +1,45 @@
+{% load static %}<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{% block title %}Archive{% endblock %} | PHY6 ARK2</title>
+    {# The theme file is the SPA's, so the shell inherits the colours this archive
+       already uses instead of inventing a second palette. #}
+    <link rel="stylesheet" href="/css/dark.css" />
+    <link rel="stylesheet" href="{% static 'ui/ui.css' %}" />
+  </head>
+  <body class="shell">
+    <header class="shell-header">
+      <a class="shell-brand" href="{% url 'ui:queue' %}">PHY6 <span>ARK2</span></a>
+      <nav class="shell-nav">
+        <a href="{% url 'ui:queue' %}" {% if request.resolver_match.url_name == 'queue' %}class="on"{% endif %}>Queue</a>
+        <a href="/channels">Library</a>
+        <a href="/settings">Settings</a>
+        <a href="/" title="The original interface">Classic UI</a>
+      </nav>
+      <div class="shell-session">
+        {% if request.user.is_authenticated %}<span>{{ request.user.username }}</span>{% endif %}
+      </div>
+    </header>
+
+    {% if messages %}
+      <ul class="shell-messages">
+        {% for message in messages %}<li class="msg {{ message.tags }}">{{ message }}</li>{% endfor %}
+      </ul>
+    {% endif %}
+
+    <div class="shell-body">
+      <main class="shell-main">
+        {% block main %}{% endblock %}
+      </main>
+      <aside class="shell-rail">
+        {% block rail %}{% endblock %}
+      </aside>
+    </div>
+
+    <footer class="shell-footer">
+      <span>Server-rendered. No scripts, no bundle: what you see is the response.</span>
+    </footer>
+  </body>
+</html>

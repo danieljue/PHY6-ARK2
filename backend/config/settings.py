@@ -92,6 +92,9 @@ INSTALLED_APPS = [
     "appsettings",
     "stats",
     "user",
+    # The server-rendered shell at /v2/. Additive: it reads the same modules the API does
+    # and owns no models, so it cannot change the schema or the data.
+    "ui",
     "config",
 ]
 

@@ -1,0 +1,19 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Not understood{% endblock %}
+
+{% block main %}
+  <div class="page-head"><h1>That link asked for something this page cannot do</h1></div>
+  <p class="notice bad">{{ message }}</p>
+  <p><a href="{% url 'ui:queue' %}">Back to the queue</a></p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Why refuse?</h2>
+    <p class="rail-note">
+      A filter or sort this page does not know is answered with this, instead of quietly
+      showing a different list than the address bar says.
+    </p>
+  </section>
+{% endblock %}

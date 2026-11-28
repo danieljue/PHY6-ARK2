@@ -1,0 +1,52 @@
+{% load ui %}
+<section class="rail-card switch-card {% if auto_enabled %}on{% else %}off{% endif %}">
+  <h2>Automatic downloads</h2>
+  <p class="switch-state"><strong>{% if auto_enabled %}ON{% else %}OFF{% endif %}</strong></p>
+
+  {# A form, not a fetch: it works with scripting off, carries the CSRF token Django
+     already issued, and redirects so a reload cannot re-submit it. #}
+  {% if can_flip %}
+    <form method="post" action="{% url 'ui:queue_auto' %}">
+      {% csrf_token %}
+      <input type="hidden" name="enabled" value="{% if auto_enabled %}off{% else %}on{% endif %}" />
+      <button type="submit" class="switch">
+        {% if auto_enabled %}Turn off{% else %}Turn on{% endif %}
+      </button>
+    </form>
+  {% endif %}
+
+  <p class="rail-note">
+    {% if auto_enabled %}
+      The scheduler starts a run every 20 minutes. Turning this off stops the scheduler;
+      a run already working is untouched.
+    {% else %}
+      Nothing starts on its own. The queue keeps every row; Start in the classic UI still runs,
+      and anything already downloading keeps going.
+    {% endif %}
+  </p>
+</section>
+
+<section class="rail-card">
+  <h2>Waiting</h2>
+  {% if counts.ok %}
+    <dl class="counts">
+      {% for status, count in counts.by_status.items %}
+        <dt>{{ status }}</dt><dd>{{ count|shortcount }}</dd>
+      {% empty %}
+        <dt>total</dt><dd>0</dd>
+      {% endfor %}
+    </dl>
+  {% else %}
+    <p class="rail-note bad">The queue index did not answer, so these counts are unknown — not zero.</p>
+  {% endif %}
+</section>
+
+<section class="rail-card">
+  <h2>What this page is</h2>
+  <p class="rail-note">
+    A new shell, built beside the classic interface while it is proven. It can read the queue
+    and flip the scheduler. It cannot remove, ignore or edit a row: that is not a missing
+    button, it is the current policy.
+  </p>
+  <p class="rail-note"><a href="/downloads">Classic downloads page →</a></p>
+</section>
