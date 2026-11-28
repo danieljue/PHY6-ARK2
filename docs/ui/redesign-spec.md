@@ -202,3 +202,51 @@ server-rendered first page of the queue (50 rows, filters from the URL, one ES q
 switch in the rail as an htmx fragment, and four pytest cases per R4/R5. No changes to
 `/api/*` and no changes to the SPA. That is a day's work and it answers the only question
 that matters: whether the new shell is actually faster to iterate on than the old one.
+
+---
+
+## 11. P1 as built (2026-11-28), with numbers
+
+Shipped and live at `/v2/queue/` beside the SPA. Built in the order above, with one
+deliberate change from the plan: **no htmx either.** The first page is a plain `GET` that
+returns finished HTML, and the switch is a `<form method="post">` with Django's CSRF token
+and a redirect back. Measured against the live archive, signed in, on the real queue:
+
+| Measure | Old UI (study) | Shell, measured |
+|---|---|---|
+| Bytes before first screen | 540 KB JS + 22 KB CSS | **4,530 B gzip** (27,715 B HTML) |
+| Script tags on the page | the whole app | **0** |
+| Requests to see 50 rows | bundle + `/api/download/` + notifications at 1 Hz | **1** |
+| Rows rendered by the server | no | 50, `/video/<id>` links |
+| Rail blocks that can push the list | 3 (in flow) | **0** (sticky, out of flow) |
+| Requests per hour per idle tab | ~3,600 (1 Hz poll) | **0** |
+| Lines of code shipped | 15.7k across 205 files | ~700 in `backend/ui/` |
+
+Acceptance, all against the running container:
+
+- anonymous `GET /v2/queue/` → `302 /login?next=/v2/queue/`; signed in → `200`
+- `?sort=nonsense`, `?page=0`, `?size=500` → `400` each, with the reason on the page
+- `GET /v2/queue/auto/` → `405`; `POST` without a CSRF token → `403`
+- `POST enabled=off` → `302`, `/api/download/auto/` reads `{"enabled": false}`, and the
+  redirected page reads **OFF**; `POST enabled=on` → the reverse; `POST enabled=maybe`
+  changes nothing and says so
+- `?filter=pending` returns 50 pending rows; page 2 is a different 50
+
+Two defects were found by asking the live server rather than reading the code, and both
+are now regression tests: a multi-line `{# ... #}` template comment was rendering as
+visible text on the page, and five `docker exec "CT_WORKER"` calls in the deploy scripts
+passed the literal string `CT_WORKER` as a container name — so every worker probe had been
+failing since the tier split, and redeploy.sh recreated the worker while reporting that it
+could not tell whether a download was in flight. That is the check that exists to avoid
+killing a download mid-file; it had never once run.
+
+### What P2 needs, in dependency order
+
+1. Watch page (`/v2/video/<id>/`) — the screen that makes or breaks the shell: transcript
+   with timestamps and cue links, one query per page, no player re-render per cue.
+2. Channel page, then search — search must reuse `queue_query` the way the queue does, or
+   the two will drift.
+3. Delete/ignore with `ui.src.destructive` wired in: preview → token → act. The gate is
+   written and tested; nothing calls it until P2.
+4. Only then a decision about htmx, if the plain-form approach ever becomes a limit. So far
+   it has not: every interaction on the queue page is one navigation.
