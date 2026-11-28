@@ -138,6 +138,8 @@ fi
 # the published port points at a namespace nothing listens in, so the archive is silently
 # unreachable from outside. Recreating them is what rejoins the namespace.
 restore() {
+    [ "${RESTORED:-0}" = "1" ] && return 0
+    RESTORED=1
     say "restoring: recreating every container so they rejoin the tunnel's namespace ..."
     docker compose -f "$COMPOSE" ${ENV_FILE:+--env-file "$ENV_FILE"} up -d --force-recreate \
         >/dev/null 2>&1 || warn "compose up --force-recreate failed - bring the stack back by hand"
@@ -157,14 +159,14 @@ if [ -n "$LEAK" ]; then
 fi
 ok "with the tunnel down, the app had no route to the internet (no bypass)"
 
-say "starting $VPN_CONTAINER ..."
-start_vpn
-for _ in $(seq 1 40); do
-    sleep 3
+say "bringing the stack back (recreating, not restarting) ..."
+restore
+for _ in $(seq 1 60); do
+    sleep 5
     BACK=$(fetch "$APP_CONTAINER" https://api.ipify.org | tr -d '[:space:]')
     [ -n "$BACK" ] && break
 done
-[ -n "$BACK" ] || { bad "the tunnel did not come back within two minutes"; exit 2; }
+[ -n "$BACK" ] || { bad "the stack did not come back within five minutes"; exit 2; }
 ok "recovered: app egress is $BACK again"
 say ""
 say "kill switch verified."
