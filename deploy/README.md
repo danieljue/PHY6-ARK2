@@ -7,34 +7,29 @@ lives in the rest of this repository; this folder is how it is actually run.
 |---|---|
 | `compose-v060-vpn.yaml` | **the running stack** — gluetun owns a network namespace, ES/Redis/TA/POT live inside it |
 | `compose-v060.yaml` | fallback: same stack **without** the VPN, for a leak-free maintenance window |
-| `ops/` | host-side guards, their idempotent installer, the firewall rule script, the key-rotation helper |
+| `ops/` | host-side guards and the helpers that keep a self-hosted deployment honest |
 
 ## ops/ — the parts that are not in the container
 
-| Script | Installed to | Cron | Why |
+| Script | Installed to | Cadence | Why |
 |---|---|---|---|
-| `ops/install-ops.sh` | — | — | installs the three below to `/root` and creates their TrueNAS cron jobs (idempotent) |
 | `ops/ta-watchdog.sh` | `/root/` | every 5 min | the celery worker can wedge while `/api/health/` stays green |
-| `ops/phy6-egress-check.sh` | `/root/` | every 15 min | the archive must never egress from the home IP; a tier is stopped only after 3 confirmed runs, and started again by this script when the check is clean |
-| `ops/gitea-egress-block.sh` | `/root/` | every minute | Docker flushes `DOCKER-USER` on network changes |
-| `ops/phy6-wg-rule.php` | firewall `/tmp` | — | adds the UDP 51820 rule, with a config backup |
+| `ops/phy6-disk-guard.sh` | `/root/` | with the guard cron | refuses to keep working when the pool crosses a floor, instead of filling it |
+| `ops/beat-backup.sh` | `/root/` | daily | snapshots the beat database and prunes old copies |
+| `ops/phy6-egress-check.sh` | `/root/` | every 15 min | proves the stack is not egressing from an address it should not; a tier is stopped only after 3 confirmed runs, and started again when the check is clean |
 | `ops/swap-wg-key.py` | — | — | atomic WireGuard key swap in `.env`, prints only a sha prefix |
 | `ops/get-ta-password.sh` | — | — | reads the **bootstrap** password; after first boot it is not the login |
-| `ops/redeploy.sh` | not installed | — | the change → build → recreate → verify loop; runs from the workstation, pipes itself over ssh |
+| `ops/redeploy.sh` | not installed | — | the change → build → recreate → verify loop; runs from a workstation, pipes itself over ssh |
+| `ops/publish.sh` | not installed | — | the pre-publication gate: lint, credential shapes, estate identifiers, then mirror comparison |
 
-Run `sudo ./ops/install-ops.sh <home-public-ip>` on the NAS after a rebuild.
+Install the recurring ones wherever your host keeps its cron. The scripts assume `/root/` only
+because that is where these examples put them.
 
-## Where the full documentation lives
+## Where the rest of the documentation lives
 
-The operator's own notes (outside this repository) cover, in order:
-
-- `00 — Agent Briefing` — read first; invariants and the "I want to…" index
-- `01 — Architecture` — why one shared namespace, data/index layout
-- `02 — Access, Credentials & Secrets` — hosts, SSH, rotation
-- `03 — Operations Playbook` — start/stop/restart, deploy, logs, disk pressure
-- `04 — Debugging & Weak Points` — diagnostic kit and failure modes
-- `05 — Rebuild From Scratch` — this folder's contents, explained step by step
-- `06 — Backup, Restore & Disaster Recovery`
+This repository documents the application and how to run the stack. Anything naming a specific
+host, address, pool or credential lives in the operator's private notes, on purpose: a public
+repository should say how to run this, not where it runs.
 
 ## Leaving through a VPN
 
