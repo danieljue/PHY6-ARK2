@@ -32,6 +32,15 @@ deploy/ops/data/
 # PHY6: host configuration for the deployment scripts (see ops.env.example)
 deploy/ops/ops.env
 
+# Estate identifiers checked by publish.sh before any push. The list is private for the same
+# reason ops.env is: the names would leak the thing they guard.
+deploy/ops/.estate-patterns
+
 # gluetun's cached server list (runtime state, not configuration)
 vpn-state/
 deploy/vpn-state/
+
+# PHY6: local handover notes. These name infrastructure (hosts, pools, paths, image ids) that
+# must never enter this repository or its history. Ignored here as well as in .git/info/exclude
+# so that it holds for every clone, and enforced by the no-handover-notes hook below.
+.handover/

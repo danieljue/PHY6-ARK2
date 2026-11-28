@@ -65,6 +65,15 @@ repos:
         pass_filenames: false
   - repo: local
     hooks:
+      # Ignore rules stop `git add` but not `git add -f`. This does: language: fail always
+      # fails for the files it matches, and it matches nothing in a clean tree.
+      - id: no-handover-notes
+        name: handover notes name infrastructure and are never committed
+        language: fail
+        files: ^\.handover/
+        entry: ".handover/ holds host, pool and path details that must not enter git history"
+  - repo: local
+    hooks:
       - id: check-pushed-version
         name: Check pushed TA version
         entry: ./.github/check_pushed_version.py

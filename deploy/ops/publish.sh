@@ -67,6 +67,30 @@ if [ "$CHECK_ONLY" = 0 ]; then
     done
     ok "clean tree, no credential patterns in history"
 
+    # Estate identifiers -- firewall and platform names, internal DNS, pool and vault paths,
+    # index names, alias names -- must not be published either. The list lives in an untracked
+    # file on purpose: writing the names into this script would publish the very thing the
+    # check exists to prevent, and this script is itself published. One extended regex per
+    # line; blanks and # comments ignored. No file = skipped, so a fresh clone still works.
+    estate=deploy/ops/.estate-patterns
+    if [ -f "$estate" ]; then
+        estate_hits=0
+        while IFS= read -r pat || [ -n "$pat" ]; do
+            case $pat in ''|'#'*) continue ;; esac
+            in_tree=$(git grep -I -l -E "$pat" -- . 2>/dev/null | wc -l)
+            in_hist=$(git log --all --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
+            if [ "${in_tree:-0}" != 0 ] || [ "${in_hist:-0}" != 0 ]; then
+                warn "estate identifier: ${in_tree:-0} file(s) now, ${in_hist:-0} commit(s) ever"
+                estate_hits=$((estate_hits + 1))
+            fi
+        done < "$estate"
+        [ "$estate_hits" = 0 ] || \
+            die "$estate_hits estate pattern(s) matched -- scrub before publishing (list: $estate)"
+        ok "no estate identifiers in tree or history"
+    else
+        say "no $estate -- estate-identifier check skipped"
+    fi
+
     if [ "${LINT:-1}" = 1 ]; then
         say "lint gate (the hooks .github/workflows/pre_commit.yml runs)"
         lint_failed=0
