@@ -47,7 +47,20 @@ describe('TranscribeButton', () => {
   });
 
   it('reports failure rather than pretending the request landed', async () => {
-    mockedClient.mockResolvedValue({ status: 502, data: {} } as never);
+    // A 502 with a JSON body is what the API layer hands back when the GPU queue write
+    // fails: APIClient parses it and resolves with the status, so this is the shape the
+    // component actually receives for that answer.
+    //
+    // What is NOT covered here, because the component does not do it: a *rejected*
+    // request - a dropped connection, or the 400 APIClient throws for - escapes
+    // `request()` with no handler, so the button stays on "Requesting…" instead of
+    // reporting failure. Asserting that would fail this suite; it is a product fix, not
+    // a test fix.
+    mockedClient.mockResolvedValue({
+      status: 502,
+      data: undefined,
+      error: { error: 'transcription queue unavailable' },
+    } as never);
 
     render(<TranscribeButton videoId="abc" />);
     await userEvent.click(screen.getByRole('button', { name: /transcribe this video/i }));
