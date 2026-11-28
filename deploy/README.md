@@ -63,8 +63,10 @@ deploy/ops/vpn-check.sh      # where does traffic actually leave from?
 a WireGuard key (44 base64 characters ending `=`), keeps the file at mode 600, and runs
 `docker compose config` before anything is started. `vpn-check.sh` compares the exit address
 inside the tunnel with the host's own address and fails if they match; with
-`--killswitch --yes` it stops gluetun, proves the app cannot reach the internet without it,
-and starts it again.
+`--killswitch --yes --compose compose-v060-vpn.yaml` it stops gluetun, proves the app has no
+route to the internet without it, and then **recreates** the stack (the compose file is
+required in that mode, because a restart would leave the members in a dead namespace — see
+non-negotiable 6).
 
 Both are fail-closed on purpose. An unset `VPN_SERVICE_PROVIDER` aborts the stack with the
 variable named rather than starting a tunnel to nowhere, and a dead tunnel takes the archive
@@ -92,6 +94,12 @@ otherwise expose them.
 3. Every dependent keeps `depends_on: vpn: condition: service_healthy` — no tunnel, no stack.
 4. Ports are published **only** on the `vpn` service.
 5. Redis keeps `REDIS_ARGS=--stop-writes-on-bgsave-error no --maxmemory-policy noeviction`.
+6. **Never `docker restart` / `docker start` / `docker stop` the `vpn` service on its own.**
+   The other containers share its network namespace; a restart gives them a new sandbox and
+   leaves the old one referenced, so they answer on their own `localhost` (healthcheck
+   green) while the published port points at a namespace nothing listens in — the archive is
+   unreachable from outside and every container says "healthy". Bring it back with
+   `docker compose up -d --force-recreate`, which recreates the members so they rejoin.
 
 ## Deploy
 

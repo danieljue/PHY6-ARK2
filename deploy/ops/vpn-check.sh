@@ -91,6 +91,8 @@ fi
 CONTROL=$(fetch "$VPN_CONTAINER" http://127.0.0.1:8001/v1/publicip/ip)
 if [ -n "$CONTROL" ]; then
     say "gluetun thinks    : $(printf '%s' "$CONTROL" | tr -d '[:space:]' | cut -c1-80)"
+else
+    say "gluetun thinks    : (control server did not answer; not a failure)"
 fi
 
 # The app must be able to reach the internet *through* the tunnel, not around it.
@@ -120,17 +122,27 @@ if [ "$CONFIRMED" != "1" ]; then
     exit 2
 fi
 
+if [ -z "$COMPOSE" ]; then
+    bad "kill-switch mode needs --compose PATH"
+    bad "a restart cannot put the stack back: the containers that share the tunnel's"
+    bad "namespace must be RECREATED to rejoin it, and only compose can do that."
+    exit 2
+fi
+
 # --- kill switch ---------------------------------------------------------------------
 # Restore whatever happens: a failed test must not leave the archive down.
-start_vpn() {
-    if [ -n "$COMPOSE" ]; then
-        docker compose -f "$COMPOSE" ${ENV_FILE:+--env-file "$ENV_FILE"} start vpn >/dev/null 2>&1 ||
-            docker compose -f "$COMPOSE" ${ENV_FILE:+--env-file "$ENV_FILE"} up -d >/dev/null 2>&1
-    else
-        docker start "$VPN_CONTAINER" >/dev/null 2>&1
-    fi
+#
+# `docker start` on the tunnel container is NOT enough, and this is the trap that bit us
+# while testing this script: the containers sharing its namespace keep pointing at the old,
+# destroyed sandbox. They look healthy from inside (their own localhost still answers) while
+# the published port points at a namespace nothing listens in, so the archive is silently
+# unreachable from outside. Recreating them is what rejoins the namespace.
+restore() {
+    say "restoring: recreating every container so they rejoin the tunnel's namespace ..."
+    docker compose -f "$COMPOSE" ${ENV_FILE:+--env-file "$ENV_FILE"} up -d --force-recreate \
+        >/dev/null 2>&1 || warn "compose up --force-recreate failed - bring the stack back by hand"
 }
-trap 'start_vpn' EXIT
+trap restore EXIT
 
 say ""
 say "stopping $VPN_CONTAINER ..."
@@ -143,7 +155,7 @@ if [ -n "$LEAK" ]; then
     bad "there is no kill switch - traffic bypassed it"
     exit 1
 fi
-ok "with the tunnel down, the app cannot reach the internet (no bypass)"
+ok "with the tunnel down, the app had no route to the internet (no bypass)"
 
 say "starting $VPN_CONTAINER ..."
 start_vpn
