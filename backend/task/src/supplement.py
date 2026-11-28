@@ -46,19 +46,34 @@ def _mark(key: str, yt_id: str) -> None:
     RedisBase().conn.hset(key, yt_id, int(time.time()))
 
 
+def _live_ids(key: str, ttl: int) -> set:
+    """ids in a marker hash whose stamp is still inside ttl, dropping the expired ones.
+
+    _mark writes with HSET and no expiry, and nothing ever removed a field, so both hashes
+    grew for the life of the archive -- a dead id was honoured for 30 days and then kept
+    forever, and _skip_ids re-read all of them with HGETALL twice per sweep. The expired
+    fields are deleted as they are found, which keeps the hash to roughly one window's worth
+    without depending on HEXPIRE (redis 7.4+, and this stack does not pin a version).
+    """
+    now = int(time.time())
+    live = set()
+    stale = []
+    for yt_id, stamp in _hgetall(key).items():
+        if now - stamp <= ttl:
+            live.add(yt_id)
+        else:
+            stale.append(yt_id)
+    if stale:
+        conn = RedisBase().conn
+        for start in range(0, len(stale), 500):  # HDEL takes the keys as arguments
+            conn.hdel(key, *stale[start : start + 500])
+    return live
+
+
 def _skip_ids() -> set:
     """ids we should not retry right now"""
-    now = int(time.time())
-    skip = {
-        yt_id
-        for yt_id, stamp in _hgetall(COOLDOWN_KEY).items()
-        if now - stamp <= COOLDOWN_SECONDS
-    }
-    skip.update(
-        yt_id
-        for yt_id, stamp in _hgetall(DEAD_KEY).items()
-        if now - stamp <= DEAD_SECONDS
-    )
+    skip = _live_ids(COOLDOWN_KEY, COOLDOWN_SECONDS)
+    skip.update(_live_ids(DEAD_KEY, DEAD_SECONDS))
     return skip
 
 
