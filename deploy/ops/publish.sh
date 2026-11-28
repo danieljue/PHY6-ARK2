@@ -68,10 +68,23 @@ if [ "$CHECK_ONLY" = 0 ]; then
     ok "clean tree, no credential patterns in history"
 
     if [ "${LINT:-1}" = 1 ]; then
-        command -v pre-commit >/dev/null 2>&1 || \
-            die "pre-commit is not installed (pipx install pre-commit): github runs it on every push, so run it here first"
         say "lint gate (the hooks .github/workflows/pre_commit.yml runs)"
-        if ! pre-commit run --all-files > "$LOG" 2>&1; then
+        lint_failed=0
+        if command -v wsl.exe >/dev/null 2>&1; then
+            # pre-commit's npm-based hooks cannot install on this windows host: nodeenv's
+            # internal clone trips over msys path translation and dies with "not a git
+            # repository". Running the gate in wsl gives the same linux, the same hooks and
+            # the same versions the workflow uses -- which is the point of a gate.
+            wsl.exe -d "${LINT_DISTRO:-Ubuntu}" -- bash -s > "$LOG" 2>&1 <<'WSL_LINT' || lint_failed=1
+export PATH="$HOME/.local/bin:$PATH"
+pre-commit run --all-files
+WSL_LINT
+        else
+            command -v pre-commit >/dev/null 2>&1 || \
+                die "pre-commit is not installed (pipx install pre-commit): github runs it on every push, so run it here first"
+            pre-commit run --all-files > "$LOG" 2>&1 || lint_failed=1
+        fi
+        if [ "$lint_failed" = 1 ]; then
             tail -40 "$LOG" | sed 's/^/        /'
             die "pre-commit failed (full log: $LOG) -- fix, commit, push again"
         fi
