@@ -1,7 +1,7 @@
-# These six were pinned well behind their releases (redis and apprise across majors). They
-# were installed into the dev venv and the full suite was run against them before the pins
-# moved: 750 passed, same 3 environment-only failures. redis and apprise are exercised
-# through fakes in these tests, so their first real proof is the next deploy's smoke run.
+# These were pinned well behind their releases (redis and apprise across majors). The set was
+# checked with a real resolver before the pins moved, and the suite run against it: 750 passed,
+# same 3 environment-only failures. redis and apprise are exercised through fakes in these
+# tests, so their first proof on the wire is the next deploy's smoke run.
 aiofiles==25.1.0
 apprise==2.3.0
 bgutil-ytdlp-pot-provider @ git+https://github.com/bbilly1/bgutil-ytdlp-pot-provider@9b8f5e8d9a1eb936134eb995d6702716b895e1e4#subdirectory=plugin
@@ -11,7 +11,11 @@ deepdiff==9.2.1  # rc:ignore
 django-auth-ldap==5.4.0
 django-celery-beat==2.9.0
 django-cors-headers==4.9.0
-Django==6.1.3
+# Django 6.1.x exists, but django-celery-beat 2.9.0 declares Django<6.1, so pip refuses the
+# combination (ResolutionImpossible) -- the CI resolver caught this after the dev venv had
+# accepted it, because installing a package directly does not re-resolve its dependents.
+# 6.0.9 is the newest that the pinned beat package allows.
+Django==6.0.9
 djangorestframework==3.18.3
 drf-spectacular==0.30.0
 Pillow==13.0.0
