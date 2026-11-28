@@ -199,8 +199,19 @@ class TestSearchHighlights:
         """the match can land on another field; subscripting it was a 500"""
         result = {"_source": {"youtube_id": "a" * 11}, "highlight": {"title": ["x"]}}
         shaped = SearchProcess.__new__(SearchProcess)._process_subtitle(result)
-        assert shaped["subtitle_line"] if "subtitle_line" in shaped else True
+        # a highlight for another field must not invent a subtitle line, and must
+        # not raise while looking for one
+        assert "subtitle_line" not in shaped
         assert shaped["vid_thumb_url"].endswith(f"{'a' * 11}.jpg")
+
+    def test_a_real_highlight_line_is_the_one_that_is_shown(self):
+        """the guard above must not have thrown the match itself away"""
+        result = {
+            "_source": {"youtube_id": "c" * 11},
+            "highlight": {"subtitle_line": ["the torque on the barrel nut"]},
+        }
+        shaped = SearchProcess.__new__(SearchProcess)._process_subtitle(result)
+        assert shaped["subtitle_line"] == "the torque on the barrel nut"
 
     def test_no_highlight_at_all(self):
         result = {"_source": {"youtube_id": "b" * 11}}
