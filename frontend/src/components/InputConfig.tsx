@@ -1,5 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import LoadingIndicator from './LoadingIndicator';
+import errorMessage from '../functions/errorMessage';
+
+type SaveStatus = 'idle' | 'pending' | 'success' | 'failed';
 
 type InputTextProps = {
   type: 'text' | 'number';
@@ -9,12 +12,21 @@ type InputTextProps = {
     | React.Dispatch<React.SetStateAction<string | null>>
     | React.Dispatch<React.SetStateAction<number | null>>;
   oldValue: string | number | null;
-  updateCallback: (arg0: string, arg1: string | boolean | number | null) => void;
+  updateCallback: (arg0: string, arg1: string | boolean | number | null) => void | Promise<void>;
 };
 
 const InputConfig = ({ type, name, value, setValue, oldValue, updateCallback }: InputTextProps) => {
-  const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [status, setStatus] = useState<SaveStatus>('idle');
+  const [failure, setFailure] = useState<string>();
+  const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (clearTimer.current) {
+        clearTimeout(clearTimer.current);
+      }
+    };
+  }, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (type === 'number') {
@@ -31,13 +43,25 @@ const InputConfig = ({ type, name, value, setValue, oldValue, updateCallback }: 
     }
   };
 
+  // Saved means the archive said so. The callback is awaited, so the tick cannot appear
+  // before the request has even left the browser, and a rejection becomes visible text
+  // instead of a tick that lies.
   const handleUpdate = async (name: string, value: string | boolean | number | null) => {
-    setLoading(true);
-    setSuccess(false);
-    updateCallback(name, value);
-    setLoading(false);
-    setSuccess(true);
-    setTimeout(() => setSuccess(false), 3000);
+    if (clearTimer.current) {
+      clearTimeout(clearTimer.current);
+    }
+
+    setStatus('pending');
+    setFailure(undefined);
+
+    try {
+      await updateCallback(name, value);
+      setStatus('success');
+      clearTimer.current = setTimeout(() => setStatus('idle'), 3000);
+    } catch (error) {
+      setStatus('failed');
+      setFailure(errorMessage(error));
+    }
   };
 
   return (
@@ -52,8 +76,13 @@ const InputConfig = ({ type, name, value, setValue, oldValue, updateCallback }: 
           </>
         )}
         {oldValue !== null && <button onClick={() => handleUpdate(name, null)}>reset</button>}
-        {loading && <LoadingIndicator />}
-        {success && <span>✅</span>}
+        {status === 'pending' && <LoadingIndicator />}
+        {status === 'success' && <span className="settings-saved">✅</span>}
+        {status === 'failed' && (
+          <span className="settings-error" role="alert">
+            Not saved: {failure}
+          </span>
+        )}
       </div>
     </div>
   );

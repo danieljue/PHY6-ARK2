@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import APIClient from '../functions/APIClient';
+import errorMessage from '../functions/errorMessage';
 
 type TranscribeButtonProps = {
   videoId: string;
@@ -29,6 +30,7 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
   const [state, setState] = useState<
     'idle' | 'sending' | 'queued' | 'working' | 'done' | 'no-speech' | 'failed' | 'has-captions'
   >('idle');
+  const [failureReason, setFailureReason] = useState<string>();
 
   // A request is not a transcript. While one is outstanding, ask the archive what
   // actually happened: "queued" that never changes is the same to the reader as "nothing
@@ -68,20 +70,33 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
 
   const request = async () => {
     setState('sending');
-    const response = await APIClient<TranscribeResponse>('/api/transcribe/', {
-      method: 'POST',
-      body: { video_id: videoId },
-    });
 
-    if (response.status === 200) {
-      setState('queued');
-      return;
+    // The client throws for a 400/403 that carries an explanation, so the reset cannot
+    // live after the call: a rejected request would leave the button on "Requesting…"
+    // for as long as the page is open.
+    try {
+      const response = await APIClient<TranscribeResponse>('/api/transcribe/', {
+        method: 'POST',
+        body: { video_id: videoId },
+      });
+
+      if (response.status === 200) {
+        setFailureReason(undefined);
+        setState('queued');
+        return;
+      }
+      if (response.status === 409) {
+        setFailureReason(undefined);
+        setState('has-captions');
+        return;
+      }
+
+      setFailureReason(undefined);
+      setState('failed');
+    } catch (error) {
+      setFailureReason(errorMessage(error));
+      setState('failed');
     }
-    if (response.status === 409) {
-      setState('has-captions');
-      return;
-    }
-    setState('failed');
   };
 
   if (state === 'queued') {
@@ -126,7 +141,12 @@ const TranscribeButton = ({ videoId }: TranscribeButtonProps) => {
       <button type="button" onClick={request} disabled={state === 'sending'} aria-live="polite">
         {state === 'sending' ? 'Requesting…' : 'Transcribe this video'}
       </button>
-      {state === 'failed' && <span className="transcribe-error"> — request failed</span>}
+      {state === 'failed' && (
+        <span className="transcribe-error">
+          {' '}
+          — request failed{failureReason ? `: ${failureReason}` : ''}
+        </span>
+      )}
     </div>
   );
 };

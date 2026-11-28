@@ -1,5 +1,4 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import loadVideoById, { VideoResponseType } from '../api/loader/loadVideoById';
 import { Fragment, useEffect, useState } from 'react';
 import VideoPlayer from '../components/VideoPlayer';
 import iconEye from '/img/icon-eye.svg';
@@ -12,7 +11,6 @@ import iconUnseen from '/img/icon-unseen.svg';
 import iconSeen from '/img/icon-seen.svg';
 import Routes from '../configuration/routes/RouteList';
 import Linkify from '../components/Linkify';
-import loadSimilarVideosById from '../api/loader/loadSimilarVideosById';
 import VideoList from '../components/VideoList';
 import updateWatchedState from '../api/actions/updateWatchedState';
 import humanFileSize from '../functions/humanFileSize';
@@ -26,14 +24,11 @@ import queueReindex from '../api/actions/queueReindex';
 import GoogleCast from '../components/GoogleCast';
 import WatchedCheckBox from '../components/WatchedCheckBox';
 import convertStarRating from '../functions/convertStarRating';
-import loadPlaylistList, { PlaylistsResponseType } from '../api/loader/loadPlaylistList';
 import PaginationDummy from '../components/PaginationDummy';
 import updateCustomPlaylist from '../api/actions/updateCustomPlaylist';
-import loadCommentsbyVideoId, { CommentsResponseType } from '../api/loader/loadCommentsbyVideoId';
 import CommentBox from '../components/CommentBox';
 import Button from '../components/Button';
 import getApiUrl from '../configuration/getApiUrl';
-import loadVideoNav, { VideoNavResponseType } from '../api/loader/loadVideoNav';
 import useIsAdmin from '../functions/useIsAdmin';
 import ToggleConfig from '../components/ToggleConfig';
 import { PlaylistType } from '../api/loader/loadPlaylistById';
@@ -42,11 +37,12 @@ import updateDownloadQueueStatusById from '../api/actions/updateDownloadQueueSta
 import { FileSizeUnits } from '../api/actions/updateUserConfig';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import NotFound from './NotFound';
-import { ApiResponseType } from '../functions/APIClient';
 import VideoThumbnail from '../components/VideoThumbail';
 import { ViewStylesEnum, ViewStylesType } from '../configuration/constants/ViewStyle';
 import bitsToBytes from '../functions/bitsToBytes';
 import TranscriptPanel from '../components/TranscriptPanel';
+import LoadingIndicator from '../components/LoadingIndicator';
+import useVideoPageData from '../functions/useVideoPageData';
 
 const isInPlaylist = (videoId: string, playlist: PlaylistType) => {
   return playlist.playlist_entries.some(entry => {
@@ -123,13 +119,19 @@ const Video = () => {
   const [refreshVideoList, setRefreshVideoList] = useState(false);
   const [reindex, setReindex] = useState(false);
 
-  const [videoResponse, setVideoResponse] = useState<ApiResponseType<VideoResponseType>>();
-  const [similarVideos, setSimilarVideos] = useState<ApiResponseType<VideoResponseType[]>>();
-  const [videoPlaylistNav, setVideoPlaylistNav] =
-    useState<ApiResponseType<VideoNavResponseType[]>>();
-  const [customPlaylistsResponse, setCustomPlaylistsResponse] =
-    useState<ApiResponseType<PlaylistsResponseType>>();
-  const [commentsResponse, setCommentsResponse] = useState<ApiResponseType<CommentsResponseType>>();
+  const {
+    videoResponse,
+    similarVideos,
+    videoPlaylistNav,
+    customPlaylistsResponse,
+    commentsResponse,
+    // The page has three states that must not be confused: loading, failed, and "the
+    // archive answered and this video has nothing here". Rendering an empty page for all
+    // three is how "the video is blank" became untraceable.
+    loadFailed: videoLoadFailed,
+    partialFailures,
+    retry: retryVideoLoad,
+  } = useVideoPageData(videoId, refreshVideoList, () => setRefreshVideoList(false));
 
   const { data: videoResponseData, error: videoResponseError } = videoResponse ?? {};
   const { data: similarVideosResponseData } = similarVideos ?? {};
@@ -140,33 +142,6 @@ const Video = () => {
   const handleTimestampClick = (seconds: number) => {
     setSeekToTimestamp(seconds);
   };
-
-  useEffect(() => {
-    (async () => {
-      if (refreshVideoList || videoId !== videoResponseData?.youtube_id) {
-        const videoByIdResponse = await loadVideoById(videoId);
-        setVideoResponse(videoByIdResponse);
-
-        const similarVideosResponse = await loadSimilarVideosById(videoId);
-        const customPlaylistsResponse = await loadPlaylistList({ type: 'custom' });
-        const videoNavResponse = await loadVideoNav(videoId);
-
-        try {
-          const commentsResponse = await loadCommentsbyVideoId(videoId);
-          setCommentsResponse(commentsResponse);
-        } catch (e) {
-          console.log('Comments not found', e);
-        }
-
-        setSimilarVideos(similarVideosResponse);
-        setVideoPlaylistNav(videoNavResponse);
-        setCustomPlaylistsResponse(customPlaylistsResponse);
-
-        setRefreshVideoList(false);
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videoId, refreshVideoList]);
 
   useEffect(() => {
     localStorage.setItem('playlistAutoplay', playlistAutoplay.toString());
@@ -182,12 +157,42 @@ const Video = () => {
 
   const errorMessage = videoResponseError?.error;
 
+  if (videoLoadFailed) {
+    return (
+      <>
+        <title>{`TA | ${videoId}`}</title>
+        <div className="boxed-content">
+          <div className="title-bar">
+            <h1>Video</h1>
+          </div>
+          <div className="load-failure" role="alert">
+            <p>Could not load this video: {videoLoadFailed}</p>
+            <Button
+              label="Try again"
+              onClick={() => {
+                retryVideoLoad();
+              }}
+            />
+          </div>
+        </div>
+        <PaginationDummy />
+      </>
+    );
+  }
+
   if (errorMessage) {
     return <NotFound failType="video" />;
   }
 
   if (videoResponseData === undefined) {
-    return [];
+    return (
+      <div className="boxed-content">
+        <div className="title-bar">
+          <h1>Video</h1>
+        </div>
+        <LoadingIndicator />
+      </div>
+    );
   }
 
   const video = videoResponseData;
@@ -248,6 +253,20 @@ const Video = () => {
           )}
           <h1 id="video-title">{video.title}</h1>
         </div>
+        {partialFailures.length > 0 && (
+          <div className="load-warning" role="status">
+            <p>
+              Part of this page did not load: {partialFailures.join(', ')}. The video itself is
+              fine.
+            </p>
+            <Button
+              label="Reload the page"
+              onClick={() => {
+                retryVideoLoad();
+              }}
+            />
+          </div>
+        )}
         <div className="info-box info-box-3">
           <ChannelOverview
             channelId={video.channel.channel_id}

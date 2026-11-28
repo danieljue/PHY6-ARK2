@@ -1,9 +1,8 @@
 import defaultHeaders from '../configuration/defaultHeaders';
 import getApiUrl from '../configuration/getApiUrl';
 import getFetchCredentials from '../configuration/getFetchCredentials';
-import logOut from '../api/actions/logOut';
+import handleUnauthorized from './handleUnauthorized';
 import getCookie from './getCookie';
-import Routes from '../configuration/routes/RouteList';
 import { useBackendStore } from '../stores/BackendStore';
 
 export interface ApiClientOptions extends Omit<RequestInit, 'body'> {
@@ -24,6 +23,48 @@ export type ApiResponseType<T> = {
   data?: T;
   error?: ResponseErrorType;
   status: number;
+};
+
+/** The server's own explanation of a failed request, when it sent one. */
+const readErrorBody = async (response: Response): Promise<string | undefined> => {
+  try {
+    const body = await response.json();
+    const message = body?.detail ?? body?.error ?? body?.message;
+
+    return typeof message === 'string' && message !== '' ? message : undefined;
+  } catch {
+    // An empty or non-JSON error body is still an error; it just cannot explain itself.
+    return undefined;
+  }
+};
+
+/**
+ * True when a 403 means the session itself is gone.
+ *
+ * DRF answers 401 when an authenticator advertises a challenge and 403 when it does
+ * not, so session authentication reports "Authentication credentials were not
+ * provided." as a 403. That is expiry wearing a permission status and must end the
+ * session. A CSRF failure or a non-admin denial is not expiry: the session is fine,
+ * the request was refused, and the reader needs to be told which.
+ */
+const isSessionInvalid = (serverMessage?: string): boolean => {
+  if (!serverMessage) {
+    return false;
+  }
+
+  return /authentication credentials were not provided|not authenticated/i.test(serverMessage);
+};
+
+const describeForbidden = (serverMessage?: string): string => {
+  if (!serverMessage) {
+    return 'You do not have permission to do that.';
+  }
+
+  if (/csrf/i.test(serverMessage)) {
+    return 'The archive rejected the request because its security token is stale. Reload the page and try again.';
+  }
+
+  return serverMessage;
 };
 
 const APIClient = async <T>(
@@ -61,15 +102,24 @@ const APIClient = async <T>(
   }
 
   if (response.status === 401) {
-    logOut();
-    window.location.href = Routes.Login;
+    handleUnauthorized();
     throw new Error('Unauthorized: Redirecting to login.');
   }
 
   if (response.status === 403) {
-    logOut();
-    window.location.href = Routes.Login;
-    throw new Error('Forbidden: Access denied.');
+    const serverMessage = await readErrorBody(response);
+
+    if (isSessionInvalid(serverMessage)) {
+      handleUnauthorized();
+      throw new Error('Unauthorized: Redirecting to login.');
+    }
+
+    // Not expiry: the caller owns the message, so the failure is shown where the action
+    // was taken instead of leaving the page for the login screen.
+    throw {
+      status: response.status,
+      message: describeForbidden(serverMessage),
+    } as ApiError;
   }
 
   // expected empty response

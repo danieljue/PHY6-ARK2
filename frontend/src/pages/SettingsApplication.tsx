@@ -20,6 +20,7 @@ import validateCookie from '../api/actions/validateCookie';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import MembershipAppsettings from '../components/MembershipAppsettings';
 import SettingsField, { type SettingsFieldProps } from '../components/SettingsField';
+import errorMessage from '../functions/errorMessage';
 
 type SettingsApplicationReponses = {
   snapshots?: SnapshotListType;
@@ -28,11 +29,27 @@ type SettingsApplicationReponses = {
   cookieState?: CookieStateType;
 };
 
+/** The value of a settled read, or the reason it is missing, named for the reader. */
+const settledValue = <T,>(
+  result: PromiseSettledResult<T>,
+  label: string,
+  failures: string[],
+): T | undefined => {
+  if (result.status === 'fulfilled') {
+    return result.value;
+  }
+
+  failures.push(`${label}: ${errorMessage(result.reason)}`);
+
+  return undefined;
+};
+
 const SettingsApplication = () => {
   const { userConfig } = useUserConfigStore();
   const [response, setResponse] = useState<SettingsApplicationReponses>();
   const [refresh, setRefresh] = useState(false);
   const [visibleSnapshotCount, setVisibleSnapshotCount] = useState(10);
+  const [loadFailures, setLoadFailures] = useState<string[]>([]);
 
   const snapshots = response?.snapshots;
   const appSettingsConfig = response?.appSettingsConfig;
@@ -89,10 +106,24 @@ const SettingsApplication = () => {
   const [restoringSnapshot, setRestoringSnapshot] = useState(false);
 
   const fetchData = async () => {
-    const snapshotResponse = await loadSnapshots();
-    const appSettingsConfig = await loadAppsettingsConfig();
-    const apiTokenResponse = await loadApiToken();
-    const cookieStateResponse = await loadCookie();
+    // One refused request must not leave the page blank and unexplained: each read is
+    // applied only if it arrived, and whatever did not is named, with the server's own
+    // reason (a permission denial says so) rather than a bare spinner.
+    const failures: string[] = [];
+
+    const [snapshotResult, configResult, tokenResult, cookieResult] = await Promise.allSettled([
+      loadSnapshots(),
+      loadAppsettingsConfig(),
+      loadApiToken(),
+      loadCookie(),
+    ]);
+
+    const snapshotResponse = settledValue(snapshotResult, 'snapshots', failures);
+    const appSettingsConfig = settledValue(configResult, 'configuration', failures);
+    const apiTokenResponse = settledValue(tokenResult, 'API token', failures);
+    const cookieStateResponse = settledValue(cookieResult, 'cookie', failures);
+
+    setLoadFailures(failures);
 
     const { data: snapshotResponseData } = snapshotResponse ?? {};
     const { data: appSettingsConfigData } = appSettingsConfig ?? {};
@@ -158,7 +189,15 @@ const SettingsApplication = () => {
   ) => {
     const [group, key] = configKey.split('.');
     const updatedConfig = { [group]: { [key]: configValue } } as Partial<AppSettingsConfigType>;
-    await updateAppsettingsConfig(updatedConfig);
+    const response = await updateAppsettingsConfig(updatedConfig);
+
+    // The row that made the change is the one that has to be able to show it did not
+    // land, so a refusal is thrown rather than swallowed: a 403 for a non-admin is a
+    // permission message, not a save.
+    if (response.error || response.status >= 400) {
+      throw new Error(response.error?.error ?? `the archive answered ${response.status}`);
+    }
+
     setRefresh(true);
   };
 
@@ -253,6 +292,17 @@ const SettingsApplication = () => {
       <div className="boxed-content">
         <SettingsNavigation />
         <Notifications pageName={'all'} />
+
+        {loadFailures.length > 0 && (
+          <div className="load-failure" role="alert">
+            <p>Some settings could not be read:</p>
+            <ul>
+              {loadFailures.map(failure => (
+                <li key={failure}>{failure}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="title-bar">
           <h1>Application Configurations</h1>
