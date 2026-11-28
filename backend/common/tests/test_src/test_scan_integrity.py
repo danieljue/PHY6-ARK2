@@ -146,3 +146,31 @@ class TestReindexIsJudgedByItsResult:
         fake_es([({"created": 0, "total": 0, "failures": []}, 200)])
 
         _stub_index().reindex(new_version=3, removed_fields=set())
+
+
+class TestAnIndexThatWasNeverCreated:
+    """A fresh install scans indexes that do not exist yet.
+
+    run_loop tolerates that, and get_pit used to raise before the loop was reached --
+    so the two entry points disagreed and the first poll of the transcription queue on a
+    new install was an exception instead of an empty result.
+    """
+
+    def test_get_results_returns_empty_without_scanning(self, fake_es):
+        body = {"error": {"type": "index_not_found_exception"}, "status": 404}
+        fake = fake_es([(body, 404)])
+        pager = es_connect.IndexPaginate("ta_asr_queue", {}, size=50)
+
+        assert pager.get_results() == []
+        assert pager.empty_index is True
+        # the pit never opened, so no search was issued: the only prepared reply is spent
+        assert fake.replies == []
+
+    def test_a_real_failure_opening_the_pit_still_raises(self, fake_es):
+        fake_es([({"error": {"type": "security_exception"}}, 403)])
+        pager = es_connect.IndexPaginate("ta_video", {}, size=50)
+
+        with pytest.raises(ValueError) as failure:
+            pager.get_results()
+
+        assert "403" in str(failure.value)

@@ -230,11 +230,16 @@ class IndexPaginate:
         self.index_name = index_name
         self.data = data
         self.pit_id = False
+        self.empty_index = False
         self.kwargs = kwargs
 
     def get_results(self):
         """get all results, add task and total for notifications"""
         self.get_pit()
+        if self.empty_index:
+            # An index that has never been created holds no documents. Opening a
+            # point-in-time on it is a 404, which is not a failure of the caller.
+            return []
         self.validate_data()
         all_results = self.run_loop()
         self.clean_pit()
@@ -249,6 +254,10 @@ class IndexPaginate:
         # a crash with no statement of what the cluster said.
         self.pit_id = (response or {}).get("id")
         if not self.pit_id:
+            if status == 404 and INDEX_MISSING_ERROR in str(response):
+                # first run, index not created yet
+                self.empty_index = True
+                return
             raise ValueError(
                 f"could not open a point-in-time search on {self.index_name} "
                 f"(http {status}): {str(response)[:200]}"
