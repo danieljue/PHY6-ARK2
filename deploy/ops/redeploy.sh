@@ -222,7 +222,29 @@ print(hashlib.sha256('|'.join(r).encode()).hexdigest()[:16], len(r))" 2>/dev/nul
 sync_frontend_from_image() {
     _img=$1
     _fe=$STACK_DIR/frontend
-    grep -q "$_fe:/app/static" "$COMPOSE" 2>/dev/null || return 0
+    # Is /app/static actually a host mount? Ask the running container, not the compose
+    # text: a ${VAR} in the path, or a second compose file, made the old grep miss and the
+    # function then returned 0 without a word -- which shipped a stale bundle while the
+    # deploy reported success. That is the exact failure this function exists to prevent,
+    # so the fallback is to look at what is really bound.
+    _mounted=0
+    if grep -q "$_fe:/app/static" "$COMPOSE" 2>/dev/null; then
+        _mounted=1
+    elif docker ps --format '{{.Names}}' 2>/dev/null | while read -r _c; do
+            docker inspect "$_c" \
+                --format '{{range .Mounts}}{{.Source}}:{{.Destination}}{{println}}{{end}}' \
+                2>/dev/null
+        done | grep -qx "$_fe:/app/static"; then
+        _mounted=1
+    fi
+
+    if [ "$_mounted" = 0 ]; then
+        if [ -f "$_fe/index.html" ]; then
+            warn "no /app/static mount found, but $_fe holds an index.html - mirroring anyway"
+        else
+            return 0
+        fi
+    fi
     say "mirroring the SPA from $_img into $_fe"
     _old=$(md5sum "$_fe/index.html" 2>/dev/null | cut -d' ' -f1)
     if ! _tmp=$(docker create "$_img" 2>/dev/null); then
