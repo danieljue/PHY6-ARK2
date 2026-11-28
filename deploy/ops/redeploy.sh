@@ -259,7 +259,22 @@ verify_live() {
     # Egress is checked on BOTH tiers. The web container is what the user sees, but
     # the worker is what talks to YouTube: a worker that lost its VPN namespace would
     # scrape from the home IP while a web-only probe reported ok.
+    #
+    # A worker that is not running is skipped, not failed: gate 9 starts it AFTER this
+    # gate, so a stack whose worker tier does not exist yet (first deploy after the
+    # split) could otherwise never pass verification - the deploy was dead on arrival.
+    # A --worker deploy is the exception: that one is explicitly about the worker.
     for TIER in "$CT_WORKER" "$CT"; do
+        TIER_UP=$(docker inspect -f '{{.State.Running}}' "$TIER" 2>/dev/null || echo missing)
+        if [ "$TIER_UP" != true ]; then
+            if [ "$TIER" = "$CT_WORKER" ] && [ "$MODE" != worker ]; then
+                warn "egress ($TIER): not running - skipped (gate 9 starts it after this gate)"
+                continue
+            fi
+            bad "egress ($TIER): not running"
+            FAIL=1
+            continue
+        fi
         EG=$(docker exec "$TIER" curl -sS -m 20 https://api.ipify.org 2>/dev/null | tr -d '\r\n ')
         if [ -z "$EG" ]; then
             bad "egress ($TIER): no answer (inconclusive - tunnel or IP service down)"
@@ -956,6 +971,11 @@ if [ "$STATUS" != healthy ]; then
         OUTCOME=rolled_back
         REASON="new image unhealthy ($STATUS); rolled back to $LIVE_ID"
         docker tag "$LIVE_ID" "$TAG" || die "retag failed - STOP AND ROLL BACK BY HAND"
+        # /app/static is a HOST bind mount, so retagging the image does not put the SPA
+        # back: the new bundle stays on the host and the rolled-back API would be served
+        # with frontend code it does not have. Mirror the old image's assets first, the
+        # same way --rollback does.
+        sync_frontend_from_image "$LIVE_ID" || warn "SPA not restored to $LIVE_ID - the UI may be the newer bundle"
         docker compose -f "$COMPOSE" up -d --force-recreate --no-deps ta >/tmp/phy6-redeploy-rb.log 2>&1 \
             || die "rollback recreate failed - see /tmp/phy6-redeploy-rb.log"
         i=0
