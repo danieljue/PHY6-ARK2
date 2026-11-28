@@ -4,10 +4,24 @@
 # WHY THIS SHAPE
 # ---------------------------------------------------------------------------
 # Every archive container shares gluetun's network namespace, so:
-#   * all outbound traffic leaves from Surfshark, never from the NAS IP;
+#   * all outbound traffic leaves from the VPN, never from this host;
 #   * services talk over 127.0.0.1 - no Docker DNS is involved anywhere, which
 #     removes the classic "netns can't resolve its siblings" failure mode;
 #   * only gluetun publishes ports.
+#
+# WHICH VPN IS NOT THIS FILE'S BUSINESS. The provider, type, country and credentials
+# all come from the environment, so the repository names nobody's provider and holds
+# no key material. Fill them in with deploy/ops/setup-vpn.sh (it prompts once and
+# writes a mode-600 env file), or set them yourself:
+#
+#     VPN_SERVICE_PROVIDER=<provider slug gluetun supports>
+#     VPN_TYPE=wireguard            # or openvpn
+#     VPN_SERVER_COUNTRIES=<country, empty for any>
+#     WIREGUARD_PRIVATE_KEY=<from your provider>
+#     WIREGUARD_ADDRESSES=<if your provider gives one>
+#
+# Unset is a refusal, not a default: compose stops with the variable named rather
+# than starting a tunnel to nowhere. See deploy/vpn.env.example.
 #
 # gluetun is a HARD dependency (condition: service_healthy). If the tunnel does
 # not come up, nothing else starts. That is deliberate: an archive that silently
@@ -15,9 +29,9 @@
 # a leak-free outage window with:
 #     docker compose -f compose-v060.yaml up -d      # the non-VPN stack
 #
-# Provider mode (VPN_SERVICE_PROVIDER=surfshark) means gluetun fetches the server
-# list, picks a peer, and rotates on failure by itself. No .conf file, no pinned
-# endpoint IP, no cron to re-resolve anything.
+# Provider mode (VPN_SERVICE_PROVIDER set to a slug gluetun knows) means gluetun fetches
+# the server list, picks a peer, and rotates on failure by itself. No .conf file, no
+# pinned endpoint IP, no cron to re-resolve anything.
 #
 # ROLLBACK: docker compose -f compose-v060.yaml up -d
 # ---------------------------------------------------------------------------
@@ -31,17 +45,24 @@ services:
     devices:
       - "/dev/net/tun:/dev/net/tun"
     environment:
-      - "VPN_SERVICE_PROVIDER=surfshark"
-      - "VPN_TYPE=wireguard"
-      # Key/address live in .env (mode 600). Never inline key material here -
-      # `docker inspect` would expose it.
-      - "WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY}"
-      - "WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES}"
-      - "SERVER_COUNTRIES=${VPN_SERVER_COUNTRIES:-United States}"
-      # gluetun's control server defaults to :8000 and would collide with TA's
-      # UI inside the shared namespace. Bind it to loopback on 8001 instead
-      # (the original PHY6 stack did the same with :8001).
-      - "HTTP_CONTROL_SERVER_ADDRESS=127.0.0.1:8001"
+      # The :? form is deliberate -- an unset provider aborts the whole stack with the
+      # variable named, instead of gluetun retrying a tunnel it cannot build.
+      - "VPN_SERVICE_PROVIDER=${VPN_SERVICE_PROVIDER:?set VPN_SERVICE_PROVIDER (see deploy/vpn.env.example)}"
+      - "VPN_TYPE=${VPN_TYPE:-wireguard}"
+      # Key/address live in a mode-600 env file, never inline: `docker inspect` shows the
+      # container environment to anyone who can talk to the daemon.
+      - "WIREGUARD_PRIVATE_KEY=${WIREGUARD_PRIVATE_KEY:-}"
+      - "WIREGUARD_ADDRESSES=${WIREGUARD_ADDRESSES:-}"
+      - "SERVER_COUNTRIES=${VPN_SERVER_COUNTRIES:-}"
+      # Deliberately absent: OPENVPN_USER/PASSWORD, SERVER_CITIES and
+      # FIREWALL_OUTBOUND_SUBNETS. Passing an empty value for a list-shaped setting is not
+      # the same as not passing it -- inline CIDRs and city lists are parsed, not ignored --
+      # and only the variables above are ones this stack has actually run with. Add what
+      # you need from deploy/vpn.env.example; the default here is "no allowlist", which is
+      # what an archive should want.
+      # gluetun's control server defaults to :8000 and would collide with the UI in
+      # the shared namespace, so it moves to loopback on another port.
+      - "HTTP_CONTROL_SERVER_ADDRESS=${VPN_CONTROL_ADDR:-127.0.0.1:8001}"
       # Encrypted DNS upstreams; gluetun runs its own resolver on 127.0.0.1:53
       # inside the namespace, so containers never see the LAN resolver.
       - "DOT=on"
@@ -50,7 +71,7 @@ services:
       - "8000:8000"
     volumes:
       # Persists the downloaded server list across restarts (avoids re-fetching).
-      - ./app/glueton:/gluetun
+      - ${VPN_STATE_DIR:-./vpn-state}:/gluetun
     logging:
       driver: json-file
       options:

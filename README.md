@@ -25,7 +25,7 @@ Everything below is what this fork adds, and every row says whether it runs toda
 | **Caption the streams** | A video with no caption track can be transcribed locally by a GPU worker; the result is added as a new track and an existing caption is never overwritten. | **shipped** (queue, API, UI; the worker is yours to run) |
 | **Know what is reachable** | A coverage report: captioned vs silent, by caption source, so "nothing was said about it" can be distinguished from "no transcript exists yet". | **shipped** |
 | **Pace the acquisition** | A per-hour ceiling, one voice towards YouTube at a time, jitter that backs off when pushed, and a disk floor that refuses to start rather than fill the pool. | **shipped** |
-| **Leave through somewhere else** | The stack can egress through a VPN tunnel rather than the house, with a leak guard that stops the tier if the tunnel drops. | **ops scripts shipped**; the compose wiring is per deployment |
+| **Leave through somewhere else** | The stack egresses through a VPN tunnel, with a kill switch: no tunnel, no internet, no archive. Provider-agnostic — two commands and your own credentials. | **shipped** |
 | **Say what it did** | Every run records why it stopped — allowance spent, disk floor, stop pressed, YouTube pushing back — and a refused write is never reported as success. | **shipped** |
 | **Survive its own operations** | Health-gated deploys with automatic rollback, a database snapshot per deploy, and backups that carry a manifest of counts and hashes a restore verifies. | **shipped** |
 | **Be readable by an agent** | A small MCP server exposes search-the-speech, transcripts, comments, coverage and pacing as tools. | **shipped** (`mcp/`) |
@@ -136,7 +136,8 @@ Upstream's [installation docs](https://docs.tubearchivist.com/) remain the basel
 `deploy/` — a health-gated `redeploy.sh` with rollback, `beat-backup.sh`, a disk guard, a
 cue-map rebuild, and `ops.env.example` for site values (only the example is tracked).
 [`deploy/README.md`](deploy/README.md) covers upgrading an existing archive, rolling back
-(and what a rollback cannot undo), and minting an API token.
+(and what a rollback cannot undo), minting an API token, and putting the egress behind a
+VPN of your choice (`deploy/ops/setup-vpn.sh`, then `deploy/ops/vpn-check.sh` to prove it).
 
 The gate that keeps this honest: `black`, `isort`, `flake8`, `codespell` and 748 backend
 tests, plus eslint/tsc/vitest on the frontend. CI runs it on every push.

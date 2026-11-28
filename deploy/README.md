@@ -26,7 +26,7 @@ Run `sudo ./ops/install-ops.sh <home-public-ip>` on the NAS after a rebuild.
 
 ## Where the full documentation lives
 
-Vault: `(private ops notes)\`
+The operator's own notes (outside this repository) cover, in order:
 
 - `00 — Agent Briefing` — read first; invariants and the "I want to…" index
 - `01 — Architecture` — why one shared namespace, data/index layout
@@ -35,6 +35,46 @@ Vault: `(private ops notes)\`
 - `04 — Debugging & Weak Points` — diagnostic kit and failure modes
 - `05 — Rebuild From Scratch` — this folder's contents, explained step by step
 - `06 — Backup, Restore & Disaster Recovery`
+
+## Leaving through a VPN
+
+The `vpn` service is gluetun, and the stack is built around it: every other container shares
+its network namespace, so there is no route to the internet that bypasses the tunnel, and
+nothing starts until the tunnel is healthy (`depends_on: condition: service_healthy`).
+
+**Which provider is deliberately not in this repository.** Four values come from the
+environment, so a fork names nobody's VPN and carries no key material:
+
+| variable | what it is |
+| --- | --- |
+| `VPN_SERVICE_PROVIDER` | the provider slug gluetun knows (`mullvad`, `protonvpn`, `windscribe`, …) |
+| `VPN_TYPE` | `wireguard` (what this stack has been run with) or `openvpn` |
+| `VPN_SERVER_COUNTRIES` | narrows the exit; empty means any country |
+| `WIREGUARD_PRIVATE_KEY` | from the provider's WireGuard config |
+
+Two commands do the whole thing:
+
+```bash
+deploy/ops/setup-vpn.sh      # asks once, writes .env (mode 600), validates, optionally starts
+deploy/ops/vpn-check.sh      # where does traffic actually leave from?
+```
+
+`setup-vpn.sh` refuses to write into a file git tracks, checks that the key has the shape of
+a WireGuard key (44 base64 characters ending `=`), keeps the file at mode 600, and runs
+`docker compose config` before anything is started. `vpn-check.sh` compares the exit address
+inside the tunnel with the host's own address and fails if they match; with
+`--killswitch --yes` it stops gluetun, proves the app cannot reach the internet without it,
+and starts it again.
+
+Both are fail-closed on purpose. An unset `VPN_SERVICE_PROVIDER` aborts the stack with the
+variable named rather than starting a tunnel to nowhere, and a dead tunnel takes the archive
+down rather than falling back to the host's address. To run without a VPN, use the plain
+stack: `docker compose -f compose-v060.yaml up -d`.
+
+One caveat, stated plainly: the key reaches the container as an environment variable, so
+anyone who can talk to the Docker daemon can read it with `docker inspect`. Restrict host
+access, or mount a WireGuard config file and point gluetun at it (confirm the exact variable
+name in your gluetun release).
 
 ## Secrets
 
