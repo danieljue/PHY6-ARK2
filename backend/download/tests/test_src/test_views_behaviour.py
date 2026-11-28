@@ -330,3 +330,19 @@ class TestTheRuleRequest:
         assert response.json()["rules"] == [
             {"label": "welding", "priority": 300, "id": "r1"}
         ]
+
+
+def test_sorts_on_a_lazily_created_field_declare_an_unmapped_type():
+    """Elasticsearch rejects a sort on a field that is not in the mapping.
+
+    `missing: _last` only covers a field that exists and is null. dl_priority is created by
+    priority.ensure_mapping() on first use and dur_seconds only when a row carrying a duration
+    is indexed, so on a fresh download index both can be absent -- and then
+    GET /api/download/?sort=priority answered 500 instead of sorting.
+    """
+    risky = {"dl_priority", "dur_seconds"}
+    for sort_name, clauses in download_views.QUEUE_SORTS.items():
+        for clause in clauses:
+            for field, spec in clause.items():
+                if field in risky:
+                    assert spec.get("unmapped_type") == "long", (sort_name, field)

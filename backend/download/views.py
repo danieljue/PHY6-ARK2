@@ -127,6 +127,12 @@ def queue_search_clause(raw):
 # every sort ends with ``youtube_id``: two rows that tie on every other key would
 # otherwise come back in whatever order the shards felt like, and the bump would
 # promote a slightly different page than the one on screen.
+# unmapped_type, not just missing: a field that is absent from the mapping makes
+# elasticsearch REJECT the sort (400 "No mapping found for [x] in order to sort on"),
+# while a field that is present but null honours `missing`. dl_priority is created
+# lazily by priority.ensure_mapping() and dur_seconds only when a row with a duration
+# is indexed, so both can be absent on a fresh queue -- which used to mean a 500 on
+# GET /api/download/?sort=priority rather than a sort order.
 QUEUE_SORTS = {
     "queue": [
         {"auto_start": {"order": "desc"}},
@@ -137,7 +143,7 @@ QUEUE_SORTS = {
     # value wins), then anything a keyword rule promoted, then the strategy's
     # own order among the untouched rows.
     "priority": [
-        {"dl_priority": {"order": "desc", "missing": "_last"}},
+        {"dl_priority": {"order": "desc", "missing": "_last", "unmapped_type": "long"}},
         {"auto_start": {"order": "desc"}},
         {"timestamp": {"order": "asc"}},
         {"youtube_id": {"order": "asc"}},
@@ -148,13 +154,13 @@ QUEUE_SORTS = {
     # directions instead of pretending to be 0 seconds long.
     "length-longest": [
         {"auto_start": {"order": "desc"}},
-        {"dur_seconds": {"order": "desc", "missing": "_last"}},
+        {"dur_seconds": {"order": "desc", "missing": "_last", "unmapped_type": "long"}},
         {"timestamp": {"order": "asc"}},
         {"youtube_id": {"order": "asc"}},
     ],
     "length-shortest": [
         {"auto_start": {"order": "desc"}},
-        {"dur_seconds": {"order": "asc", "missing": "_last"}},
+        {"dur_seconds": {"order": "asc", "missing": "_last", "unmapped_type": "long"}},
         {"timestamp": {"order": "asc"}},
         {"youtube_id": {"order": "asc"}},
     ],
