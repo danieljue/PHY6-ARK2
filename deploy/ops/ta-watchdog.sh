@@ -21,9 +21,9 @@
 
 set -u
 
-CT=ta-v060                  # web/API tier
-CTW=ta-v060-worker          # celery + beat
-RD=ta-v060-redis
+CT=${CT:-ta-v060}                  # web/API tier
+CTW=${CTW:-ta-v060-worker}          # celery + beat
+RD=${RD:-ta-v060-redis}
 STATE=${STATE_DIR:-/root/.phy6-ta-watchdog}
 LOG=${LOG_FILE:-/root/phy6-ta-watchdog.log}
 COOLDOWN=900        # seconds between restarts

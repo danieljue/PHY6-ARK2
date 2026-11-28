@@ -13,17 +13,46 @@ lives in the rest of this repository; this folder is how it is actually run.
 
 | Script | Installed to | Cadence | Why |
 |---|---|---|---|
-| `ops/ta-watchdog.sh` | `/root/` | every 5 min | the celery worker can wedge while `/api/health/` stays green |
-| `ops/phy6-disk-guard.sh` | `/root/` | with the guard cron | refuses to keep working when the pool crosses a floor, instead of filling it |
-| `ops/beat-backup.sh` | `/root/` | daily | snapshots the beat database and prunes old copies |
-| `ops/phy6-egress-check.sh` | `/root/` | every 15 min | proves the stack is not egressing from an address it should not; a tier is stopped only after 3 confirmed runs, and started again when the check is clean |
+| `ops/install-ops.sh` | not installed | — | installs the guards below plus one cron.d entry, reading `ops.env` |
+| `ops/ta-watchdog.sh` | `/usr/local/sbin` | every 5 min | the celery worker can wedge while `/api/health/` stays green |
+| `ops/phy6-egress-check.sh` | `/usr/local/sbin` | every 15 min | proves the stack is not egressing from an address it should not; a tier is stopped only after 3 confirmed runs, and started again when the check is clean |
+| `ops/egress-block.sh` | `/usr/local/sbin` | every minute | a container that only talks to the LAN should have no route out; Docker flushes these rules whenever a network changes |
+| `ops/phy6-disk-guard.sh` | `/usr/local/sbin` | hourly | refuses to keep working when the disk crosses a floor, instead of filling it |
+| `ops/beat-backup.sh` | `/usr/local/sbin` | daily | snapshots the beat database and prunes old copies |
 | `ops/swap-wg-key.py` | — | — | atomic WireGuard key swap in `.env`, prints only a sha prefix |
 | `ops/get-ta-password.sh` | — | — | reads the **bootstrap** password; after first boot it is not the login |
 | `ops/redeploy.sh` | not installed | — | the change → build → recreate → verify loop; runs from a workstation, pipes itself over ssh |
-| `ops/publish.sh` | not installed | — | the pre-publication gate: lint, credential shapes, estate identifiers, then mirror comparison |
+| `ops/publish.sh` | not installed | — | the pre-publication gate: lint, credential shapes, then mirror comparison |
 
-Install the recurring ones wherever your host keeps its cron. The scripts assume `/root/` only
-because that is where these examples put them.
+### Installing the guards
+
+```bash
+cd deploy/ops
+cp ops.env.example ops.env && chmod 600 ops.env   # your host, paths, container names
+sudo ./install-ops.sh --dry-run                    # print the plan, change nothing
+sudo ./install-ops.sh                              # /usr/local/sbin + /etc/cron.d/phy6-ops
+```
+
+Nothing here assumes a particular appliance: the guards are shell, the schedule is cron, and
+every deployment-specific value comes from `ops.env`. If your platform has its own scheduler
+(a NAS web UI, systemd timers, Kubernetes CronJobs), install the guards and translate the five
+lines in `/etc/cron.d/phy6-ops`. Container names are configuration too -- `CT_WEB`,
+`CT_WORKER` and `CT_REDIS` in `ops.env`, because a fork will not have named its services ours.
+
+### If you route egress through a VPN
+
+The stack is built so the archive leaves through the tunnel and nowhere else. Two things must
+be true on the host, and **both are your firewall's job -- there is no appliance-specific
+script in this repository**:
+
+1. Outbound UDP to your VPN endpoint must be permitted for the host.
+2. Any container that must *not* reach the internet is handled by `ops/egress-block.sh` on the
+   container's own subnet, because a host firewall cannot tell two containers apart when they
+   share one source address. Name those containers in `EGRESS_BLOCK_CONTAINER_PATTERN`.
+
+Set `EGRESS_EXPECTED_ADDRESS` in `ops.env` to the address the tunnel should present;
+`ops/phy6-egress-check.sh` compares against it and stops a tier only after three confirmed
+disagreements.
 
 ## Where the rest of the documentation lives
 

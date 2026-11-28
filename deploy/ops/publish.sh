@@ -1,7 +1,8 @@
 #!/bin/sh
 # publish.sh -- push this repository to every mirror and prove the mirrors agree.
 #
-#   deploy/ops/publish.sh              # lint, push branches + tags, verify the mirrors
+#   deploy/ops/publish.sh              # lint, push the branch of record + tags, verify mirrors
+#                                      (BRANCH=<name> to publish a different one)
 #   deploy/ops/publish.sh --dry-run    # say what would be pushed, touch nothing
 #   deploy/ops/publish.sh --check      # only compare the mirrors, push nothing
 #   LINT=0 deploy/ops/publish.sh       # skip the lint gate (emergencies only)
@@ -62,7 +63,7 @@ if [ "$CHECK_ONLY" = 0 ]; then
     wg_shape='WIREGUARD_(PRIVATE_)?KEY[[:space:]]*=[[:space:]]*[A-Za-z0-9+/]{40,}'
     pw_shape='TA_PASSWORD[[:space:]]*=[[:space:]]*[A-Za-z0-9_!@#%^&*.-]{16,}'
     for pat in "$wg_shape" "$pw_shape"; do
-        n=$(git log --all --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
+        n=$(git log "$BRANCH" --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
         [ "${n:-0}" = 0 ] || die "history still contains a credential ($n commits match $pat) -- refusing to publish"
     done
     ok "clean tree, no credential patterns in history"
@@ -78,7 +79,7 @@ if [ "$CHECK_ONLY" = 0 ]; then
         while IFS= read -r pat || [ -n "$pat" ]; do
             case $pat in ''|'#'*) continue ;; esac
             in_tree=$(git grep -I -l -E "$pat" -- . 2>/dev/null | wc -l)
-            in_hist=$(git log --all --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
+            in_hist=$(git log "$BRANCH" --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
             if [ "${in_tree:-0}" != 0 ] || [ "${in_hist:-0}" != 0 ]; then
                 say "   ESTATE ${in_tree:-0} file(s) now, ${in_hist:-0} commit(s) ever"
                 estate_hits=$((estate_hits + 1))
@@ -131,13 +132,17 @@ if [ "$CHECK_ONLY" = 0 ] && [ "$DRY" = 0 ]; then
     for m in $present; do
         # --tags, not --follow-tags: a tag that points outside the pushed branches is
         # still part of what a visitor expects to find, and --follow-tags would skip it.
+        # $BRANCH, not --all. A repository can legitimately hold a local branch that must never
+        # be published -- an archive of a pre-sanitisation history, for instance -- and --all
+        # would push it to every mirror, public ones included, while the mirror comparison below
+        # still passed. Publishing names the branch of record explicitly.
         # Two pushes, not one: git refuses to combine --all and --tags ("options '--tags'
         # and '--all/--branches' cannot be used together"), and --follow-tags skips a tag that
         # points outside the pushed branches. Each is status-checked through a captured
         # variable -- piping git into sed makes the pipeline's status sed's, which is how a
         # rejected push was reported as a successful one and only the mirror comparison
         # noticed.
-        for refspec in --all --tags; do
+        for refspec in "$BRANCH" --tags; do
             say "pushing $refspec to $m"
             if ! out=$(git push "$m" "$refspec" 2>&1); then
                 printf '%s\n' "$out" | sed 's/^/        /' >&2
@@ -148,7 +153,7 @@ if [ "$CHECK_ONLY" = 0 ] && [ "$DRY" = 0 ]; then
     done
 elif [ "$DRY" = 1 ]; then
     for m in $present; do
-        say "$m would receive branches: $(git for-each-ref --format='%(refname:short)' refs/heads | tr '\n' ' ')"
+        say "$m would receive branch: $BRANCH"
         say "$m would receive tags: $(git tag | wc -l | tr -d ' ')"
     done
     exit 0
@@ -163,7 +168,7 @@ for m in $present; do
     git ls-remote "$m" >/dev/null 2>&1 || \
         die "cannot read $m -- that mirror rejected the read (set GIT_ASKPASS in deploy/ops/ops.env, or gh auth login), so a comparison against it would be meaningless"
 done
-refs=$(git for-each-ref --format='%(refname)' refs/heads refs/tags)
+refs=$(git for-each-ref --format='%(refname)' "refs/heads/$BRANCH" refs/tags)
 for ref in $refs; do
     want=$(git rev-parse "$ref")
     line=""
