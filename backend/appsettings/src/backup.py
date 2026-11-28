@@ -532,7 +532,9 @@ class ElasticBackup:
 
     def post_bulk_restore(self, file_name):
         """send bulk to es, and fail loudly when per-item writes are rejected"""
-        with open(file_name, "r", encoding="utf-8") as f:
+        # newline="": the part was hashed and sized as bytes; reading it in translating mode
+        # would hand elasticsearch a different document stream than the manifest verified.
+        with open(file_name, "r", encoding="utf-8", newline="") as f:
             data = f.read()
 
         if not data.strip():
@@ -778,5 +780,8 @@ class BackupCallback:
         index = self.index_name.removeprefix("ta_")
         file_name = f"es_{index}-{self.timestamp}-{self.counter}.json"
         file_path = os.path.join(self.cache_dir, "backup", file_name)
-        with open(file_path, "a+", encoding="utf-8") as f:
+        # newline="\n": nd-json is a byte format, and the manifest records the byte count and
+        # sha256 of what lands here. Letting the platform pick the line ending means the same
+        # export has different hashes on different hosts.
+        with open(file_path, "a+", encoding="utf-8", newline="\n") as f:
             f.write(file_content)

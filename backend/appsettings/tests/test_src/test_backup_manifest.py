@@ -43,7 +43,9 @@ def build_manifest(tmp_path, parts, reason="auto"):
     paths = []
     for name, content in parts.items():
         path = scratch / name
-        path.write_text(content, encoding="utf-8")
+        # newline="" or Windows writes CRLF and the part is two bytes per line too long,
+        # so the manifest's byte count and sha256 describe a file that is not on disk.
+        path.write_text(content, encoding="utf-8", newline="")
         paths.append(str(path))
 
     writer = ElasticBackup.__new__(ElasticBackup)
