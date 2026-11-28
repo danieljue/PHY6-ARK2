@@ -11,13 +11,78 @@ see exactly what their spec became rather than trusting a black box.
 
 from __future__ import annotations
 
+import json
+from functools import lru_cache
+from pathlib import Path
+
 
 class QueryError(ValueError):
     """A spec we refuse to run, with a message that says what would work."""
 
 
-# Field types come from the live mapping of ta_video, not from guesswork.
-TERM_FIELDS = {
+#: Where the index mapping lives, relative to this file. That file is the one definition
+#: of which fields Elasticsearch can search, so it is read rather than restated here.
+MAPPING_FILE = Path(__file__).resolve().parents[2] / "appsettings" / "index_mapping.json"
+VIDEO_INDEX = "video"
+
+
+@lru_cache(maxsize=1)
+def _field_mapping() -> dict:
+    """Dotted field name -> its mapping entry, for the video index.
+
+    A mapping file that cannot be read is not fatal: it only narrows the curated lists
+    below, and an unreadable file must not empty the builder.
+    """
+    try:
+        with open(MAPPING_FILE, "r", encoding="utf-8") as handle:
+            index_config = json.load(handle).get("index_config") or []
+    except (OSError, ValueError):
+        return {}
+
+    for index in index_config:
+        if index.get("index_name") != VIDEO_INDEX:
+            continue
+        fields: dict = {}
+
+        def walk(node: dict, prefix: str = "") -> None:
+            for name, body in (node or {}).items():
+                if not isinstance(body, dict):
+                    continue
+                if body.get("properties"):
+                    walk(body["properties"], f"{prefix}{name}.")
+                elif body.get("type"):
+                    fields[f"{prefix}{name}"] = body
+
+        walk(index.get("expected_map") or {})
+        return fields
+
+    return {}
+
+
+def _indexed(fields: set) -> frozenset:
+    """The subset of ``fields`` Elasticsearch can answer a filter on.
+
+    A field mapped ``index: false`` is stored in ``_source`` and nowhere else. A term
+    filter on one is rejected by Elasticsearch outright ("cannot search on field ...
+    since it is not indexed"), which reached the caller as a 502 on a spec our own error
+    message had recommended. A field the mapping does not mention is kept: this narrows
+    the curated lists, it does not replace them.
+    """
+    mapping = _field_mapping()
+    return frozenset(
+        field for field in fields if mapping.get(field, {}).get("index") is not False
+    )
+
+
+#: Fields that exist in the document at all, searchable or not.
+UNINDEXED_FIELDS = frozenset(
+    field for field, body in _field_mapping().items() if body.get("index") is False
+)
+
+# Field types come from the live mapping of ta_video, not from guesswork. The curated
+# sets say what the builder offers; the ``_indexed`` pass removes what the mapping says
+# cannot be filtered on.
+KNOWN_TERM_FIELDS = {
     "youtube_id",
     "vid_type",
     "media_url",
@@ -31,10 +96,10 @@ TERM_FIELDS = {
     "subtitles.media_url",
     "subtitles.url",
     "streams.type",
-    "streams.codec",
     "sponsorblock.segments.category",
 }
-MATCH_FIELDS = {
+TERM_FIELDS = _indexed(KNOWN_TERM_FIELDS)
+KNOWN_MATCH_FIELDS = {
     "title",
     "description",
     "category",
@@ -43,7 +108,11 @@ MATCH_FIELDS = {
     "channel.channel_name",
     "channel.channel_description",
     "sponsorblock.segments.description",
+    # Mapped ``text`` (analysed), so only a match filter can use it: a term query on
+    # ``h264`` would look for one single token and find nothing.
+    "streams.codec",
 }
+MATCH_FIELDS = _indexed(KNOWN_MATCH_FIELDS)
 DATE_FIELDS = {
     "published",
     "date_downloaded",
@@ -74,7 +143,9 @@ BOOL_FIELDS = {
     "sponsorblock.is_enabled",
     "sponsorblock.has_unlocked",
 }
-EXISTS_FIELDS = TERM_FIELDS | MATCH_FIELDS | DATE_FIELDS | NUM_FIELDS | BOOL_FIELDS
+EXISTS_FIELDS = (
+    KNOWN_TERM_FIELDS | KNOWN_MATCH_FIELDS | DATE_FIELDS | NUM_FIELDS | BOOL_FIELDS
+)
 #: Aggregating on an analysed text field fails in ES; only these are offered.
 AGG_TERMS_FIELDS = TERM_FIELDS
 SORTABLE = {
@@ -90,7 +161,9 @@ SORTABLE = {
 }
 
 MAX_SIZE = 200
-MAX_FROM = 10000
+#: Elasticsearch's default ``index.max_result_window``: from + size must not exceed it.
+MAX_RESULT_WINDOW = 10000
+MAX_FROM = MAX_RESULT_WINDOW
 MAX_BUCKETS = 100
 
 #: What a caller gets per hit unless they ask for raw documents.
@@ -124,13 +197,19 @@ def _kinds_for(field: str) -> list:
     return kinds
 
 
-def _suggest(field: str, allowed: set) -> list:
+def _allowed_list(allowed) -> str:
+    """Every field a filter kind accepts, for a rejection that names what would work."""
+    return ", ".join(sorted(allowed))
+
+
+def _suggest(field: str, allowed) -> list:
     """Near-misses are the common mistake: 'watched' for 'player.watched'.
 
-    Searched across every known field, not just the allowed set for this filter kind:
-    usually the caller named a real field and used the wrong filter on it.
+    Searched across every known *searchable* field, not just the allowed set for this
+    filter kind: usually the caller named a real field and used the wrong filter on it.
+    A stored-but-unindexed field is never suggested, because no filter can use it.
     """
-    pool = set(allowed) | EXISTS_FIELDS
+    pool = (set(allowed) | EXISTS_FIELDS) - UNINDEXED_FIELDS
     tail = field.split(".")[-1]
     hits = [
         candidate
@@ -164,9 +243,18 @@ def _mapping(spec: dict, key: str) -> dict:
     return block
 
 
-def _require(field: str, allowed: set, label: str) -> str:
+def _require(field: str, allowed, label: str) -> str:
     if field in allowed:
         return field
+    if field in UNINDEXED_FIELDS:
+        # Not a typo and not the wrong filter kind: the field is stored but not indexed,
+        # so Elasticsearch cannot answer the query at all. Silence here (or a whitelist
+        # that includes it) is how a filter became a 502 instead of an answer.
+        raise QueryError(
+            f"{field!r} is stored but not indexed (index: false in the video mapping), "
+            f"so a {label} filter on it can never match. Filter on: "
+            f"{_allowed_list(allowed)}"
+        )
     suggestions = _suggest(field, allowed)
     if suggestions:
         detail = ", ".join(
@@ -181,9 +269,9 @@ def _require(field: str, allowed: set, label: str) -> str:
             f"{field!r} is not a {label} field of ta_video. Did you mean: {detail}?"
         )
     sample = ", ".join(sorted(allowed)[:10])
-    raise QueryError(
-        f"{field!r} is not a {label} field of ta_video. Allowed (first 10): {sample}"
-    )
+    if len(allowed) > 10:
+        sample += f" (first 10 of {len(allowed)})"
+    raise QueryError(f"{field!r} is not a {label} field of ta_video. Allowed: {sample}")
 
 
 def _clause(field: str, value, kind: str) -> dict:
@@ -285,6 +373,16 @@ def build_query(spec: dict) -> dict:
     offset = _int(spec.get("from", 0), "from")
     if offset < 0 or offset > MAX_FROM:
         raise QueryError(f"from must be 0..{MAX_FROM}")
+    # Deep paging: Elasticsearch refuses a request whose from + size passes
+    # index.max_result_window with a 500, and the view reported that as a 502 -- an
+    # ordinary "one page too far" request presented as a broken endpoint. Say which
+    # page it was and where the wall is.
+    if offset + size > MAX_RESULT_WINDOW:
+        page = offset // size + 1 if size else 1
+        raise QueryError(
+            f"page {page} would need results beyond the {MAX_RESULT_WINDOW} window "
+            f"(from {offset} + size {size}); ask for a smaller page or narrow the filter"
+        )
 
     must, should, must_not = [], [], []
     have_filter = False

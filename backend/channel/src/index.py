@@ -51,9 +51,24 @@ class YoutubeChannel(YouTubeItem):
                 raise
 
         if not self.youtube_meta and fallback:
-            self._video_fallback(fallback)
+            # A held gate is not a verdict on the channel. The fallback used to be
+            # written with channel_active: false, which is the flag that hides the
+            # channel and is synced onto every one of its videos -- a pacing decision
+            # recorded as "this channel is gone". The channel mapping has no deferral
+            # field, so record the one thing that is certain instead: the video that
+            # brought us here belongs to this channel, so the channel is active.
+            if self.deferred:
+                logger.info(
+                    f"{self.youtube_id}: channel metadata deferred, YouTube busy - "
+                    "kept active"
+                )
+            self._video_fallback(fallback, active=self.deferred)
         else:
             if not self.youtube_meta:
+                if self.deferred:
+                    raise ValueError(
+                        f"{self.youtube_id}: metadata deferred, YouTube busy"
+                    )
                 message = f"{self.youtube_id}: Failed to get metadata"
                 raise ValueError(message)
 
@@ -137,11 +152,16 @@ class YoutubeChannel(YouTubeItem):
 
         return tabs
 
-    def _video_fallback(self, fallback):
-        """use video metadata as fallback"""
+    def _video_fallback(self, fallback, active=False):
+        """use video metadata as fallback
+
+        ``active`` is False when the channel could not be read at all, and True when the
+        only thing that happened is that the YouTube gate was held: a video of this
+        channel was just downloaded, which is evidence the channel exists.
+        """
         logger.info(f"{self.youtube_id}: fallback to video metadata")
         self.json_data = {
-            "channel_active": False,
+            "channel_active": active,
             "channel_last_refresh": int(datetime.now().timestamp()),
             "channel_subs": fallback.get("channel_follower_count") or 0,
             "channel_name": fallback["uploader"],
