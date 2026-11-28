@@ -1,23 +1,74 @@
 #!/usr/bin/env bash
-# Verify the new endpoints against the live archive, then revoke the token used.
+# verify-new-api.sh - exercise the fork's endpoints against the live archive and revoke
+# ONLY the token this run used.
+#
+# TOKEN FLOW
+# ----------
+#   1. TA_API_TOKEN_FILE set  -> read the token from that file (mode 600, one line)
+#   2. TA_API_TOKEN set       -> use it
+#   3. neither                -> mint a token for the superuser, remember its key, and
+#                                delete that one key at the end
+#
+# The old version minted by deleting every token the user held (so any guard using one
+# was broken by the test), and finished with `Token.objects.all().delete()` - every API
+# token in the archive, for every user. Revocation is by key now: the token this run
+# created, and nothing else. A token supplied by the caller is never revoked - it is not
+# this script's to delete.
 set -uo pipefail
 
-TOKEN=$(sudo docker exec ta-v060 python manage.py shell -c "
+CT=${CT:-ta-v060}
+BASE=${BASE:-http://localhost:8000}
+MINTED=0
+TMPD=""
+cleanup() { [ -n "$TMPD" ] && rm -rf "$TMPD"; }
+trap cleanup EXIT
+
+say() { printf '%s\n' "$*"; }
+
+docker inspect "$CT" >/dev/null 2>&1 || { say "  $CT is not running"; exit 1; }
+
+# --- resolve the token ------------------------------------------------------
+if [ -n "${TA_API_TOKEN_FILE:-}" ]; then
+    [ -r "$TA_API_TOKEN_FILE" ] || { say "  TA_API_TOKEN_FILE is not readable: $TA_API_TOKEN_FILE"; exit 1; }
+    TOKEN=$(tr -d ' \t\r\n' <"$TA_API_TOKEN_FILE")
+    ORIGIN="file $TA_API_TOKEN_FILE"
+elif [ -n "${TA_API_TOKEN:-}" ]; then
+    TOKEN=$TA_API_TOKEN
+    ORIGIN="environment"
+else
+    # Mint through the container's own shell. The key is printed once, parsed here, and
+    # later handed back as a key to delete - the token itself is never echoed.
+    OUT=$(sudo docker exec "$CT" python manage.py shell -c "
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import get_user_model
 User = get_user_model()
 user = User.objects.filter(is_superuser=True).first() or User.objects.first()
-Token.objects.filter(user=user).delete()
-print(Token.objects.create(user=user).key)
-" 2>/dev/null | tail -1)
-
-if [ -z "${TOKEN:-}" ]; then
-    echo "  could not mint a token"
-    exit 1
+tok = Token.objects.filter(user=user).first()
+if tok is None:
+    tok = Token.objects.create(user=user)
+    print('MINTED=1')
+else:
+    print('MINTED=0')
+print('KEY=' + tok.key)
+" 2>/dev/null)
+    TOKEN=$(printf '%s\n' "$OUT" | sed -n 's/^KEY=//p' | tail -1)
+    [ "$(printf '%s\n' "$OUT" | sed -n 's/^MINTED=//p' | tail -1)" = 1 ] && MINTED=1
+    ORIGIN="minted for this run"
 fi
 
-api() { curl -s -H "Authorization: Token $TOKEN" "http://localhost:8000$1"; }
-code() { curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Token $TOKEN" "http://localhost:8000$1"; }
+if [ -z "${TOKEN:-}" ]; then
+    say "  could not obtain an API token (set TA_API_TOKEN or TA_API_TOKEN_FILE)"
+    exit 1
+fi
+say "  token from: $ORIGIN (${#TOKEN} chars)"
+
+TMPD=$(mktemp -d "${TMPDIR:-/tmp}/phy6-api.XXXXXX") || exit 1
+AUTH="Authorization: Token ${TOKEN}"
+
+api()  { curl -s -m 20 -H "$AUTH" "$BASE$1"; }
+code() { curl -s -m 20 -o /dev/null -w '%{http_code}' -H "$AUTH" "$BASE$1"; }
+post() { curl -s -m 30 -o "$2" -w '%{http_code}' -X POST -H "$AUTH" \
+              -H 'Content-Type: application/json' -d "$3" "$BASE$1"; }
 
 echo "  --- coverage (archive) ---"
 api "/api/coverage/" | head -c 260; echo
@@ -36,25 +87,38 @@ echo "   said       -> $(code '/api/said/?q=valve%20lash')"
 api "/api/transcript/?video=CMXKhfTUTIw&format=vtt" | head -c 180; echo
 echo
 echo "  --- transcribe: captioned video (expect 409) ---"
-curl -s -o /tmp/a.json -w '   status %{http_code}\n' -X POST \
-  -H "Authorization: Token $TOKEN" -H "Content-Type: application/json" \
-  -d '{"video_id":"CMXKhfTUTIw"}' "http://localhost:8000/api/transcribe/"
-head -c 150 /tmp/a.json; echo
+printf '   status %s\n' "$(post '/api/transcribe/' "$TMPD/a.json" '{"video_id":"CMXKhfTUTIw"}')"
+head -c 150 "$TMPD/a.json"; echo
 
 echo
 echo "  --- transcribe: captionless video (expect 200) ---"
 VIDEO=$(api "/api/search/?query=engine&captions=none" | python3 -c "import json,sys; d=json.load(sys.stdin); r=d.get('results',{}).get('video_results') or []; print(r[0]['youtube_id'] if r else '')")
 echo "   picked: ${VIDEO:-none}"
 if [ -n "$VIDEO" ]; then
-    curl -s -o /tmp/b.json -w '   status %{http_code}\n' -X POST \
-      -H "Authorization: Token $TOKEN" -H "Content-Type: application/json" \
-      -d "{\"video_id\":\"$VIDEO\"}" "http://localhost:8000/api/transcribe/"
-    head -c 200 /tmp/b.json; echo
+    printf '   status %s\n' "$(post '/api/transcribe/' "$TMPD/b.json" "{\"video_id\":\"$VIDEO\"}")"
+    head -c 200 "$TMPD/b.json"; echo
     echo "   queue: $(api '/api/transcribe/?limit=3' | head -c 200)"
 fi
 
-sudo docker exec ta-v060 python manage.py shell -c "
+# --- revoke exactly what this run created -----------------------------------
+if [ "$MINTED" = 0 ]; then
+    say "  token was supplied by the caller - left in place (this script does not revoke it)"
+    exit 0
+fi
+
+# Delete by key. The key goes in through the environment rather than into the shell -c
+# string, so it never appears in a process listing, and the filter is on that key alone -
+# never a sweep of Token.objects.
+if sudo docker exec -e PHY6_TOKEN="$TOKEN" "$CT" python manage.py shell -c "
+import os
 from rest_framework.authtoken.models import Token
-Token.objects.all().delete()
-print('  token revoked')
-" 2>/dev/null | tail -1
+n, _ = Token.objects.filter(key=os.environ['PHY6_TOKEN']).delete()
+print('  revoked' if n else '  token was already gone')
+" 2>/dev/null | tail -1; then
+    :
+else
+    say "  WARNING: could not revoke the token minted by this run - remove it by hand:"
+    say "           the token starts ${TOKEN:0:8}... ; delete that key in the container:"
+    say "           docker exec -it $CT python manage.py shell -c \"from rest_framework.authtoken.models import Token; Token.objects.filter(key__startswith='${TOKEN:0:8}').delete()\""
+    exit 1
+fi
