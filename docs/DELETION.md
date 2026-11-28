@@ -69,6 +69,35 @@ back.
 - **`run_restore_backup`** validates the archive and counts its documents *before*
   `ElasticIndexWrap().reset()`; `_bulk` rejections now raise instead of being discarded.
 
+## The web UI cannot delete anything by accident
+
+The archive grew a second interface (`/v2/`, server-rendered, beside the classic SPA).
+Deletion there is protected in two layers, because the interface is where an accidental
+delete would actually happen: a person, in a hurry, clicking the thing under the cursor.
+
+**1. The shell has no destructive verb, and that is audited, not promised.**
+`backend/ui/src/policy.py` states the complete list of ways the new UI can change
+anything — today exactly one: `POST /v2/queue/auto/`, the scheduler switch, which cannot
+lose a row, a file or a byte. `backend/ui/urls.py` runs `policy.audit()` when the URLconf
+loads, so a view that answers `DELETE`, `PUT` or `PATCH` fails the *application*, not a
+test someone forgot to run. When a delete route is eventually added, it cannot be written
+against this policy without naming it here first.
+
+**2. When one arrives, it must pass `ui/src/destructive.require_confirmation`.**
+That means: a preview that states the effect and its count, a confirmation token bound to
+the exact effect (an HMAC over the action plus a digest of the ids), ten minutes of
+validity, and one audit line per attempt — refusals included. A single click has nothing
+to send, so a single click cannot destroy anything; and a token issued for three rows is
+worthless against four hundred, because the digest changes.
+
+**3. Below both of those, the existing rule still applies.** A confirmed delete in the
+shell does not unlink: it calls the same quarantine path as every other delete in this
+codebase (`<id>.mp4` → `<id>.mp4.deleted`), and `purge_quarantined()` remains the only
+function allowed to unlink. The shell adds ceremony, not a new way to lose bytes.
+
+Tests: `backend/ui/tests/test_src/` — the policy audit, the token gate (forged, stale,
+replayed against a different payload), and path containment for a future file delete.
+
 ## The backstop outside the code
 
 `tank/ta` has a periodic ZFS snapshot task (id 1, daily 03:00, keep 3) plus the manual

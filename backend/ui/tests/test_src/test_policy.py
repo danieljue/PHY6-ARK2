@@ -1,0 +1,80 @@
+"""The shell's route policy, checked against the real URLconf.
+
+The operator's condition for building this UI was extra protection against accidental
+deletion. A promise in a document is not protection; this is: the app refuses to load a
+URLconf that contains a verb the policy has not named, and these tests pin both halves --
+the routes that exist today, and that the check actually fails when a destructive one
+appears.
+"""
+
+import pytest
+from django.http import HttpResponse
+from django.urls import path
+from django.views import View
+from ui import urls as ui_urls
+from ui.src import policy
+
+
+def test_the_shell_answers_only_what_the_policy_names():
+    """One state change exists in P1, and it is the scheduler switch."""
+    found = dict(ui_urls.URL_METHODS)
+
+    assert set(found) == {"ui:home", "ui:queue", "ui:queue_auto"}
+    for route, methods in found.items():
+        if route == "ui:queue_auto":
+            assert set(methods) == {"POST", "OPTIONS"}
+            continue
+        assert set(methods) <= {"GET", "HEAD", "OPTIONS"}, route
+
+
+def test_the_allow_list_names_exactly_one_route():
+    """If someone adds a second state change, it shows up here and has to be argued for."""
+    assert policy.ALLOWED_NON_SAFE == {"ui:queue_auto": frozenset({"POST"})}
+
+
+def test_a_route_that_deletes_fails_the_load():
+    class Deletes(View):
+        http_method_names = ["get", "delete", "head", "options"]
+
+        def get(self, request):
+            return HttpResponse("x")
+
+        def delete(self, request):
+            return HttpResponse("x")
+
+    with pytest.raises(policy.PolicyViolation) as refusal:
+        policy.audit([path("wipe/", Deletes.as_view(), name="wipe")], namespaced="ui")
+
+    assert "DELETE" in str(refusal.value)
+    assert "require_confirmation" in str(refusal.value)
+
+
+def test_an_unnamed_route_is_treated_as_answering_everything():
+    """No `http_method_names` means Django dispatches every verb it knows. Reading the
+    attribute naively would call that safe, so the default has to be the conservative one.
+    """
+
+    class Bare(View):
+        def get(self, request):
+            return HttpResponse("x")
+
+    methods = policy.methods_of(Bare.as_view())
+
+    assert "DELETE" in methods and "PUT" in methods
+
+
+def test_every_shell_view_declares_its_methods():
+    """The reason the shell's views are class-based: `http_method_names` is the only place
+    Django records what a view answers, so it is the only thing an audit can check. A
+    function view keeps its methods inside a decorator closure, where this check would be
+    guessing -- and a policy check that guesses reports safety it never verified."""
+    from ui import views
+
+    for view in (views.HomeView, views.QueueView, views.QueueAutoView):
+        assert view.http_method_names, view.__name__
+        assert "delete" not in view.http_method_names, view.__name__
+        assert "put" not in view.http_method_names, view.__name__
+        assert "patch" not in view.http_method_names, view.__name__
+
+    assert views.QueueAutoView.http_method_names == ["post", "options"]
+    assert "get" not in views.QueueAutoView.http_method_names
