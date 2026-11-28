@@ -80,7 +80,7 @@ if [ "$CHECK_ONLY" = 0 ]; then
             in_tree=$(git grep -I -l -E "$pat" -- . 2>/dev/null | wc -l)
             in_hist=$(git log --all --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
             if [ "${in_tree:-0}" != 0 ] || [ "${in_hist:-0}" != 0 ]; then
-                warn "estate identifier: ${in_tree:-0} file(s) now, ${in_hist:-0} commit(s) ever"
+                say "   ESTATE ${in_tree:-0} file(s) now, ${in_hist:-0} commit(s) ever"
                 estate_hits=$((estate_hits + 1))
             fi
         done < "$estate"
