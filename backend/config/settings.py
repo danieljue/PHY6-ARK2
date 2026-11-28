@@ -289,7 +289,11 @@ CORS_EXPOSE_HEADERS = ["X-Start-Timestamp"]
 
 # TA application settings
 TA_UPSTREAM = "https://github.com/tubearchivist/tubearchivist"
-TA_VERSION = "v0.6.0"
+# This project's own version. It stopped tracking upstream's when the fork began: the tree
+# below is ARK2's, and calling it v0.6.x claimed it was a patch on a release it has long
+# outgrown. Upstream's base is recorded separately so the lineage stays exact.
+TA_VERSION = "v1.0.0"
+TA_UPSTREAM_VERSION = "v0.6.0"
 TA_USERAGENT = {"User-Agent": f"{TA_UPSTREAM} {TA_VERSION}"}
 try:
     TA_START = RedisArchivist().get_message_str("STARTTIMESTAMP")

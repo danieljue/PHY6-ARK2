@@ -18,7 +18,7 @@ RUN npm run build:deploy
 WORKDIR /
 
 # Update pip's bundled trust store for all Python stages
-FROM python:3.14.8-slim-trixie AS python-base
+FROM python:3.14.9-slim-trixie AS python-base
 
 RUN pip install --no-cache-dir --upgrade 'pip>=26.2.2'
 

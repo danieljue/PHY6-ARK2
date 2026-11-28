@@ -177,7 +177,7 @@ Every gate exists because a specific failure was observed:
 It never prunes and never deletes an image; the previous build stays on disk for rollback:
 
 ```sh
-docker tag <prev-sha> phy6-archive:0.6.0-phy6
+docker tag <prev-sha> phy6-ark2:1.0.0
 docker compose -f compose-v060-vpn.yaml up -d --force-recreate --no-deps ta
 ```
 

@@ -140,7 +140,7 @@ services:
         max-file: "3"
 
   ta:
-    image: phy6-archive:0.6.0-phy6
+    image: phy6-ark2:1.0.0
     container_name: ta-v060
     restart: unless-stopped
     network_mode: "service:vpn"
@@ -164,6 +164,10 @@ services:
       - "TZ=${TZ}"
       # first boot only: the per-doc backfills over 237k videos run hours. The one field
       # that actually breaks serving (channel_tabs) is applied by ta_backfill_channel_tabs.
+      # The name is derived from the running image's TA_VERSION, so the 1.0.0 image asks
+      # for a different variable. Both are set: the old one keeps migrations skipped if
+      # a rollback restarts the previous image.
+      - "TA_MIG_SKIP_V1.0.0=${TA_MIG_SKIP:-true}"
       - "TA_MIG_SKIP_V0.6.0=${TA_MIG_SKIP:-true}"
       # PHY6 disk budget (common/src/phy6_budget.py). Below the floor, download_pending
       # refuses to start and run_queue stops before the next video, leaving the queue
@@ -216,7 +220,7 @@ services:
   # Worker code is stable while the API churns, so running a slightly older
   # image here for a few hours is fine - the queue drains at its own pace.
   ta-worker:
-    image: phy6-archive:0.6.0-phy6
+    image: phy6-ark2:1.0.0
     container_name: ta-v060-worker
     restart: unless-stopped
     network_mode: "service:vpn"
@@ -231,6 +235,10 @@ services:
       - "TA_PASSWORD=${TA_PASSWORD}"
       - "ELASTIC_PASSWORD=${ELASTIC_PASSWORD}"
       - "TZ=${TZ}"
+      # The name is derived from the running image's TA_VERSION, so the 1.0.0 image asks
+      # for a different variable. Both are set: the old one keeps migrations skipped if
+      # a rollback restarts the previous image.
+      - "TA_MIG_SKIP_V1.0.0=${TA_MIG_SKIP:-true}"
       - "TA_MIG_SKIP_V0.6.0=${TA_MIG_SKIP:-true}"
       - "PHY6_MIN_FREE_TB=${PHY6_MIN_FREE_TB:-1.0}"
       - "PHY6_MIN_FREE_PCT=${PHY6_MIN_FREE_PCT:-3.0}"

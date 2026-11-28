@@ -77,7 +77,7 @@ SSH_HOST=${PHY6_SSH_HOST:-}
 OPS_NEEDED_ENV="PHY6_SSH_HOST"
 
 BRANCH=upgrade/v0.6.0
-TAG=phy6-archive:0.6.0-phy6
+TAG=phy6-ark2:1.0.0
 PUSH=0
 FORCE=0
 VERIFY=1
@@ -368,7 +368,7 @@ if [ "$(id -u)" != 0 ] || [ ! -d "$APP_DIR" ]; then
     [ "$ALLOW_BUSY" = 1 ]     && args="$args --allow-busy"
     [ "$SKIP_PREFLIGHT" = 1 ] && args="$args --skip-preflight"
     [ "$BRANCH" != upgrade/v0.6.0 ] && args="$args --branch $BRANCH"
-    [ "$TAG" != phy6-archive:0.6.0-phy6 ] && args="$args --tag $TAG"
+    [ "$TAG" != phy6-ark2:1.0.0 ] && args="$args --tag $TAG"
     case $MODE in
         status)   args="$args --status" ;;
         history)  args="$args --history" ;;

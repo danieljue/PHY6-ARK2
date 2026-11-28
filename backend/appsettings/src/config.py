@@ -250,16 +250,33 @@ class ReleaseVersion:
         return self.local_version
 
     def get_remote_version(self) -> None:
-        """read version from remote"""
+        """read version from remote
+
+        The feed is upstream TubeArchivist's and this is a fork with its own number, so a
+        local version ahead of the feed means "no update", not "ahead of upstream". An
+        unreachable or unparsable feed is not an error either: it used to raise inside the
+        celery task, turning a network blip into a failed job whose traceback named the JSON
+        decoder instead of the feed.
+        """
         sleep(randint(0, 60))
-        response = requests.get(
-            self.REMOTE_URL, timeout=20, headers=settings.TA_USERAGENT
-        ).json()
-        self.remote_version = response["release_version"]
-        self.is_breaking = response["breaking_changes"]
+        try:
+            response = requests.get(
+                self.REMOTE_URL, timeout=20, headers=settings.TA_USERAGENT
+            ).json()
+            self.remote_version = response["release_version"]
+            self.is_breaking = response["breaking_changes"]
+        except (requests.RequestException, ValueError, KeyError, TypeError) as err:
+            logger.info(
+                f"[version] no usable release feed ({type(err).__name__}); "
+                "skipping this check"
+            )
+            self.remote_version = ""
+            self.is_breaking = False
 
     def _has_update(self) -> str | bool:
         """check if there is an update"""
+        if not self.remote_version:
+            return False
         remote_parsed = self._parse_version(self.remote_version)
         local_parsed = self._parse_version(self.local_version)
         if remote_parsed > local_parsed:

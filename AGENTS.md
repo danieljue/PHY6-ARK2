@@ -1,7 +1,11 @@
 # Working on PHY6-ARK2 as a coding agent
 
-This is `PHY6-ARK2` (the repository was called phy6-archive), the PHY6 Heavy Industries fork of TubeArchivist, tracking upstream **v0.6.0** on
-branch `upgrade/v0.6.0`. It runs in production: it is the archiver behind ARK2 at `:8000`, holding a
+This is `PHY6-ARK2` (the repository was called phy6-archive), the PHY6 Heavy Industries fork of
+TubeArchivist. It is released as **v1.0.0** (`settings.TA_VERSION`) on branch `upgrade/v0.6.0`,
+where `v0.6.0` names the upstream release this tree descends from (`settings.TA_UPSTREAM_VERSION`),
+not this project's version. Bumping `TA_VERSION` also renames the migration-skip variable
+(`TA_MIG_SKIP_<VERSION>`), so a new version needs the matching name in the compose files or the
+next start will run migrations that were being skipped. It runs in production: it is the archiver behind ARK2 at `:8000`, holding a
 curated offline library. Treat every change as a change to a live system.
 
 Read in this order before touching code:

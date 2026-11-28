@@ -4,6 +4,8 @@
 
 **A private video archive that answers questions — and tells you the second it was said.**
 
+**PHY6-ARK2 v1.0.0** · built on [TubeArchivist](https://github.com/tubearchivist/tubearchivist) v0.6.0
+
 </div>
 
 ARK2 keeps a copy of the videos you chose to keep, and makes that copy *answerable*. Ask it
@@ -14,6 +16,13 @@ captioned, because ARK2 can transcribe them itself on your own GPU.
 It is built on [TubeArchivist](https://github.com/tubearchivist/tubearchivist) v0.6.0 and it
 is not upstream: subscriptions, downloads, playback and playlists are that project's work.
 Everything below is what this fork adds, and every row says whether it runs today.
+
+**Why 1.0, not 0.6.x.** The version number used to track upstream's, which stopped being true
+the moment this tree carried captions the upstream does not have, a transcription queue, a
+citation-precise cue map and its own pacing. `v1.0.0` is this project's own number; the
+upstream base it descends from is recorded in `settings.TA_UPSTREAM_VERSION` (`v0.6.0`) and
+never inferred. Tags follow the same rule — `v1.0.0` is ARK2's release, upstream's `v0.6.0`
+tag is their commit, kept in the history for attribution.
 
 ---
 
