@@ -28,6 +28,12 @@ class Comments:
         self.config = config
         self.is_activated = False
         self.comments_format = False
+        # Default it here, not only in the failure branch below: CommentList.index()
+        # reads this attribute after every build_json(), and build_json() only ever
+        # assigns True -- on the extract-failed path. A video with comments therefore
+        # reached that read with no attribute at all and raised AttributeError, which
+        # ended the whole download task after the media had already been committed.
+        self.fetch_failed = False
 
     def build_json(self, upload: bool = False):
         """build json document for es"""

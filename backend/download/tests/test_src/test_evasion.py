@@ -48,6 +48,18 @@ def test_base_sleep_comes_from_config(evader):
     assert evader.base_sleep_time == 10
 
 
+def test_a_null_sleep_interval_does_not_crash_the_penalty(evader) -> None:
+    """`downloads.sleep_interval` is nullable, and upstream treated a falsy value as "no sleep".
+
+    abs(None) raised TypeError inside penalty_time(), on the second video of every run, and
+    the caller catches only RunStopped and ValueError -- so one null in the config failed the
+    whole download task after the first video had already been committed.
+    """
+    evader.base_sleep_time = None
+
+    assert evader.penalty_time() == 0.0
+
+
 def test_failure_raises_and_success_lowers_the_penalty(evader):
     evader.recent_failure()
     assert evader.current_penalty == pytest.approx(FAILURE_PENALTY)

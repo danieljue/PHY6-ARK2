@@ -23,7 +23,7 @@ from common.src.phy6_budget import budget_state
 from common.src.searching import CAPTION_CHOICES, SearchForm
 from common.src.ta_redis import RedisArchivist
 from common.src.watched import WatchState
-from common.views_base import AdminOnly, ApiBaseView
+from common.views_base import AdminOnly, AdminWriteOnly, ApiBaseView
 from django.http import HttpResponse
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
@@ -239,6 +239,10 @@ class DiskBudgetView(ApiBaseView):
     from budget_state(), the same function download_pending consults before it starts,
     so the answer here is the answer the guard will use.
     """
+    # Every other queue endpoint is AdminOnly; inheriting IsAuthenticated here let a
+    # reader account write into the work queue this fork exists to serve.
+    permission_classes = [AdminOnly]
+
 
     @extend_schema(
         responses={200: OpenApiResponse(description="disk budget state")},
@@ -621,6 +625,10 @@ class TranscribeView(ApiBaseView):
     caption track: the archive is not going to spend GPU hours replacing captions it
     already has, and a 200 here would promise work that will never happen.
     """
+    # Every other queue endpoint is AdminOnly; inheriting IsAuthenticated here let a
+    # reader account write into the work queue this fork exists to serve.
+    permission_classes = [AdminWriteOnly]
+
 
     @extend_schema(
         responses={
@@ -696,6 +704,10 @@ class QueueStatsView(ApiBaseView):
     purpose, which channels dominate the backlog, and which rules did the promoting.
     Paging 240,000 rows tells you none of that.
     """
+    # Every other queue endpoint is AdminOnly; inheriting IsAuthenticated here let a
+    # reader account write into the work queue this fork exists to serve.
+    permission_classes = [AdminOnly]
+
 
     @extend_schema(
         responses={200: OpenApiResponse(description="queue aggregates and rules")}
@@ -715,6 +727,10 @@ class QueuePacingView(ApiBaseView):
     stats endpoint on purpose: pacing lives in redis and the stats live in elasticsearch,
     and one being unhappy should not blank the other.
     """
+    # Every other queue endpoint is AdminOnly; inheriting IsAuthenticated here let a
+    # reader account write into the work queue this fork exists to serve.
+    permission_classes = [AdminOnly]
+
 
     @extend_schema(
         responses={200: OpenApiResponse(description="ceiling and gate state")}

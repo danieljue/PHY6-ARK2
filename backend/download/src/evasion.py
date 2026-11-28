@@ -99,11 +99,15 @@ class Evader:
 
     def penalty_time(self):
         """A random interval in [base, base * PENALTY_POWER ** penalty + spread]."""
-        sleep_variance = math.sqrt(abs(self.base_sleep_time))
-        max_sleep = (
-            self.base_sleep_time * (PENALTY_POWER**self.current_penalty)
-        ) + sleep_variance
-        return random.uniform(self.base_sleep_time, max_sleep)
+        # `downloads.sleep_interval` is nullable in the serializer, and upstream's rand_sleep
+        # treated a falsy interval as "do not sleep". abs(None) raised TypeError on the second
+        # video of every run instead, so honour the old convention rather than crash.
+        base = float(self.base_sleep_time or 0)
+        if base <= 0:
+            return 0.0
+        sleep_variance = math.sqrt(base)
+        max_sleep = (base * (PENALTY_POWER**self.current_penalty)) + sleep_variance
+        return random.uniform(base, max_sleep)
 
     def calculate_derivative(self, changes):
         """Average step between consecutive penalty samples."""

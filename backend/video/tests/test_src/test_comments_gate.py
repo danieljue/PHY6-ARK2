@@ -103,3 +103,16 @@ def test_a_free_gate_works_the_item(monkeypatch):
     _run(monkeypatch, [("vid-1", 1)], gate_acquired=True)
 
     assert _FakeComments.built == ["vid-1"]
+
+
+def test_the_real_comments_object_has_fetch_failed_from_the_start():
+    """The fake above has it as a class attribute, which is exactly why this went unnoticed.
+
+    CommentList.index() reads `comment.fetch_failed` after build_json() returns. The real
+    Comments class only assigned it on the extract-failed path, so every video that DID
+    return comments -- and every video with comments turned off -- raised AttributeError
+    there, ending the download task after the media was already committed.
+    """
+    comment = comments_module.Comments("dQw4w9WgXcQ", config=_FakeConfig.config)
+
+    assert comment.fetch_failed is False
