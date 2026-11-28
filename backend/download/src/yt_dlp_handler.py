@@ -10,6 +10,7 @@ import logging
 import os
 import shutil
 from datetime import datetime
+from enum import Enum
 
 from appsettings.src.config import AppConfig
 from channel.src.index import YoutubeChannel
@@ -37,6 +38,31 @@ from video.src.constants import VideoTypeEnum
 from video.src.index import YoutubeVideo, index_new_video
 
 logger = logging.getLogger(__name__)
+
+
+class RunExit(Enum):
+    """Why a download pass stopped, and whether that means it is finished.
+
+    ``auto_start`` is the only record that a row was scheduled for an automatic pass.
+    ``status=pending`` is not a substitute: a manual queue run is what consumes pending
+    rows, so a row left pending by a cut-short automatic pass is not what the next
+    automatic pass selects on - it selects on ``auto_start``. Clearing the latch on an
+    early exit therefore does not "reset the queue", it loses the schedule, and the next
+    automatic pass finds nothing to do while every video is still waiting.
+
+    Only DRAINED is a finished pass: the automatic queue was read to the end. Every other
+    exit - disk floor, hourly allowance, operator stop, evasion giving up, the gate being
+    busy, a commit that failed - is an interruption, and the latch stays so the next pass
+    resumes the same work.
+    """
+
+    DRAINED = "queue drained"
+    DISK_FLOOR = "disk floor reached"
+    HOURLY_BUDGET = "hourly allowance spent"
+    STOPPED = "stop requested"
+    EVADE_GAVE_UP = "evasion gave up"
+    GATE_BUSY = "gate busy"
+    COMMIT_FAILED = "commit failed"
 
 
 _STRATEGY_MANAGER = None
@@ -72,9 +98,10 @@ class DownloaderBase:
 class VideoDownloader(DownloaderBase):
     """handle the video download functionality"""
 
-    def __init__(self, task=False):
+    def __init__(self, task=None):
         super().__init__(task)
         self.obs = False
+        self.exit_reason = None
         self._build_obs()
         # PHY6: escalating randomized throttling between videos. The interval
         # grows while downloads fail and decays on success; a fixed
@@ -133,7 +160,7 @@ class VideoDownloader(DownloaderBase):
                 logger.info(
                     "[budget] stopping run before the next video; queue untouched"
                 )
-                self._reset_auto()
+                self._finish(RunExit.DISK_FLOOR)
                 break
 
             video_data = self._get_next(auto_only)
@@ -141,15 +168,14 @@ class VideoDownloader(DownloaderBase):
                 logger.info("[download] stop requested - ending the run")
                 if self.task:
                     self.task.send_progress(["Stopping", "Stopped by the operator"])
-                self._reset_auto()
+                self._finish(RunExit.STOPPED)
                 break
             if not video_data:
                 # The only path that means "this pass consumed the automatic queue". If
                 # videos failed during it, the latch stays so the retry has work to do:
                 # clearing it here is what made `raise self.retry()` a no-op, which then
                 # recorded SUCCESS while the log line said "Videos failed, retry".
-                if not failed:
-                    self._reset_auto()
+                self._finish(RunExit.DRAINED, failed)
                 break
 
             # PHY6: the hourly ceiling. Spacing keeps requests apart but does not bound
@@ -159,11 +185,15 @@ class VideoDownloader(DownloaderBase):
                     self.task.send_progress(
                         ["Pacing", "Hourly allowance spent - resuming next hour"]
                     )
-                self._reset_auto()
+                self._finish(RunExit.HOURLY_BUDGET)
                 break
 
-            if downloaded > 0 and not self._evade():
-                self._reset_auto()
+            # A delay belongs between videos, not before the first one: a run that starts
+            # by sleeping looks stalled. But a failure counts as work too - the second
+            # video after a failed first one used to skip the delay entirely, which is the
+            # one moment the widening interval matters most.
+            if (downloaded or failed) and not self._evade():
+                self._finish(RunExit.EVADE_GAVE_UP)
                 break
 
             youtube_id = video_data["youtube_id"]
@@ -177,7 +207,7 @@ class VideoDownloader(DownloaderBase):
                     # Someone else is mid-request. Leave this video queued rather than
                     # opening a second stream at YouTube; the next run picks it up.
                     logger.info(f"{youtube_id}: YouTube busy, leaving it queued")
-                    self._reset_auto()
+                    self._finish(RunExit.GATE_BUSY)
                     break
                 success, yt_info = self._dl_single_vid(youtube_id, channel_id)
             if not success:
@@ -230,7 +260,7 @@ class VideoDownloader(DownloaderBase):
                         )
                     # Stop this run instead of retrying the same video in a hot loop; it
                     # stays queued and the next run picks it up.
-                    self._reset_auto()
+                    self._finish(RunExit.COMMIT_FAILED)
                     break
             # Write the .info.json sidecar immediately, so a new video has its
             # metadata next to the media from the moment it lands. A sidecar
@@ -449,8 +479,37 @@ class VideoDownloader(DownloaderBase):
             return False
         return bool(((data or {}).get("_source") or {}).get("media_url"))
 
+    def _finish(self, reason: RunExit, failed: int = 0) -> None:
+        """Close a pass: clear the automatic schedule only when the pass was fulfilled.
+
+        The schedule is the ``auto_start`` latch, and it is the only thing that says "this
+        row belongs to the automatic pass" - pending is shared with manual runs. So it is
+        cleared on exactly one exit: the queue was read to the end and nothing failed. An
+        interruption (disk floor, hourly ceiling, stop, evasion, busy gate, failed commit)
+        leaves it set, which is what lets the next pass pick up the same videos instead of
+        finding an empty schedule and reporting a clean, hollow run.
+
+        ``failed`` is deliberately part of the condition rather than the caller's problem:
+        a drained pass with failures is not a finished pass, because the retry that
+        follows it has to have something to select.
+        """
+        self.exit_reason = reason
+        if reason is not RunExit.DRAINED:
+            logger.info(
+                f"[download] pass interrupted ({reason.value}) - "
+                "automatic queue kept for the next run"
+            )
+            return
+        if failed:
+            logger.info(
+                f"[download] pass drained with {failed} failed video(s) - "
+                "keep them scheduled for the retry"
+            )
+            return
+        self._reset_auto()
+
     def _reset_auto(self):
-        """reset autostart to defaults after queue stop"""
+        """reset autostart to defaults after a finished pass"""
         data = {
             "query": {"term": {"auto_start": {"value": True}}},
             "script": {
@@ -472,6 +531,15 @@ class DownloadPostProcess(DownloaderBase):
 
     def run(self):
         """run all functions"""
+        if self.task and self.task.is_stopped():
+            # A stop ends the whole pass, not only the download loop. Everything below
+            # talks to YouTube (playlist pagination, comment threads) or rewrites media
+            # files in place, and the operator who pressed stop did not ask for another
+            # stretch of that. Nothing is lost by stopping here: the redis queues this
+            # reads outlive the task, so the next pass consumes them.
+            logger.info("[download] stop requested - skipping post processing")
+            return
+
         self.auto_delete_all()
         self.auto_delete_overwrites()
         self.refresh_playlist()
@@ -685,6 +753,14 @@ class DownloadPostProcess(DownloaderBase):
     def embed_metadata(self):
         """embed metadata in media file"""
         if not self.config["downloads"].get("add_metadata"):
+            return
+
+        if not can_download("embed_metadata"):
+            # Embedding rewrites every file in place, which needs temporary space on the
+            # same filesystem. Below the floor that is how a nearly full disk turns a
+            # finished download into a truncated one, so this waits for a pass that has
+            # room. Nothing is lost: the media is already complete and playable, and the
+            # queue entry resumes with the next run.
             return
 
         queue = RedisQueue(self.VIDEO_QUEUE)
