@@ -58,7 +58,7 @@ class TestFilters:
 
     def test_any_is_a_should_with_minimum_match(self) -> None:
         body = build_query(
-            {"any": {"subtitles.lang": ["en", "es"]}, "exists": ["media_url"]}
+            {"any": {"vid_type": ["videos", "shorts"]}, "exists": ["media_url"]}
         )
         assert body["query"]["bool"]["minimum_should_match"] == 1
 

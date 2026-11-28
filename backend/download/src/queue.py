@@ -477,8 +477,35 @@ class PendingList(PendingIndex):
 
         return VideoTypeEnum.VIDEOS.value
 
+    @staticmethod
+    def _acknowledged(response: dict) -> tuple:
+        """Split a ``_bulk`` answer into (accepted ids, rejected ids, partial).
+
+        A 200 from ``_bulk`` means the request was read, not that the writes happened:
+        every item carries its own result and a document can be refused inside an
+        otherwise successful call. Reading neither meant reporting a queue add that
+        never landed.
+        """
+        items = response.get("items") if isinstance(response, dict) else None
+        if not isinstance(items, list) or not items:
+            return [], [], True
+        added, failed = [], []
+        for item in items:
+            result = next(iter(item.values()), {}) or {}
+            if result.get("error"):
+                failed.append(result.get("_id"))
+            else:
+                added.append(result.get("_id"))
+        partial = bool(failed) or bool(response.get("timed_out"))
+        return added, failed, partial
+
     def add_to_pending(self, status="pending") -> int:
-        """add missing videos to pending list"""
+        """add missing videos to pending list
+
+        Returns the number of writes Elasticsearch *acknowledged*, not the number
+        requested. It used to return ``len(self.missing_videos)``, so the UI said
+        "Added N videos" for a bulk write that stored nothing.
+        """
 
         total = len(self.missing_videos)
 
@@ -488,7 +515,6 @@ class PendingList(PendingIndex):
 
         self._notify_start(total)
         bulk_list = []
-        new_ids = []
         for video_entry in self.missing_videos:
             video_entry.update(
                 {
@@ -497,7 +523,6 @@ class PendingList(PendingIndex):
                 }
             )
             video_id = video_entry["youtube_id"]
-            new_ids.append(video_id)
             action = {"index": {"_index": "ta_download", "_id": video_id}}
             bulk_list.append(json.dumps(action))
             bulk_list.append(json.dumps(video_entry))
@@ -509,33 +534,42 @@ class PendingList(PendingIndex):
         if status_code not in [200, 201]:
             logger.info(response)
             self._notify_fail(status_code)
-        elif response.get("errors", False):
-            failed_video_ids = []
-            for item in response.get("items", []):
-                action, result = next(iter(item.items()))
-                if "error" in result:
-                    failed_video_ids.append(result.get("_id"))
+            return 0
 
-            failed_video_ids_str = ",".join(failed_video_ids)
-            self._notify_fail(status_code, failed_video_ids_str)
+        new_ids, failed_video_ids, partial = self._acknowledged(response)
+        if partial:
+            logger.warning(
+                f"[download] queue add only partly acknowledged: "
+                f"{len(new_ids)}/{total} stored, {len(failed_video_ids)} refused"
+            )
+
+        if failed_video_ids:
+            self._notify_fail(
+                status_code,
+                ",".join(failed_video_ids),
+                stored=len(new_ids),
+                requested=total,
+            )
         else:
-            self._notify_done(total)
-            # PHY6: keyword rules promote matching videos the moment they enter
-            # the queue, so a rule works without the operator re-running it.
-            if new_ids and status == "pending":
-                # Chunked: a first-time channel import can add thousands of ids
-                # at once, and one `terms` clause that large is a needless risk.
-                # Never let a rule problem fail the add itself.
-                try:
-                    rules = QueueRules()
-                    for start in range(0, len(new_ids), 1000):
-                        rules.apply(
-                            {"terms": {"youtube_id": new_ids[start : start + 1000]}}
-                        )
-                except Exception as exc:  # pylint: disable=broad-except
-                    logger.error(f"[download] rule apply on add failed: {exc}")
+            self._notify_done(len(new_ids), partial=partial)
 
-        return len(self.missing_videos)
+        # PHY6: keyword rules promote matching videos the moment they enter the
+        # queue, so a rule works without the operator re-running it. Only the ids
+        # Elasticsearch accepted are promoted.
+        if new_ids and status == "pending":
+            # Chunked: a first-time channel import can add thousands of ids
+            # at once, and one `terms` clause that large is a needless risk.
+            # Never let a rule problem fail the add itself.
+            try:
+                rules = QueueRules()
+                for start in range(0, len(new_ids), 1000):
+                    rules.apply(
+                        {"terms": {"youtube_id": new_ids[start : start + 1000]}}
+                    )
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.error(f"[download] rule apply on add failed: {exc}")
+
+        return len(new_ids)
 
     def _notify_add(self, item_type: str, name: str, idx: int, total: int) -> None:
         """notify"""
@@ -582,19 +616,22 @@ class PendingList(PendingIndex):
             ]
         )
 
-    def _notify_done(self, total):
+    def _notify_done(self, total, partial=False):
         """send done notification"""
         if not self.task:
             return
 
-        self.task.send_progress(
-            message_lines=[
-                "Adding new videos to the queue completed.",
-                f"Added {total} videos.",
-            ]
-        )
+        message_lines = [
+            "Adding new videos to the queue completed.",
+            f"Added {total} videos.",
+        ]
+        if partial:
+            message_lines.append("Elasticsearch did not accept every write.")
+        self.task.send_progress(message_lines=message_lines)
 
-    def _notify_fail(self, status_code, failed_video_ids=None):
+    def _notify_fail(
+        self, status_code, failed_video_ids=None, stored=None, requested=None
+    ):
         """failed to add"""
         if not self.task:
             return
@@ -603,6 +640,9 @@ class PendingList(PendingIndex):
             "Adding extracted videos failed.",
             f"Status code: {status_code}",
         ]
+
+        if stored is not None and requested is not None:
+            message_lines.append(f"Stored {stored} of {requested}.")
 
         if failed_video_ids:
             message_lines.append(f"Failed Videos: {failed_video_ids}")

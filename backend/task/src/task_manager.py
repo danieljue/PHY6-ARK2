@@ -215,19 +215,29 @@ class TaskManager:
         return [i for i in tasks if i.get("status") == "PENDING"]
 
     def init(self, task):
-        """pass task object from bind task to set initial pending message"""
-        message = {
-            "status": "PENDING",
-            "result": None,
-            "traceback": None,
-            "date_done": False,
-            "name": task.name,
-            "task_id": task.request.id,
-            # Stamped from the first moment, not the first progress message: a run that
-            # dies during its start-up jitter otherwise leaves a record with nothing to
-            # say about when it was written.
-            "date": datetime.now(timezone.utc).isoformat(),
-        }
+        """pass task object from bind task to set initial pending message
+
+        The record is rewritten from whatever is already there plus this run's state,
+        not replaced wholesale. A STOP (or KILL) can be written between the dispatch
+        and this first write -- Celery creates the record before the task body runs --
+        and a fixed dict erased it, so the run kept going with its stop request gone.
+        """
+        existing = self.get_task(task.request.id) or {}
+        message = dict(existing)
+        message.update(
+            {
+                "status": "PENDING",
+                "result": None,
+                "traceback": None,
+                "date_done": False,
+                "name": task.name,
+                "task_id": task.request.id,
+                # Stamped from the first moment, not the first progress message: a run
+                # that dies during its start-up jitter otherwise leaves a record with
+                # nothing to say about when it was written.
+                "date": datetime.now(timezone.utc).isoformat(),
+            }
+        )
         TaskRedis().set_key(task.request.id, message)
 
     def fail_pending(self):
