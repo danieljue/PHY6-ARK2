@@ -1,11 +1,15 @@
 """custom models"""
 
+import logging
+
 from django.contrib.auth.models import (
     AbstractBaseUser,
     BaseUserManager,
     PermissionsMixin,
 )
 from django.db import models
+
+logger = logging.getLogger(__name__)
 
 
 class AccountManager(BaseUserManager):
@@ -15,13 +19,18 @@ class AccountManager(BaseUserManager):
 
     def _create_user(self, name, password, **extra_fields):
         """create regular user private"""
-        values = [name, password]
-        # noqa below: REQUIRED_FIELDS is a subset of values by design (it holds
-        # the username field only), so strict= would raise on every signup.
-        field_value_map = dict(zip(self.model.REQUIRED_FIELDS, values))  # noqa: B905
-        for field_name, value in field_value_map.items():
-            if not value:
-                raise ValueError(f"The {field_name} value must be set")
+        # Checked by name instead of through REQUIRED_FIELDS: that list holds only
+        # the username field, so zipping it with (name, password) validated the
+        # username and never looked at the password. An empty password would then
+        # be hashed as a usable "" credential on a superuser.
+        if not name:
+            raise ValueError("The name value must be set")
+        if not password:
+            logger.error(
+                "refusing to create an account with an empty password: the "
+                "configured password is empty or missing"
+            )
+            raise ValueError("The password value must be set")
 
         user = self.model(name=name, **extra_fields)
         user.set_password(password)

@@ -6,12 +6,15 @@ Functionality:
 - python management.py ta_envcheck
 """
 
+import logging
 import os
 from time import sleep
 
-from common.src.env_settings import EnvironmentSettings
+from common.src.env_settings import EnvironmentSettings, env_flag
 from django.core.management.base import BaseCommand, CommandError
 from user.models import Account
+
+logger = logging.getLogger(__name__)
 
 LOGO = """
 
@@ -123,12 +126,12 @@ class Command(BaseCommand):
                 "TA_ENABLE_AUTH_PROXY is not valid with current auth mode"
             )
         else:
-            if bool(os.environ.get("TA_LDAP")):
+            if env_flag("TA_LDAP"):
                 EXPECTED_ENV_VARS.extend(ldap_required_env)
                 UNEXPECTED_ENV_VARS["TA_ENABLE_AUTH_PROXY"] = (
                     "TA_ENABLE_AUTH_PROXY is not valid with current auth mode"
                 )
-            if bool(os.environ.get("TA_ENABLE_AUTH_PROXY")):
+            if env_flag("TA_ENABLE_AUTH_PROXY"):
                 UNEXPECTED_ENV_VARS["TA_LDAP"] = (
                     "TA_LDAP is not valid with current auth mode"
                 )
@@ -189,6 +192,16 @@ class Command(BaseCommand):
 
         name = EnvironmentSettings.TA_USERNAME
         password = EnvironmentSettings.TA_PASSWORD
+        if not name or not password:
+            # An empty password still hashes to a value that accepts "", which
+            # would leave a superuser anyone can log in as. Refuse instead.
+            message = (
+                "    🗙 refusing to create the superuser: TA_USERNAME and "
+                "TA_PASSWORD must both be set and non-empty"
+            )
+            logger.error(message.strip())
+            self.stdout.write(self.style.ERROR(message))
+            raise CommandError(message)
         Account.objects.create_superuser(name, password)
         message = f"    ✓ new superuser with name {name} created"
         self.stdout.write(self.style.SUCCESS(message))
