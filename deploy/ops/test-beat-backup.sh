@@ -37,13 +37,21 @@ PY
 leftover=$(find "$DEST" -name '*.part' | wc -l | tr -d ' ')
 [ "$leftover" = 0 ] && ok "no .part files left behind" || bad "leftover parts" "$leftover"
 
-# 4 ------------------------------------------------------- unreadable source => 2
+# 4 --------------------------------------------- missing/empty source => 2, never 0
 run /nonexistent/db.sqlite3 >/dev/null 2>&1
 rc=$?
 count2=$(find "$DEST" -name 'beat-*.sqlite3' | wc -l | tr -d ' ')
-[ $rc -eq 0 ] && [ "$count2" = "$count" ] && ok "a missing database is a warn, not a failure or a delete" || \
-    { [ $rc -eq 2 ] && ok "unreadable/missing source exits 2" || bad "missing source" "rc=$rc"; }
+[ $rc -eq 2 ] && ok "a missing database exits 2 (not a silent success)" || bad "missing source" "rc=$rc (expected 2)"
+grep -q ' CRITICAL no database at ' "$LOG" 2>/dev/null && ok "a missing database is CRITICAL in the log" \
+    || bad "missing source not logged as CRITICAL"
 [ "$count2" = "$count" ] && ok "existing backups survive a failed run" || bad "backups deleted on failure"
+
+: >"$T/empty.sqlite3"
+run "$T/empty.sqlite3" >/dev/null 2>&1
+rc=$?
+[ $rc -eq 2 ] && ok "an empty database exits 2" || bad "empty source" "rc=$rc (expected 2)"
+[ "$(find "$DEST" -name 'beat-*.sqlite3' | wc -l | tr -d ' ')" = "$count" ] \
+    && ok "an empty source adds nothing to the backup dir" || bad "empty source produced a file"
 
 # 5 --------------------------- corrupt source => 3, and nothing is pruned (KEEP=1)
 mkdir -p "$T/corrupt"
@@ -58,6 +66,16 @@ parts=$(find "$DEST" -name '*.part' | wc -l | tr -d ' ')
 [ "$parts" = 0 ] && ok "a failed run leaves no .part debris" || bad "debris after failure" "$parts parts"
 grep -q ' CRITICAL backup or verification failed' "$LOG" 2>/dev/null \
     && ok "a failed run says CRITICAL in the log" || bad "failure was silent"
+
+# 5b ------------------- a dump below the size floor is refused before anything rotates
+before=$(find "$DEST" -name 'beat-*.sqlite3' | wc -l | tr -d ' ')
+BEAT_BACKUP_MIN_BYTES=100000000 BEAT_DB="$DB" BEAT_BACKUP_DIR="$DEST" \
+    BEAT_BACKUP_LOG="$LOG" BEAT_BACKUP_KEEP=96 bash "$SCRIPT" >/dev/null 2>&1
+rc=$?
+[ $rc -eq 3 ] && ok "a dump below the size floor exits 3" || bad "size floor" "rc=$rc (expected 3)"
+[ "$(find "$DEST" -name 'beat-*.sqlite3' | wc -l | tr -d ' ')" = "$before" ] \
+    && ok "the below-floor dump is not rotated in" || bad "floor did not block the rotation"
+grep -q 'below the .* floor' "$LOG" 2>/dev/null && ok "the size floor is logged" || bad "size floor not logged"
 
 # 6 --------------------------------------------------------------- retention
 mkdir -p "$DEST"

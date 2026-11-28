@@ -9,9 +9,15 @@
 # install the split would kill that work for a layout change the user cannot see.
 #
 # So this waits until the queue is genuinely quiet (N consecutive idle polls, not
-# one lucky gap between videos), then hands over to redeploy.sh, which does the
+# one lucky gap between videos), and then hands over to redeploy.sh, which does the
 # real work: gate 1b installs the tracked compose file + seeds the frontend mount
 # dir, gate 7 recreates only the web tier, gate 9 starts the worker tier.
+#
+# "Cannot tell" is its own state. Celery not answering is not an idle queue - a wedged
+# worker, a broker that is down and a container mid-restart all look like that - so a
+# mute worker never counts as an idle poll, and if the last answer before handover is
+# not a number the cutover is refused with nothing touched. --now remains the explicit
+# override for a human who accepts killing the in-flight task.
 #
 # usage: cutover-tiers.sh [--now] [--timeout SECONDS] [--poll SECONDS] [--dry-run]
 #   --now          cut over immediately even if a task is in flight (KILLS it)
@@ -26,21 +32,21 @@ set -eu
 
 # Site configuration from deploy/ops/ops.env next to this script (git-ignored) when present;
 # anything already in the environment wins. Nothing host-specific is committed.
-_self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || _self_dir=
+_self_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" 2>/dev/null && pwd -P) || _self_dir=
 if [ -n "${_self_dir:-}" ] && [ -r "$_self_dir/ops.env" ]; then
     set -a
+    # shellcheck source=/dev/null
     . "$_self_dir/ops.env"
     set +a
 fi
 
-APP_DIR=${PHY6_APP_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd -P)}
+APP_DIR=${PHY6_APP_DIR:-$(CDPATH='' cd -- "$(dirname -- "$0")/../.." 2>/dev/null && pwd -P)}
 STACK_DIR=${PHY6_STACK_DIR:-$(dirname -- "${APP_DIR:-/nonexistent}")}
 [ -d "$APP_DIR/backend" ] || { echo "cutover-tiers: set PHY6_APP_DIR" >&2; exit 78; }
 COMPOSE=$STACK_DIR/compose-v060-vpn.yaml
 FE_DIR=$STACK_DIR/frontend
 CT=ta-v060
 CT_WORKER=ta-v060-worker
-ME=$(basename "$0")
 
 WAIT_MAX=43200
 POLL=30
@@ -60,7 +66,7 @@ while [ $# -gt 0 ]; do
         --dry-run) DRY=1 ;;
         --timeout) shift; WAIT_MAX=${1:?--timeout needs a value} ;;
         --poll)    shift; POLL=${1:?--poll needs a value} ;;
-        -h|--help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) awk 'NR>1 && /^set -e/{exit} NR>1{sub(/^# ?/,"");print}' "$0"; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
     shift
@@ -87,19 +93,42 @@ fi
 # --- how busy is it? ------------------------------------------------------
 # One "'id':" per in-flight task in celery's inspect output. Counting them beats
 # pattern-matching task names: it does not care what the task is called.
+#
+# "No answer" is NOT "idle". A wedged worker, a broker that is down, or a container
+# still mid-restart all answer nothing, and the first version of this script read that
+# as an empty queue and handed over to redeploy - which recreates ta - killing the 4-hour
+# extract that celery was in fact still running. So there are three states: a number,
+# or '?' meaning "cannot tell". '?' never counts towards the quiet target, the wait
+# loop treats it as busy, and a cutover is refused if the last word was '?'.
 active_now() {
     if ! docker exec "$CT" celery -A task.celery inspect active >/tmp/phy6-cut-busy 2>/dev/null; then
         echo '?'
         return 0
     fi
+    # inspect exits 0 but prints only the "-> node:" header when the worker is up and
+    # empty; anything without a node header is not an answer either.
+    grep -q '^-> ' /tmp/phy6-cut-busy 2>/dev/null || { echo '?'; return 0; }
     grep -o "'id':" /tmp/phy6-cut-busy 2>/dev/null | wc -l | tr -d ' '
 }
 
-first=$(active_now)
+# Ask up to 3 times before declaring the worker mute. Three consecutive no-answers is a
+# fact about the stack; one is a timeout.
+active_confirmed() {
+    _try=1
+    while [ "$_try" -le 3 ]; do
+        _n=$(active_now)
+        [ "$_n" != '?' ] && { printf '%s' "$_n"; return 0; }
+        [ "$_try" -lt 3 ] && sleep 3
+        _try=$((_try + 1))
+    done
+    printf '%s' '?'
+}
+
+first=$(active_confirmed)
 say "queue state"
 if [ "$first" = '?' ]; then
-    warn "celery did not answer - it may be mid-restart; treating as idle"
-    first=0
+    warn "celery did not answer 3 times - CANNOT TELL whether a task is in flight"
+    warn "not treating that as idle: a cutover now could kill a running extract"
 elif [ "$first" = 0 ]; then
     ok "idle right now"
 else
@@ -109,11 +138,14 @@ else
 fi
 
 if [ "$DRY" = 1 ]; then
+    if [ "$first" = '?' ]; then
+        printf '\n   dry run: celery CANNOT be asked right now - a real run would wait, not cut over\n'
+    fi
     printf '\n   dry run: would wait up to %ss for %s consecutive idle polls, then run redeploy.sh\n' \
         "$WAIT_MAX" "$QUIET_TARGET"
     printf '   would install: %s  ->  %s\n' "$APP_DIR/deploy/compose-v060-vpn.yaml" "$COMPOSE"
     printf '   frontend mount dir: %s (%s entries)\n' "$FE_DIR" \
-        "$(ls -A "$FE_DIR" 2>/dev/null | wc -l | tr -d ' ')"
+        "$(find "$FE_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l | tr -d ' ')"
     exit 0
 fi
 
@@ -122,20 +154,41 @@ if [ "$NOW" = 1 ]; then
     warn "--now: cutting over with the queue as it is - an in-flight task will be killed"
 elif [ "$first" != 0 ]; then
     say "waiting for the queue to drain (poll ${POLL}s, quiet target ${QUIET_TARGET}, limit ${WAIT_MAX}s)"
-    printf '   the running task is NOT interrupted; this script just waits for it to finish\n'
+    printf '   a running task is NOT interrupted, and "no answer" is NOT counted as idle;\n'
+    printf '   this script just waits for the queue to be seen empty %s times in a row\n' "$QUIET_TARGET"
     quiet=0
     while : ; do
         n=$(active_now)
-        if [ "$n" = 0 ]; then quiet=$((quiet + 1)); else quiet=0; fi
+        if [ "$n" = 0 ]; then
+            quiet=$((quiet + 1))
+        else
+            quiet=0
+        fi
         printf '   %s  active=%s quiet=%s/%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$n" "$quiet" "$QUIET_TARGET"
+        [ "$n" = '?' ] && printf '        (celery gave no answer - cannot tell, not counted as idle)\n'
         [ "$quiet" -ge "$QUIET_TARGET" ] && break
         ELAPSED=$(( $(date +%s) - T0 ))
         if [ "$ELAPSED" -ge "$WAIT_MAX" ]; then
-            die "gave up after ${ELAPSED}s - the queue never went quiet. Re-run later, or --now to force it (kills the task)."
+            die "gave up after ${ELAPSED}s - the queue was never seen quiet. Re-run later, or --now to force it (kills the task)."
         fi
         sleep "$POLL"
     done
     ok "queue quiet"
+fi
+
+# --- the last word, before anything is torn down --------------------------
+# The wait loop can end on a clean poll and a task can start in the next second; and a
+# worker that has gone mute must not be mistaken for a drained queue. One more look,
+# with retries, and refuse unless the answer is a number.
+if [ "$NOW" = 0 ]; then
+    FINAL=$(active_confirmed)
+    if [ "$FINAL" = '?' ]; then
+        die "celery will not answer - cannot prove the queue is idle, so nothing was touched. Fix the worker (or wait for it to come back) and re-run; --now forces the cutover and kills whatever is running."
+    fi
+    if [ "$FINAL" != 0 ]; then
+        die "a task started again ($FINAL in flight) - not cutting over. Re-run once it finishes."
+    fi
+    ok "confirmed idle immediately before handover"
 fi
 
 # --- hand over to the tested deploy path ----------------------------------

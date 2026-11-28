@@ -29,7 +29,7 @@ upstream — open them here. Upstream's documentation at
 | Videos with no captions | invisible to search, silently | a transcription queue drained by a separate GPU worker; results are added as a new track and existing captions are never touched |
 | Knowing what search can reach | not exposed | a coverage report: how much of the archive is captioned, by source, per channel |
 | Honest task state | a run that dies can sit in the UI looking alive | every run records why it stopped, a refused write is never reported as a success, abandoned runs are reconciled instead of displayed |
-| Portability | metadata lives in Elasticsearch | yt-dlp `.info.json` sidecars written next to the media at download time, byte-identical to a later bulk export |
+| Portability | metadata lives in Elasticsearch | yt-dlp `.info.json` sidecars written next to the media at download time by the same serializer the bulk export uses — the format is stable, the bytes are not: a later export re-reads the document, which by then carries the subtitle track an ASR transcription added and refreshed stats |
 | Operations | `docker compose up` | a health-gated deploy with automatic rollback and a DB snapshot per deploy, a disk guard, backup rotation, a re-installable ops bundle |
 | API hardening | ids are concatenated into Elasticsearch paths | ids are validated before they reach a path, unreadable parameters are 400s rather than 500s, and the log tail is admin-only |
 
@@ -116,20 +116,83 @@ have to babysit.
 backup path — live in `deploy/ops/ops.env`, which is **git-ignored**; only
 `deploy/ops/ops.env.example` is tracked. Nothing here hard-codes a hostname.
 
-- `deploy/ops/redeploy.sh` — build, run the health gate, snapshot the database, deploy;
-  on a failed gate it rolls back automatically and records the outcome
+- `deploy/ops/redeploy.sh` — build, snapshot the database, recreate the web tier behind a
+  health gate, then verify; a container that comes up **unhealthy** is rolled back
+  automatically, a failed verify sweep is not — it exits non-zero with the failing
+  checks named and leaves the new image live. Every outcome is recorded.
 - `deploy/ops/phy6-disk-guard.sh` — the host-side counterpart of the in-app disk budget
 - `deploy/ops/beat-backup.sh` — rotating backups with a naming scheme you can parse
 - `deploy/ops/cue-map.sh` — rebuilds cue maps for tracks that predate them
 - `deploy/ops/install-ops.sh`, `quarantine.sh` — install the units, and move media aside
   instead of deleting it
 
+### Upgrading an existing archive
+
+The schema travels with the image; the shell around it does not.
+
+```sh
+bash deploy/ops/redeploy.sh --status      # what is live, the anchors, the recent runs
+bash deploy/ops/redeploy.sh --push        # push committed work, build, deploy
+sudo sh deploy/ops/cue-map.sh             # only for videos the cue pass has not seen
+```
+
+Migrations are planned before anything is recreated (`migrate --plan` inside the new
+image). An empty plan deploys; a plan that carries operations stops the deploy and prints
+them — re-run with `--schema-ok`, which snapshots the database first. A mapping change on
+a `ta_*` index is reindexed once at startup and the move is logged
+(`reindex … moved created/total`), so "it upgraded" is a line, not a guess. `cue-map.sh`
+is bounded and resumable and marks each video it finishes; without it citations are
+chunk-accurate rather than sentence-accurate, and nothing else depends on it. The worker
+tier rolls only when it is idle — if the queue was busy, the web tier is current and the
+worker is one build behind until `redeploy.sh --worker` runs.
+
+### Rolling back
+
+```sh
+bash deploy/ops/redeploy.sh --rollback                     # newest keep-* anchor
+bash deploy/ops/redeploy.sh --rollback keep-<sha>-<stamp>  # a named one
+```
+
+It retags the anchor as the running tag, mirrors **that image's** SPA over the host mount,
+recreates `ta`, waits for healthy, runs the same verify sweep, and rolls the worker only
+if the queue is idle. What it cannot do is un-migrate: if the bad deploy advanced the
+schema, the old code now runs against a newer database. Each deploy snapshots the database
+before it recreates (`$STACK_DIR/backups/db.sqlite3.*@<sha>`, integrity-checked), and
+restoring one is a deliberate manual act — stop the app, restore the file, then roll the
+image back. Nothing deletes a `keep-*` tag except `--gc`, which keeps five.
+
+### API tokens
+
+One token per user, sent as `Authorization: Token <key>` — scripted clients use it instead
+of the session cookie, which is what a browser keeps.
+
+```sh
+# read the token, creating it only if the user has none
+docker exec ta-v060 python manage.py shell -c \
+  "from rest_framework.authtoken.models import Token; \
+   from django.contrib.auth import get_user_model; \
+   u = get_user_model().objects.get(username='admin'); \
+   print(Token.objects.get_or_create(user=u)[0].key)"
+
+curl -s -H "Authorization: Token <key>" http://localhost:8000/api/coverage/ | head -c 200
+```
+
+An admin session can also read it with `GET /api/appsettings/token/` and revoke it with
+`DELETE` on the same path. Keep the key in the environment or a file, never in a command
+line: `deploy/ops/verify-new-api.sh` reads `TA_API_TOKEN` / `TA_API_TOKEN_FILE` and revokes
+only the token it minted itself, which is the whole point of it no longer sweeping the
+table. `/api/health/` is the unauthorised exception; everything else answers 401 without a
+session or a token.
+
 ## Also hardened in this fork
 
 - ids are validated before they are used to build an Elasticsearch path
 - unreadable parameters (`?from=abc`, a non-integer `size`, a zero page size) answer 400
   with a sentence instead of 500 with a traceback
-- CORS is limited to the configured origins plus one well-formed extension origin
+- CORS is limited to the configured origins plus extension origins of a well-formed
+  shape (`chrome-extension://<32 characters a–p>`) — that shape admits **any** installed
+  extension, not just the companion one, so `TA_EXTENSION_ORIGINS` is how a deployment
+  narrows it to an explicit list
 - boolean switches read `0`, `false`, `no` and `off` as off
 - the log tail is admin-only; the log viewer page filters and can show warnings only
 - responses tolerate documents written by older versions: a missing field is not a crash
@@ -155,8 +218,13 @@ the environment variables are the same. What differs:
   `ops.env.example` and fill it in.
 - `TA_PASSWORD` and `ELASTIC_PASSWORD` may be suffixed with `_FILE` to read them from
   secrets, as upstream and Elasticsearch both support.
-- The fork adds its own indexes (caption cue arrays, the transcription queue). They are
-  created on startup; an archive migrated from a pre-fork build reindexes once.
+- The fork adds its own indexes (caption cue arrays, the transcription queue). The core
+  `ta_*` indexes are created and migrated on startup; `ta_asr_queue` and
+  `phy6_queue_rule` are created lazily the first time something writes to them, so they
+  do not exist on an archive that has never queued a transcription or a priority rule.
+  The cue arrays are not an index but two integer arrays on each caption document, filled
+  by a CLI pass (`manage.py precise_captions`, wrapped by `deploy/ops/cue-map.sh`) —
+  until it has run over a video, its citations start at the chunk, not the sentence.
 
 ### Environment variables added by this fork
 
