@@ -5,6 +5,7 @@ functionality:
 """
 
 import logging
+import math
 from datetime import datetime, timezone
 
 from common.src.ta_redis import RedisArchivist, TaskRedis
@@ -106,13 +107,40 @@ class TaskManager:
 
         return bool([i for i in tasks if i.get("status") == "PENDING"])
 
-    # How long a PENDING record may go without a progress message before it is treated as
-    # abandoned. A running task writes one every few seconds, so the gap between "busy" and
-    # "dead" is enormous -- but a legal long pause is longer still: Evader draws a human
-    # pause of up to 45 minutes (PAUSE_MAX) and announces it once at the start, so a
-    # threshold below that would declare a healthy, resting run dead and let a second run
-    # start beside it. The invariant is enforced by test_stale_pending.
-    STALE_SECONDS = 3600
+    # Floor for "a PENDING record with no heartbeat is abandoned". Not the number itself: a
+    # legal pause is longer than any fixed value, so the threshold is derived (stale_seconds).
+    STALE_SECONDS = 3600  # kept for callers that only need the floor
+
+    def _configured_sleep_interval(self):
+        """`downloads.sleep_interval` as a float, or 0.0 if the config cannot be read.
+
+        Separate from stale_seconds so a test can state the interval instead of standing up
+        elasticsearch: the whole point of the threshold is that it depends on this value.
+        """
+        from appsettings.src.config import AppConfig
+
+        try:
+            return float(AppConfig().config["downloads"].get("sleep_interval") or 0)
+        except Exception:  # config unavailable: the floor is the conservative answer
+            return 0.0
+
+    def stale_seconds(self):
+        """How long silence can still be legal, doubled.
+
+        A download run goes quiet twice before it is dead: it sleeps before a human pause
+        (base * PENALTY_POWER ** MAX_PENALTY, plus sqrt(base) of spread) and then announces
+        the pause once and says nothing for up to PAUSE_MAX. A fixed 3600 covered that only at
+        the default sleep_interval -- at 22s the legal silence is 3607s, so a healthy run was
+        declared abandoned and the next dispatch started a second downloader over the same
+        ta_download rows and the same download directory.
+        """
+        from download.src.evasion import MAX_PENALTY, PAUSE_MAX, PENALTY_POWER
+
+        base = self._configured_sleep_interval()
+        legal_silence = (
+            PAUSE_MAX + base * (PENALTY_POWER**MAX_PENALTY) + math.sqrt(max(base, 0.0))
+        )
+        return max(self.STALE_SECONDS, int(2 * legal_silence))
 
     def _heartbeat_age(self, task_id, task_name):
         """Seconds since this task last reported progress, or None if it never did.
@@ -157,12 +185,15 @@ class TaskManager:
 
         active = None
         cleared = []
+        # Derived, not the class constant: the legal silence depends on the configured
+        # sleep_interval, and a threshold below it manufactures a second downloader.
+        stale_after = self.stale_seconds()
         for record in pending:
             task_id = record.get("task_id") or ""
             age = self._heartbeat_age(task_id, task_name)
 
             if age is not None:
-                if age < self.STALE_SECONDS:
+                if age < stale_after:
                     continue
                 reason = (
                     f"marked failed: no progress for {int(age // 60)} minutes, "

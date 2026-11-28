@@ -35,9 +35,13 @@ class _Named:
 class _Manager(TaskManager):
     """TaskManager with the two I/O edges replaced, so the decision is what gets tested"""
 
-    def __init__(self, records, age):
+    def __init__(self, records, age, sleep_interval=None):
         self.records = [dict(i) for i in records]
         self._age = age
+        self._sleep_interval = sleep_interval
+
+    def _configured_sleep_interval(self):
+        return 10.0 if self._sleep_interval is None else float(self._sleep_interval)
 
     def get_tasks_by_name(self, task_name):
         return [dict(i) for i in self.records]
@@ -86,26 +90,34 @@ def test_a_live_heartbeat_is_a_running_task(monkeypatch):
 
 
 def test_an_old_heartbeat_is_a_corpse(monkeypatch):
-    """No progress for an hour means the run that wrote the record is gone."""
-    manager = _Manager([_record()], age=3600)
+    """Silence past the threshold means the run that wrote the record is gone."""
+    manager = _Manager([_record()], age=_Manager([_record()], age=0).stale_seconds())
     store = _writes(monkeypatch, manager)
 
     assert manager.is_pending(_Named()) is False
 
     written = store[TASK_ID]
     assert written["status"] == "FAILED"
-    assert "no progress for 60 minutes" in written["traceback"]
+    # The message quotes the real age, and the age is now the derived threshold (103 minutes
+    # at the default sleep_interval), not the old hour.
+    assert "no progress for" in written["traceback"]
+    assert "minutes" in written["traceback"]
 
 
 def test_the_boundary_clears_and_just_under_it_does_not(monkeypatch):
-    """The line is STALE_SECONDS; a running task writes every few seconds, so nothing
-    legitimate sits near it -- except a pause, which is why the constant is above one.
+    """The line is stale_seconds(), which depends on the configured sleep_interval.
+
+    It used to be the fixed STALE_SECONDS, and asserting against that constant is what let
+    the real bug through: the threshold was longer than a pause but not longer than the
+    pre-pause backoff plus the pause, so a sleeping run could be declared dead.
     """
-    fresh = _Manager([_record()], age=TaskManager.STALE_SECONDS - 1)
+    threshold = _Manager([_record()], age=0).stale_seconds()
+
+    fresh = _Manager([_record()], age=threshold - 1)
     _writes(monkeypatch, fresh)
     assert fresh.is_pending(_Named()) is True
 
-    stale = _Manager([_record()], age=TaskManager.STALE_SECONDS)
+    stale = _Manager([_record()], age=threshold)
     _writes(monkeypatch, stale)
     assert stale.is_pending(_Named()) is False
 
@@ -190,6 +202,11 @@ def test_the_stale_threshold_is_longer_than_a_legal_pause():
     is exactly what lets a second download run start beside the first. Keeping the two
     constants tied by a test stops a future tweak to either from re-opening that hole.
     """
-    from download.src.evasion import PAUSE_MAX
+    from download.src.evasion import MAX_PENALTY, PAUSE_MAX, PENALTY_POWER
 
-    assert TaskManager.STALE_SECONDS > PAUSE_MAX
+    # The old assertion was `STALE_SECONDS > PAUSE_MAX`, which is true and not enough: the run
+    # is silent for the pre-pause backoff as well as the pause, so at sleep_interval 22 the
+    # legal silence is ~3607s and the fixed threshold of 3600 declared it dead.
+    for sleep_interval in (0, 10, 22, 60):
+        legal = PAUSE_MAX + sleep_interval * (PENALTY_POWER**MAX_PENALTY)
+        assert _Manager([_record()], age=0, sleep_interval=sleep_interval).stale_seconds() > legal
