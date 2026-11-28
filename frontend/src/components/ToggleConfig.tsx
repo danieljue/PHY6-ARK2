@@ -1,8 +1,11 @@
+import { useState } from 'react';
+import errorMessage from '../functions/errorMessage';
+
 type ToggleConfigProps = {
   name: string;
   value: boolean;
   text?: string;
-  updateCallback: (name: string, value: boolean) => void;
+  updateCallback: (name: string, value: boolean) => void | Promise<void>;
   resetCallback?: (arg0: boolean) => void;
   onValue?: boolean | string;
   offValue?: boolean | string;
@@ -15,6 +18,26 @@ const ToggleConfig = ({
   updateCallback,
   resetCallback = undefined,
 }: ToggleConfigProps) => {
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string>();
+
+  // The switch itself is the success signal -- it is drawn from the stored value, so a
+  // switch that stays put already says the archive did not take the change. What it
+  // cannot say is why, so a rejected write leaves the reason next to it instead of
+  // rejecting into the console.
+  const handleChange = async (checked: boolean) => {
+    setPending(true);
+    setFailure(undefined);
+
+    try {
+      await updateCallback(name, checked);
+    } catch (error) {
+      setFailure(errorMessage(error));
+    } finally {
+      setPending(false);
+    }
+  };
+
   return (
     <div className="toggle">
       {text && <p>{text}</p>}
@@ -23,8 +46,9 @@ const ToggleConfig = ({
           name={name}
           type="checkbox"
           checked={value}
+          disabled={pending}
           onChange={event => {
-            updateCallback(name, event.target.checked);
+            handleChange(event.target.checked);
           }}
         />
 
@@ -40,6 +64,12 @@ const ToggleConfig = ({
           </label>
         )}
       </div>
+
+      {failure && (
+        <span className="settings-error" role="alert">
+          Not saved: {failure}
+        </span>
+      )}
 
       {resetCallback !== undefined && <button onClick={() => resetCallback(false)}>Reset</button>}
     </div>

@@ -8,7 +8,7 @@ interface SettingsFieldBase {
   label: string;
   /** Dotted config path sent to the API, e.g. `subscriptions.channel_size`. */
   name: string;
-  onUpdate: (name: string, value: string | boolean | number | null) => void;
+  onUpdate: (name: string, value: string | boolean | number | null) => void | Promise<void>;
 }
 
 interface NumberField extends SettingsFieldBase {

@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import loadSearch, { SearchResultsType } from '../api/loader/loadSearch';
 import VideoList from '../components/VideoList';
 import ChannelList from '../components/ChannelList';
@@ -11,6 +11,7 @@ import EmbeddableVideoPlayer from '../components/EmbeddableVideoPlayer';
 import SearchExampleQueries from '../components/SearchExampleQueries';
 import { useUserConfigStore } from '../stores/UserConfigStore';
 import { ApiResponseType } from '../functions/APIClient';
+import errorMessage from '../functions/errorMessage';
 
 const EmptySearchResponse: ApiResponseType<SearchResultsType> = {
   data: {
@@ -43,6 +44,7 @@ const Search = () => {
   const [searchTerm, setSearchTerm] = useState(queryParam ?? '');
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState<string>(queryParam ?? '');
   const [searchResults, setSearchResults] = useState<ApiResponseType<SearchResultsType>>();
+  const [searchFailed, setSearchFailed] = useState<string>();
 
   const [refresh, setRefresh] = useState(false);
 
@@ -70,12 +72,43 @@ const Search = () => {
   const gridView = isGridView ? `boxed-${gridItems}` : '';
   const gridViewGrid = isGridView ? `grid-${gridItems}` : '';
 
-  const fetchResults = async (searchQuery: string) => {
-    const searchResults = await loadSearch(searchQuery, captionParam);
+  // The newest query owns the page. Aborting the previous request stops most stale
+  // answers at the network, and the sequence number drops the ones already in flight
+  // when the fetch resolved before the abort landed -- a slow "wel" must never paint
+  // over the results for "welding rod".
+  const requestSeq = useRef(0);
+  const inFlight = useRef<AbortController | null>(null);
 
-    setSearchResults(searchResults);
-    setRefresh(false);
-  };
+  const fetchResults = useCallback(
+    async (searchQuery: string) => {
+      inFlight.current?.abort();
+
+      const controller = new AbortController();
+      inFlight.current = controller;
+      const seq = requestSeq.current + 1;
+      requestSeq.current = seq;
+
+      try {
+        const results = await loadSearch(searchQuery, captionParam, controller.signal);
+
+        if (seq !== requestSeq.current) {
+          return;
+        }
+
+        setSearchResults(results);
+        setSearchFailed(undefined);
+        setRefresh(false);
+      } catch (error) {
+        if (seq !== requestSeq.current || controller.signal.aborted) {
+          return;
+        }
+
+        setSearchFailed(errorMessage(error));
+        setRefresh(false);
+      }
+    },
+    [captionParam],
+  );
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -91,10 +124,17 @@ const Search = () => {
     if (debouncedSearchTerm.trim() !== '') {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       fetchResults(debouncedSearchTerm);
-    } else {
-      setSearchResults(EmptySearchResponse);
+
+      return () => {
+        inFlight.current?.abort();
+      };
     }
-  }, [debouncedSearchTerm, refresh, videoId, captionParam]);
+
+    setSearchResults(EmptySearchResponse);
+    setSearchFailed(undefined);
+
+    return undefined;
+  }, [debouncedSearchTerm, refresh, videoId, captionParam, fetchResults]);
 
   return (
     <>
@@ -161,6 +201,11 @@ const Search = () => {
         )}
 
         <div id="multi-search-results">
+          {searchFailed && (
+            <p className="transcribe-error" role="alert">
+              Search failed: {searchFailed}
+            </p>
+          )}
           {hasSearchQuery && isVideoQuery && (
             <div className="multi-search-result">
               <h2>Video Results</h2>

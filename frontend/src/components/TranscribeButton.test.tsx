@@ -55,6 +55,21 @@ describe('TranscribeButton', () => {
     expect(await screen.findByText(/request failed/i)).toBeTruthy();
   });
 
+  it('resets the button when the request throws instead of staying on Requesting…', async () => {
+    mockedClient.mockRejectedValue({
+      status: 403,
+      message: 'You do not have permission to do that.',
+    });
+
+    render(<TranscribeButton videoId="abc" />);
+    await userEvent.click(screen.getByRole('button', { name: /transcribe this video/i }));
+
+    expect(await screen.findByText(/request failed/i)).toBeInTheDocument();
+    expect(screen.getByText(/do not have permission/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /transcribe this video/i })).toBeEnabled();
+    expect(screen.queryByText(/Requesting/i)).not.toBeInTheDocument();
+  });
+
   it('stops saying queued once the transcript actually exists', async () => {
     mockedClient
       .mockResolvedValueOnce({
