@@ -15,7 +15,7 @@ lives in the rest of this repository; this folder is how it is actually run.
 |---|---|---|---|
 | `ops/install-ops.sh` | — | — | installs the three below to `/root` and creates their TrueNAS cron jobs (idempotent) |
 | `ops/ta-watchdog.sh` | `/root/` | every 5 min | the celery worker can wedge while `/api/health/` stays green |
-| `ops/phy6-egress-check.sh` | `/root/` | every 15 min | the archive must never egress from the home IP |
+| `ops/phy6-egress-check.sh` | `/root/` | every 15 min | the archive must never egress from the home IP; a tier is stopped only after 3 confirmed runs, and started again by this script when the check is clean |
 | `ops/gitea-egress-block.sh` | `/root/` | every minute | Docker flushes `DOCKER-USER` on network changes |
 | `ops/phy6-wg-rule.php` | firewall `/tmp` | — | adds the UDP 51820 rule, with a config backup |
 | `ops/swap-wg-key.py` | — | — | atomic WireGuard key swap in `.env`, prints only a sha prefix |
@@ -137,7 +137,9 @@ docker compose -f compose-v060-vpn.yaml up -d --force-recreate --no-deps ta
 
 `deploy/ops/cutover-tiers.sh` moves a stack that still runs celery inside `ta` onto the split layout. It waits for N
 consecutive idle polls (default 3 × 30s — a real quiet period, not one gap between videos) and then hands over
-to `redeploy.sh`, because the first cutover must recreate the container that *currently* holds celery:
+to `redeploy.sh`, because the first cutover must recreate the container that *currently* holds celery. A worker
+that does not answer is **not** counted as idle: the wait continues, and if the last answer before handover is
+not a number the cutover is refused with nothing touched.
 
 ```sh
 sudo sh cutover-tiers.sh --dry-run     # what is in flight right now, touch nothing
