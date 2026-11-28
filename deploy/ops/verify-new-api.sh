@@ -106,19 +106,24 @@ if [ "$MINTED" = 0 ]; then
     exit 0
 fi
 
-# Delete by key. The key goes in through the environment rather than into the shell -c
-# string, so it never appears in a process listing, and the filter is on that key alone -
-# never a sweep of Token.objects.
-if sudo docker exec -e PHY6_TOKEN="$TOKEN" "$CT" python manage.py shell -c "
-import os
+# Delete by key. The key goes in on STDIN, not through -e: `docker exec -e NAME=value` puts the
+# value in the docker client's argv, where ps and /proc/<pid>/cmdline show it -- which is
+# precisely what the old comment claimed it avoided. The filter is on that key alone, never a
+# sweep of Token.objects.
+# Status comes from docker exec, not from `tail`: piping straight into tail made the pipeline's
+# exit status tail's, so this branch could not run and a live token went unreported.
+REVOKED=$(printf '%s\n' "$TOKEN" | sudo docker exec -i "$CT" python manage.py shell -c "
+import sys
 from rest_framework.authtoken.models import Token
-n, _ = Token.objects.filter(key=os.environ['PHY6_TOKEN']).delete()
-print('  revoked' if n else '  token was already gone')
-" 2>/dev/null | tail -1; then
-    :
-else
+key = sys.stdin.readline().strip()
+n, _ = Token.objects.filter(key=key).delete()
+print('revoked' if n else 'already gone')
+" 2>&1)
+RC=$?
+if [ "$RC" != 0 ] || ! printf '%s' "$REVOKED" | grep -qE 'revoked|already gone'; then
     say "  WARNING: could not revoke the token minted by this run - remove it by hand:"
     say "           the token starts ${TOKEN:0:8}... ; delete that key in the container:"
     say "           docker exec -it $CT python manage.py shell -c \"from rest_framework.authtoken.models import Token; Token.objects.filter(key__startswith='${TOKEN:0:8}').delete()\""
     exit 1
 fi
+say "  token revoked"

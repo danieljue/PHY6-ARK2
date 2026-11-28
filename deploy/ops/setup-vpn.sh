@@ -134,12 +134,20 @@ set_key() {
     # are env-file values, not shell code.
     _k=$1; _v=$2
     if grep -qE "^${_k}=" "$ENV_FILE"; then
-        # awk avoids sed's delimiter trouble with characters that appear in keys
-        awk -v k="$_k" -v v="$_v" 'BEGIN{done=0}
+        # awk avoids sed's delimiter trouble with characters that appear in keys. The value
+        # travels in the ENVIRONMENT, not in -v: an argv is readable in ps and
+        # /proc/<pid>/cmdline, and a WireGuard private key in a process listing is the exact
+        # leak this script exists to prevent.
+        if ! K="$_k" V="$_v" awk 'BEGIN{k=ENVIRON["K"]; v=ENVIRON["V"]; done=0}
             $0 ~ "^"k"=" && !done {print k"="v; done=1; next}
-            {print}' "$ENV_FILE" > "$ENV_FILE.tmp" && mv "$ENV_FILE.tmp" "$ENV_FILE"
+            {print}' "$ENV_FILE" > "$ENV_FILE.tmp"; then
+            rm -f "$ENV_FILE.tmp"
+            die "could not rewrite $ENV_FILE for $_k"
+        fi
+        mv "$ENV_FILE.tmp" "$ENV_FILE" || die "could not replace $ENV_FILE"
+        grep -qE "^${_k}=" "$ENV_FILE" || die "$_k did not land in $ENV_FILE"
     else
-        printf '%s=%s\n' "$_k" "$_v" >> "$ENV_FILE"
+        printf '%s=%s\n' "$_k" "$_v" >> "$ENV_FILE" || die "cannot append $_k to $ENV_FILE"
     fi
 }
 

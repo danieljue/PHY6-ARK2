@@ -315,7 +315,7 @@ verify_live() {
     # The worker lives in its own container, so ask it there. A web deploy must
     # not be judged on the worker's state: that coupling is exactly what the tier
     # split removed. Only a worker roll is held to this check.
-    if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
+    if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
         ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
     else
         if [ "$MODE" = worker ]; then
@@ -481,7 +481,7 @@ take_lock
 # the worker does not answer at all.
 worker_live_count() {
     local log=/tmp/phy6-busy-count.log started_at started_epoch live=0 ts
-    if ! docker exec "$CT_WORKER" celery -A task.celery inspect active >"$log" 2>&1; then
+    if ! docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >"$log" 2>&1; then
         printf '%s' -1
         return 0
     fi
@@ -544,7 +544,7 @@ roll_worker_tier() {
 
     # Booting is not serving: ask celery to answer before calling it done.
     if [ "$VERIFY" = 1 ]; then
-        if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
+        if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
             ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
         else
             if [ "$SOFT" = soft ]; then
@@ -621,7 +621,7 @@ if [ "$MODE" = rollback ]; then
     # split-brain the tier split exists to avoid. Roll it too, but never at the
     # cost of a download in flight: a rollback is urgent, not important.
     RB_BUSY=0
-    if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-rb-busy.log 2>&1; then
+    if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-rb-busy.log 2>&1; then
         grep -q '{' /tmp/phy6-rb-busy.log && RB_BUSY=1
     fi
     if [ "$RB_BUSY" = 1 ]; then
@@ -742,6 +742,18 @@ fi
 BEFORE_SHA=$(git rev-parse --short HEAD)
 say "fetching origin/$BRANCH"
 fetch_origin
+# Gate 1 only looks at uncommitted files. A clean clone can still be AHEAD of origin, and the
+# reset below would throw those commits away -- recoverable from the reflog, but only if
+# somebody notices they are gone. The header promises this script never resets unasked work.
+if git rev-parse --verify --quiet "origin/$BRANCH" >/dev/null; then
+    AHEAD=$(git rev-list --count "origin/$BRANCH..HEAD" 2>/dev/null || echo 0)
+    if [ "${AHEAD:-0}" -gt 0 ] && [ "$FORCE" != 1 ]; then
+        bad "app-v060 has $AHEAD commit(s) that are not on origin/$BRANCH:"
+        git log --oneline "origin/$BRANCH..HEAD" | sed 's/^/        /' >&2
+        die "the reset below would discard them. Push them, copy the patch out, or re-run with --force."
+    fi
+    [ "${AHEAD:-0}" -gt 0 ] && say "--force: discarding $AHEAD local commit(s) ahead of origin/$BRANCH"
+fi
 git checkout -q "$BRANCH" 2>/dev/null || git checkout -q -B "$BRANCH" "origin/$BRANCH"
 git reset --hard --quiet "origin/$BRANCH" || die "reset to origin/$BRANCH failed"
 AFTER_SHA=$(git rev-parse --short HEAD)
@@ -895,9 +907,13 @@ else
         tail -20 "$PLAN" | noise | sed 's/^/        /' >&2
         die "preflight failed: migration plan unknown (live container untouched)"
     fi
+    # Does this deploy carry schema changes? Gate 6 has to know: a snapshot failure is
+    # survivable for a code-only deploy and fatal for one that will run migrations.
+    SCHEMA_CHANGES=0
     if grep -q 'No planned migration operations' "$PLAN"; then
         ok "migration plan empty - this deploy cannot change the schema"
     else
+        SCHEMA_CHANGES=1
         bad "this commit CARRIES SCHEMA CHANGES:"
         # Django prints plan lines UNINDENTED ('user.0002_x'), not '  user.0002_x';
         # matching '^ ' here silently showed the operator an empty list.
@@ -916,7 +932,7 @@ fi
 # touched by `up -d --no-deps ta`, so an in-flight download no longer has any
 # say over whether a web fix ships. It is still worth knowing.
 BUSY=0
-if docker exec "$CT_WORKER" celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
+if docker exec "CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
     if grep -q '{' /tmp/phy6-busy.log; then
         BUSY=1
         warn "worker has a task in flight - it keeps running; this deploy only recreates $CT"
@@ -945,10 +961,20 @@ print(sqlite3.connect('/tmp/db.snap').execute('pragma integrity_check').fetchone
         ok "db snapshot: $(basename "$BK") ($(($(stat -c %s "$BK" 2>/dev/null || echo 0) / 1024))KB, integrity ok)"
     else
         docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
+        if [ "${SCHEMA_CHANGES:-0}" = 1 ]; then
+            die "the db snapshot was built but could not be copied to $BK_DIR -- refusing to migrate without a backup"
+        fi
         warn "could not copy the db snapshot into $BK_DIR"
     fi
 else
-    warn "db snapshot FAILED (continuing: nothing modifies the DB unless a migration plan was approved)"
+    docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
+    # A --schema-ok run has been told "a db snapshot is taken first". If it was not, the
+    # recreate below advances the live schema with no way back, so this is a refusal and
+    # not a warning. Code-only deploys can proceed: nothing touches the DB.
+    if [ "${SCHEMA_CHANGES:-0}" = 1 ]; then
+        die "db snapshot FAILED and this deploy carries migrations -- refusing to migrate without a backup"
+    fi
+    warn "db snapshot failed (continuing: no migration plan was approved, so nothing modifies the DB)"
 fi
 
 # --- gate 7: recreate only the app ---------------------------------------

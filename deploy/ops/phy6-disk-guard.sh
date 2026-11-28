@@ -37,9 +37,12 @@ if [ -n "${_self_dir:-}" ] && [ -r "$_self_dir/ops.env" ]; then
 fi
 
 DATASET=${DATASET:-/srv/archive}
-WARN_TB=1.5
-HARD_FLOOR_TB=0.5
-DRY_RUN=0
+# Defaults, not assignments: ops.env above is the documented site config, and a DRY_RUN=1 or a
+# custom threshold placed there used to be overwritten one line later -- which is how a guard
+# that was supposed to rehearse instead stopped the app container.
+WARN_TB=${WARN_TB:-1.5}
+HARD_FLOOR_TB=${HARD_FLOOR_TB:-0.5}
+DRY_RUN=${DRY_RUN:-0}
 [ -f /root/.phy6-disk.conf ] && . /root/.phy6-disk.conf
 
 CT=ta-v060
@@ -53,10 +56,20 @@ log() {
 }
 
 # single instance
+# Single instance -- but a lock left behind by a SIGKILL, an OOM or a reboot used to make
+# every later cron run exit 0 in silence, so the guard looked healthy while it had stopped
+# guarding anything. Take the lock over when the pid that held it is gone.
 if ! mkdir "$STATE.lock" 2>/dev/null; then
-    exit 0
+    _owner=$(cat "$STATE.lock/pid" 2>/dev/null || echo "")
+    if [ -n "${_owner:-}" ] && kill -0 "$_owner" 2>/dev/null; then
+        exit 0
+    fi
+    log "stale lock: owner ${_owner:-unknown} is not running - taking it over"
+    rm -rf "$STATE.lock" 2>/dev/null
+    mkdir "$STATE.lock" 2>/dev/null || exit 0
 fi
-trap 'rmdir "$STATE.lock" 2>/dev/null' EXIT
+printf '%s\n' "$$" >"$STATE.lock/pid" 2>/dev/null || true
+trap 'rm -rf "$STATE.lock" 2>/dev/null' EXIT
 
 # --- free space on the dataset the containers actually write to ---------------
 read -r TOTAL_BYTES AVAIL_BYTES <<EOF
@@ -133,9 +146,16 @@ fi
 
 if "$DC" inspect -f '{{.State.Running}}' "$CT" 2>/dev/null | grep -q true; then
     log "ACTION stopping $CT to protect the pool (ES/Redis left up)"
-    "$DC" stop "$CT" >/dev/null 2>&1
-    echo stopped >"$STATE.last"
-    log "stopped. Free space, then: docker start $CT"
+    # The stop is the whole point of this branch. Recording "stopped" when the stop failed
+    # tells the next run the situation is handled while downloads keep filling a pool that is
+    # already below the floor.
+    if "$DC" stop "$CT" >/dev/null 2>&1; then
+        echo stopped >"$STATE.last"
+        log "stopped. Free space, then: docker start $CT"
+    else
+        log "CRITICAL: the stop of $CT FAILED while the pool is below the floor -- downloads are still writing"
+        exit 1
+    fi
 else
     echo stopped >"$STATE.last"
     log "$CT already not running"

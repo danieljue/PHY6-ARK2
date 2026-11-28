@@ -107,8 +107,20 @@ if [ "$CHECK_ONLY" = 0 ] && [ "$DRY" = 0 ]; then
     for m in $present; do
         # --tags, not --follow-tags: a tag that points outside the pushed branches is
         # still part of what a visitor expects to find, and --follow-tags would skip it.
-        say "pushing to $m"
-        git push "$m" --all --tags 2>&1 | sed 's/^/        /' || die "push to $m failed"
+        # Two pushes, not one: git refuses to combine --all and --tags ("options '--tags'
+        # and '--all/--branches' cannot be used together"), and --follow-tags skips a tag that
+        # points outside the pushed branches. Each is status-checked through a captured
+        # variable -- piping git into sed makes the pipeline's status sed's, which is how a
+        # rejected push was reported as a successful one and only the mirror comparison
+        # noticed.
+        for refspec in --all --tags; do
+            say "pushing $refspec to $m"
+            if ! out=$(git push "$m" "$refspec" 2>&1); then
+                printf '%s\n' "$out" | sed 's/^/        /' >&2
+                die "push of $refspec to $m failed"
+            fi
+            printf '%s\n' "$out" | grep -v '^Everything up-to-date$' | sed 's/^/        /'
+        done
     done
 elif [ "$DRY" = 1 ]; then
     for m in $present; do

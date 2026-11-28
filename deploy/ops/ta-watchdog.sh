@@ -36,10 +36,20 @@ log() {
 }
 
 # single instance
+# Single instance -- but a lock left behind by a SIGKILL, an OOM or a reboot used to make
+# every later cron run exit 0 in silence, so the guard looked healthy while it had stopped
+# guarding anything. Take the lock over when the pid that held it is gone.
 if ! mkdir "$STATE.lock" 2>/dev/null; then
-    exit 0
+    _owner=$(cat "$STATE.lock/pid" 2>/dev/null || echo "")
+    if [ -n "${_owner:-}" ] && kill -0 "$_owner" 2>/dev/null; then
+        exit 0
+    fi
+    log "stale lock: owner ${_owner:-unknown} is not running - taking it over"
+    rm -rf "$STATE.lock" 2>/dev/null
+    mkdir "$STATE.lock" 2>/dev/null || exit 0
 fi
-trap 'rmdir "$STATE.lock" 2>/dev/null' EXIT
+printf '%s\n' "$$" >"$STATE.lock/pid" 2>/dev/null || true
+trap 'rm -rf "$STATE.lock" 2>/dev/null' EXIT
 
 fails=0
 [ -f "$STATE.fails" ] && fails=$(cat "$STATE.fails" 2>/dev/null || echo 0)
