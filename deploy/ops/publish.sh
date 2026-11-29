@@ -95,6 +95,7 @@ if [ "$CHECK_ONLY" = 0 ]; then
     if [ "${LINT:-1}" = 1 ]; then
         say "lint gate (the hooks .github/workflows/pre_commit.yml runs)"
         lint_failed=0
+        head_at_lint=$(git rev-parse HEAD)
         if command -v wsl.exe >/dev/null 2>&1; then
             # pre-commit's npm-based hooks cannot install on this windows host: nodeenv's
             # internal clone trips over msys path translation and dies with "not a git
@@ -108,6 +109,13 @@ WSL_LINT
             command -v pre-commit >/dev/null 2>&1 || \
                 die "pre-commit is not installed (pipx install pre-commit): github runs it on every push, so run it here first"
             pre-commit run --all-files > "$LOG" 2>&1 || lint_failed=1
+        fi
+        # "files were modified by this hook" is a diff, not a verdict. With pass_filenames:
+        # false the hook cannot say whose write it saw, so a commit made *while* the gate runs
+        # (or an editor save) is reported against eslint/prettier -- and the next person spends
+        # a day chasing a formatter that is fine. Name the real cause when that is what happened.
+        if [ "$(git rev-parse HEAD)" != "$head_at_lint" ] || [ -n "$(git status --porcelain)" ]; then
+            die "HEAD or the worktree changed while lint was running -- that is what 'files were modified' meant, not the hook: re-run with the tree untouched"
         fi
         if [ "$lint_failed" = 1 ]; then
             tail -40 "$LOG" | sed 's/^/        /'
