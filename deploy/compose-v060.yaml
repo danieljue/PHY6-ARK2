@@ -34,7 +34,8 @@ services:
         max-file: "3"
 
   redis9:
-    image: redis/redis-stack-server:latest
+    # Pinned by digest to the image the production stack runs (the :latest tag floats).
+    image: redis/redis-stack-server@sha256:798ab84d9f266936b034ab11c4d04a2b8e4b441884c5aa7d17ac951eefdf742a
     container_name: ta-v060-redis
     restart: unless-stopped
     # PHY6: this Redis holds only ephemeral data - the celery broker and task

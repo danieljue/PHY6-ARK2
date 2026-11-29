@@ -37,7 +37,9 @@
 # ---------------------------------------------------------------------------
 services:
   vpn:
-    image: qmcgaw/gluetun
+    # Pinned by digest to the image the production stack runs (unpinned floats with each
+    # gluetun release, which would rebuild the tunnel namespace on every pull).
+    image: qmcgaw/gluetun@sha256:cbafe0945d0fe5a3c55ca64d43a85c5db270458f4c645ee65797b527f6f57a64
     container_name: ta-v060-vpn
     restart: unless-stopped
     cap_add:
@@ -112,7 +114,8 @@ services:
         max-file: "3"
 
   redis9:
-    image: redis/redis-stack-server:latest
+    # Pinned by digest to the image the production stack runs (the :latest tag floats).
+    image: redis/redis-stack-server@sha256:798ab84d9f266936b034ab11c4d04a2b8e4b441884c5aa7d17ac951eefdf742a
     container_name: ta-v060-redis
     restart: unless-stopped
     network_mode: "service:vpn"
