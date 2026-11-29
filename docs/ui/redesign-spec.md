@@ -250,3 +250,63 @@ killing a download mid-file; it had never once run.
    written and tested; nothing calls it until P2.
 4. Only then a decision about htmx, if the plain-form approach ever becomes a limit. So far
    it has not: every interaction on the queue page is one navigation.
+
+---
+
+## 12. P2 as built (2026-11-29): watching and curating
+
+Built against `docs/ui/user-stories.md`, which is the document that decides what belongs on a
+screen. Items 1 and 2 of the list above are done; item 3 (delete/ignore through the gate) and
+`/v2/search/` are not.
+
+### The watch page, measured on a real 15-minute video
+
+`/v2/video/AWVMvnLgrSg/` (LS swap, 22m 49s), signed in:
+
+| Measure | Value |
+|---|---|
+| Response | **200, 30,087 B raw / 6,513 B gzip** |
+| `<script>` tags | **0** |
+| Cues rendered | 109, each with a `?t=` link |
+| Summary line | `109 cues · 1450 words · 15m 12s of speech` |
+| `?q=right` | `11 of 109 cues match`, every hit wrapped in `<mark>` |
+| `?t=120` | exactly **1** cue marked current |
+| `?t=lunch` | **400**, naming the value |
+| unknown id | **404**, naming the id |
+
+### The channel page
+
+`/v2/channel/UCOOxs8eWBHbih7Hxv-NmOQA/` → **191 in the archive, 182 with a transcript, 9
+without**; `?needs=1` returns exactly **9 rows**. The two numbers agree because both come
+from the index in the same request — the rail's promise from P1, kept on a second screen.
+
+### Nomination, end to end
+
+`POST /v2/video/GYae2ir1_Ks/transcribe/` → **302** back to the page, which then reads
+**queued**, and the row is really there:
+
+```
+ta_asr_queue/GYae2ir1_Ks
+  status: requested   requested_by: ui
+  requested_at: 2026-11-29T00:11:49Z
+  title: Supplemental Video: Sodium Acetate Demo   channel: MIT OpenCourseWare   duration: 131
+```
+
+That is the whole story A4 chain: no words → visible reason → one POST → a queue row the GPU
+tool already knows how to drain → a page that says what happened rather than a toast that
+says what was hoped.
+
+### What P2 taught the design
+
+- **"No transcript" is four states and the page must not merge them.** The state comes from
+  `asrqueue.video_state`, which the API already had; the shell only had to stop pretending
+  they were one thing.
+- **The citation is the URL.** `?t=` both marks a cue and is what every cue links to, so
+  there is no separate "copy link" control and no JavaScript to implement one.
+- **A page that reads the index twice can contradict itself.** Channel counts and the
+  filtered list are two reads, and they agree only because the filter is a term clause over
+  the same documents — worth knowing if either ever moves to an aggregate.
+- **The probe was wrong twice before the app was.** A 403 on the nomination was an empty
+  CSRF cookie (the jar had been filled from a page with no form), and a "row not written" was
+  a `POST` to a `_doc/` path used as if it were a `GET`. Both are in the runbook: fill the jar
+  from the page that carries the form, and read Elasticsearch documents with `GET`.
