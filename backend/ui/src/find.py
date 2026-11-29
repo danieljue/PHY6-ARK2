@@ -28,10 +28,13 @@ the mistake takes.
 
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlencode
 
 from common.src.es_connect import ElasticWrap
 from ui.src.catalog import VIDEO_INDEX, Unavailable
+
+logger = logging.getLogger(__name__)
 
 #: Fixed. The address may not choose it: a `size` in the URL is ignored, so a page is
 #: always 50 rows and two people comparing the same address are looking at the same page.
@@ -105,6 +108,100 @@ TERM_FIELDS = ["title^3", "description", "tags", "channel.channel_name^2"]
 #: channel name are not sentences, so "cam timing" as a phrase over them would answer a
 #: question the reader did not ask. The title keeps its weight over the description.
 PHRASE_FIELDS = ["title^3", "description"]
+
+#: The channel index, for the fallback below. It holds the channel documents themselves:
+#: `channel_id`, `channel_name`, `channel_thumb_url`, `channel_views`, `channel_subs`,
+#: `channel_description`, `channel_active` -- a few thousand rows, not the 238k-video
+#: index, and it is never reindexed for this.
+CHANNEL_INDEX = "ta_channel"
+
+#: What the fallback asks back about a channel. Enough for a page to name it, link it and
+#: show its avatar; not a full document, because the fallback answers one question.
+CHANNEL_MATCH_FIELDS = [
+    "channel_id",
+    "channel_name",
+    "channel_thumb_url",
+    "channel_views",
+    "channel_subs",
+    "channel_description",
+    "channel_active",
+]
+
+#: The runtime field the fallback matches on: the channel name with every space removed.
+#: Two facts this script had to earn against the live 9.5.5 index:
+#:   * `doc['channel_name'].value` is NOT usable -- `channel_name` is a `text` field and
+#:     fielddata is disabled on it, so the whole request 400s. The `.keyword` multifield
+#:     (normalizer `to_lower`) is what can be read per-document.
+#:   * painless's `String.replaceAll(String, String)` is not the Java one: the second
+#:     argument is a `Function`, and a plain `''` is a class-cast error. The Pattern
+#:     literal form, `/\s+/.matcher(text).replaceAll('')`, is what runs.
+#: The `size() == 0` guard keeps a document that does not carry the name from failing the
+#: whole query. Verified against the live `ta_channel` (11,038 docs): `teamphy6` returns
+#: exactly the channel `TEAM PHY6`.
+CHANNEL_NAME_STRIPPED_SOURCE = (
+    "if (doc['channel_name.keyword'].size() == 0) return; "
+    "emit(/\\s+/.matcher(doc['channel_name.keyword'].value).replaceAll('').toLowerCase())"
+)
+
+
+def channel_fallback_body(q: str) -> dict:
+    """The Elasticsearch body for the space-insensitive channel fallback. Pure.
+
+    The query is stripped the same way the script strips the name -- every whitespace
+    character out, case folded -- so `teamphy6`, `TEAM PHY6` and `team phy 6` all land on
+    the same term. `size` is small on purpose: this is a fact, not a list to page through.
+    """
+    stripped = "".join(q.split()).lower()
+    return {
+        "runtime_mappings": {
+            "channel_name_stripped": {
+                "type": "keyword",
+                "script": {"source": CHANNEL_NAME_STRIPPED_SOURCE},
+            }
+        },
+        "query": {"term": {"channel_name_stripped": stripped}},
+        "_source": list(CHANNEL_MATCH_FIELDS),
+        "size": 5,
+    }
+
+
+def channel_match(q: str):
+    """The one channel the typed text resolves to, or `None`.
+
+    A failure here must not turn a search that ran into a page that did not: the term
+    search already answered, so an unreachable channel index is a missing fact, not an
+    error. Logged, and reported as no match.
+    """
+    try:
+        data, status = ElasticWrap(f"{CHANNEL_INDEX}/_search").post(
+            channel_fallback_body(q)
+        )
+    except (
+        Exception
+    ) as failure:  # noqa: BLE001 - any failure is "no match", never a 503
+        logger.warning(f"[ui] find channel fallback failed: {failure}")
+        return None
+    if status != 200:
+        logger.warning(f"[ui] find channel fallback refused (status {status})")
+        return None
+    hits = ((data or {}).get("hits") or {}).get("hits") or []
+    if not hits:
+        return None
+    doc = hits[0].get("_source") or {}
+    channel_id = doc.get("channel_id") or None
+    channel_name = doc.get("channel_name") or None
+    if not channel_id and not channel_name:
+        return None
+    return {
+        "channel_id": channel_id,
+        "channel_name": channel_name,
+        "thumb_url": doc.get("channel_thumb_url") or None,
+        "views": doc.get("channel_views"),
+        "subs": doc.get("channel_subs"),
+        "description": doc.get("channel_description") or None,
+        "active": doc.get("channel_active"),
+    }
+
 
 #: A search box this size is a sentence or two, not a document. Longer is refused by name
 #: rather than truncated, because a silently shortened search is an answer to a question
@@ -405,6 +502,15 @@ def search(params: dict) -> dict:
         last_page = MAX_PAGE
         next_possible = len(found) == PAGE_SIZE and page < MAX_PAGE
 
+    # The fallback, and only the fallback: when the term search answered with nothing,
+    # the typed text may still be a channel name the index tokenizes differently
+    # ("teamphy6" against a channel stored as "TEAM PHY6"). It costs a script pass over
+    # the ~11k channel documents, so a search that found rows never pays it, and a
+    # search with no terms (has/type filters alone) has nothing to resolve.
+    channel = None
+    if params.get("terms") and total == 0:
+        channel = channel_match(params["q"])
+
     return {
         "rows": found,
         "total": total,
@@ -414,6 +520,9 @@ def search(params: dict) -> dict:
         "pages": pages,
         "last_page": last_page,
         "next_possible": next_possible,
+        # Always carried when a term search ran, `None` or the channel: the page says a
+        # channel matched rather than silently substituting its videos for results.
+        "channel_match": channel,
     }
 
 

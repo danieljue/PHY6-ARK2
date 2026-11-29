@@ -626,3 +626,159 @@ def test_a_row_shows_its_size_in_words():
     assert row["size_text"] == "1.5 GB"
     # The raw number is kept: the sort key and any later formatting read it, not the words.
     assert row["media_size"] == 1_610_612_736
+
+
+# --- the channel fallback (docs/UI-FIXES.md section 2) ---------------------------------
+
+
+def channel_doc(name="TEAM PHY6", channel_id="UCNSPASmqL0ySQlhZ4Q1ys5Q"):
+    return {
+        "channel_id": channel_id,
+        "channel_name": name,
+        "channel_thumb_url": "https://yt3.example/avatar.png",
+        "channel_views": 0,
+        "channel_subs": 0,
+        "channel_description": "",
+        "channel_active": True,
+    }
+
+
+@pytest.fixture
+def es_calls(monkeypatch):
+    """Every cluster call recorded as (path, body), answered from a list in order.
+
+    Same convention as the stubs above: a fake cluster would re-assert Elasticsearch's
+    own behaviour, but the fallback is ours to test -- how many calls it costs and what
+    it asks for are the facts.
+    """
+    calls = {"posts": [], "answers": []}
+
+    class _Recorded:
+        def __init__(self, path):
+            self.path = path
+
+        def post(self, data=False, **kwargs):
+            calls["posts"].append((self.path, data))
+            if not calls["answers"]:
+                return {
+                    "hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}
+                }, 200
+            answer = calls["answers"].pop(0)
+            if isinstance(answer, tuple):
+                return answer  # (data, status)
+            return answer, 200
+
+    monkeypatch.setattr(find, "ElasticWrap", _Recorded)
+    return calls
+
+
+def test_the_fallback_query_strips_spaces_and_case_from_the_typed_text():
+    body = find.channel_fallback_body("  TEAM   PHY6  ")
+
+    term = body["query"]["term"]["channel_name_stripped"]
+    assert term == "teamphy6"
+    script = body["runtime_mappings"]["channel_name_stripped"]["script"]["source"]
+    # The runtime field strips the stored name the same way, against the `.keyword`
+    # multifield: the text field itself cannot be read per-document (no fielddata).
+    assert "channel_name.keyword" in script
+    assert "channel_name_stripped" in body["query"]["term"]
+    assert body["_source"] == find.CHANNEL_MATCH_FIELDS
+
+
+def test_a_search_that_found_rows_never_pays_for_the_fallback(monkeypatch):
+    """One cluster call, the video index: the script pass is only for the empty case."""
+
+    class _Answered:
+        def __init__(self, path):
+            self.path = path
+
+        def post(self, data=False, **kwargs):
+            return {
+                "hits": {"total": {"value": 2, "relation": "eq"}, "hits": [hit()]}
+            }, 200
+
+    asked = []
+
+    def must_not_run(q):
+        asked.append(q)
+        raise AssertionError("a search with rows must not consult the channel index")
+
+    monkeypatch.setattr(find, "ElasticWrap", _Answered)
+    monkeypatch.setattr(find, "channel_match", must_not_run)
+
+    answer = find.search(find.parse_params({"q": "cam"}))
+
+    assert answer["total"] == 2
+    assert answer["channel_match"] is None  # consulted never, matched never
+    assert not asked
+
+
+def test_zero_hits_resolves_teamphy6_through_the_fallback(es_calls):
+    """The channel is indexed as `TEAM PHY6` (tokens: team, phy6); the typed text is one
+    token. The term search answers zero, then the fallback asks the channel index once,
+    space-stripped, and the page learns a channel matched."""
+    es_calls["answers"] = [
+        {"hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}},
+        {
+            "hits": {
+                "total": {"value": 1, "relation": "eq"},
+                "hits": [{"_id": "UCNSPASmqL0ySQlhZ4Q1ys5Q", "_source": channel_doc()}],
+            }
+        },
+    ]
+
+    answer = find.search(find.parse_params({"q": "teamphy6"}))
+
+    paths = [path for path, _ in es_calls["posts"]]
+    assert paths == ["ta_video/_search", "ta_channel/_search"]
+    fallback = es_calls["posts"][1][1]
+    assert fallback["query"]["term"]["channel_name_stripped"] == "teamphy6"
+
+    # The videos are NOT substituted for: zero rows stays zero rows, and the channel is
+    # carried alongside so the page can say a channel matched.
+    assert answer["rows"] == []
+    assert answer["total"] == 0
+    assert answer["channel_match"]["channel_id"] == "UCNSPASmqL0ySQlhZ4Q1ys5Q"
+    assert answer["channel_match"]["channel_name"] == "TEAM PHY6"
+    assert answer["channel_match"]["thumb_url"] == "https://yt3.example/avatar.png"
+
+
+def test_a_query_matching_neither_says_no_channel_matched(es_calls):
+    """No rows and no channel: the result must not claim a match that did not happen."""
+    es_calls["answers"] = []  # both indexes answer zero
+
+    answer = find.search(find.parse_params({"q": "zznothing"}))
+
+    assert answer["rows"] == []
+    assert answer["total"] == 0
+    assert answer["channel_match"] is None
+    assert [path for path, _ in es_calls["posts"]] == [
+        "ta_video/_search",
+        "ta_channel/_search",
+    ]
+
+
+def test_a_search_with_no_terms_does_not_run_the_fallback(es_calls):
+    """A transcript filter alone has no text to resolve against a channel name."""
+    es_calls["answers"] = [
+        {"hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}}
+    ]
+
+    answer = find.search(find.parse_params({"has": "transcript"}))
+
+    assert [path for path, _ in es_calls["posts"]] == ["ta_video/_search"]
+    assert answer["channel_match"] is None
+
+
+def test_a_failing_fallback_is_a_missing_fact_not_a_failed_search(es_calls):
+    """The term search already answered; an unreachable channel index must not turn
+    "nothing matched" into a 503."""
+    es_calls["answers"] = [
+        {"hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}},
+        ({"error": "boom"}, 503),
+    ]
+
+    answer = find.search(find.parse_params({"q": "teamphy6"}))
+
+    assert answer["total"] == 0
+    assert answer["channel_match"] is None
