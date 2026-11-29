@@ -52,6 +52,16 @@ _DL_ORDER = r"^[A-Za-z0-9_\-]*$"
 #: by an http(s) base URL yt-dlp appends paths to.
 _URL = r"^https?://[^\s]+$"
 
+# The four shapes above are deliberately stricter than the API. The serializer accepts any
+# string for comment_max, subtitle, extractor_lang, dl_order and pot_provider_url, and each
+# value is then handed to something that cannot use an arbitrary string: comments.py splits
+# comment_max on commas into numbers, yt-dlp parses the subtitle and extractor-language
+# selectors, the strategy registry resolves dl_order by name, and an HTTP client fetches the
+# provider URL. A form that accepted what the consumer cannot use would write a configuration
+# that fails later, at download time, with a message naming neither the field nor the value.
+# So the API stays the looser contract and the form refuses the impossible input early; a
+# stricter form can only ever reject, never write something the API would not have written.
+
 
 def _flag(text: str, raw: str) -> tuple[object, str | None]:
     if text.lower() in _ON:
