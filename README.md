@@ -1,12 +1,17 @@
 <div align="center">
 
-<img src="assets/ark2-hero.svg" alt="PHY6 ARK2 — a private video archive that answers questions" width="900">
+<img src="assets/phy6-ark2-icon.png" alt="PHY6 ARK2 — the PHY6 section mark" width="104">
 
-**A private video archive that answers questions — and tells you the second it was said.**
+<h1>PHY6&nbsp;ARK2</h1>
 
-**PHY6-ARK2 v1.0.0** · built on [TubeArchivist](https://github.com/tubearchivist/tubearchivist) v0.6.0
+<p><strong>A private video archive that answers questions — and tells you the second it was said.</strong></p>
+
+<p>v1.0.0 &nbsp;·&nbsp; GPL-3.0 &nbsp;·&nbsp; self-hosted &nbsp;·&nbsp; no cloud</p>
 
 </div>
+
+![PHY6 ARK2 — the ark takes the archive aboard](assets/phy6-ark2-front.jpg)
+
 
 ARK2 keeps a copy of the videos you chose to keep, and makes that copy *answerable*. Ask it
 what was said about valve lash and it comes back with the sentence, the exact second, and a
@@ -17,14 +22,29 @@ It is built on [TubeArchivist](https://github.com/tubearchivist/tubearchivist) v
 is not upstream: subscriptions, downloads, playback and playlists are that project's work.
 Everything below is what this fork adds, and every row says whether it runs today.
 
+## Where this stands relative to upstream
+
+ARK2 began as a fork of TubeArchivist and has diverged since — not in version number only, but
+in what the software is. **It does not track upstream releases, does not merge their interface
+work, and no longer shares their UI design.** Their React SPA is being removed from this tree
+and replaced by a server-rendered shell; the two interfaces have nothing in common beyond both
+being HTML.
+
+| | |
+| --- | --- |
+| **Kept from upstream** | yt-dlp acquisition, the subscription and channel model, the Elasticsearch document layout (extended, never forked), Django and DRF as the API layer |
+| **Replaced** | the React SPA — by a server-rendered shell with no build step and one 5 KB script; the settings, queue and search screens along with it |
+| **Added here** | the caption cue map that makes "the second it was said" exact rather than approximate, the local transcription queue, the pacing and priority layers, health-gated deploys with rollback and snapshots, the MCP server, and the operational machinery under `deploy/` |
+
+The acquisition engine is upstream's and this project is grateful for it. The part that makes
+this an archive you can *ask questions of* is this tree's own. That is why the version number
+is ours (`v1.0.0`) and upstream's base is recorded as ancestry (`settings.TA_UPSTREAM_VERSION`
+= `v0.6.0`) rather than treated as a release we are following.
+
 <img src="assets/v2/find.png" alt="Searching the archive — 2,574 matches, each with the second it was said" width="900">
 
-**Why 1.0, not 0.6.x.** The version number used to track upstream's, which stopped being true
-the moment this tree carried captions the upstream does not have, a transcription queue, a
-citation-precise cue map and its own pacing. `v1.0.0` is this project's own number; the
-upstream base it descends from is recorded in `settings.TA_UPSTREAM_VERSION` (`v0.6.0`) and
-never inferred. Tags follow the same rule — `v1.0.0` is ARK2's release, upstream's `v0.6.0`
-tag is their commit, kept in the history for attribution.
+**Release tags.** `v1.0.0` is this project's own release. Upstream's tags stay in the history
+untouched — `v0.6.0` is their commit, kept for attribution, not a release this tree follows.
 
 ---
 
@@ -303,7 +323,9 @@ tests in 42 seconds**, run by `deploy/ops/gate.sh` and again by CI on every push
 
 ## Limitations
 
-- Tracks upstream **v0.6.0**; it is not a drop-in for later upstream releases.
+- Forked from upstream **v0.6.0** and does not track it. Later upstream releases are not
+  merged, and their interface is not used here — so upstream's documentation and screenshots
+  describe software you will not find in this tree.
 - Every yt-dlp limitation applies.
 - Caption coverage depends on what YouTube offered plus what you transcribed.
 - The transcription queue needs a worker with whisper; without one, requests wait. **Yours to
@@ -324,12 +346,13 @@ tests in 42 seconds**, run by `deploy/ops/gate.sh` and again by CI on every push
 
 ## Licence and attribution
 
-GPL-3.0 — see [LICENSE](LICENSE). TubeArchivist is the work of Simon and its contributors;
-the application, the UI and the API design are theirs, and upstream's documentation still
-describes most of what you see. This fork's contributions are the caption/cue subsystem, the
-transcription queue, the acquisition controls, the priority layer, the backup manifest, the
-server-rendered shell, the operational scripts, the MCP server, and the hardening described
-above.
+GPL-3.0 — see [LICENSE](LICENSE). TubeArchivist is the work of Simon and its contributors: the
+application, the API design and the acquisition engine are theirs and remain the foundation
+here, and this project would not exist without them. The interface is no longer theirs — the
+React SPA is being removed and replaced by the server-rendered shell described above. This
+fork's contributions are the caption/cue subsystem, the transcription queue, the acquisition
+controls, the priority layer, the backup manifest, that shell, the operational scripts, the MCP
+server, and the hardening described above.
 
-Not affiliated with the TubeArchivist project. Bugs belong here; upstream release notes
-describe a different tree.
+Not affiliated with the TubeArchivist project. Bugs belong here; their release notes describe
+a different tree.

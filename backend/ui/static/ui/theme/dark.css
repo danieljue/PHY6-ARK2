@@ -11,6 +11,7 @@
     contrast(90%);
   --img-filter-error: invert(16%) sepia(60%) saturate(3717%) hue-rotate(349deg) brightness(86%)
     contrast(120%);
-  --banner: url('/img/ark2-mark-dark.svg');
-  --logo: url('/img/ark2-mark-dark.svg');
+  /* --banner/--logo pointed at /img/ark2-mark-*.svg, which is served out of the React app's
+     public directory: it would 404 the moment that directory goes. The shell's mark is the
+     section sign in the header now (base.html), so the variables had no consumer left. */
 }

@@ -78,6 +78,16 @@ select:focus-visible {
   opacity: 0.7;
 }
 
+/* The house mark: PHY6's section sign, in the brand mint rather than a theme accent, because
+   the brand outlives the theme. It sits inside a link that also holds the wordmark, so the
+   rule below has to beat `.shell-brand span`, which would fade it like the "ARK2" half. */
+.shell-brand .brand-mark {
+  color: #3cdbc0;
+  font-weight: 700;
+  opacity: 1;
+  margin-right: 0.32em;
+}
+
 .shell-nav {
   display: flex;
   gap: 1rem;

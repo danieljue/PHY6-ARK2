@@ -11,10 +11,11 @@
     {% endcomment %}
     <link rel="stylesheet" href="{% static 'ui/theme/dark.css' %}" />
     <link rel="stylesheet" href="{% static 'ui/ui.css' %}" />
+    <link rel="icon" href="{% static 'img/ark2-icon.svg' %}" type="image/svg+xml" />
   </head>
   <body class="shell">
     <header class="shell-header">
-      <a class="shell-brand" href="{% url 'ui:queue' %}">PHY6 <span>ARK2</span></a>
+      <a class="shell-brand" href="{% url 'ui:queue' %}"><span class="brand-mark" aria-hidden="true">§</span>PHY6 <span>ARK2</span></a>
       <nav class="shell-nav">
         {% comment %}
           One link per screen the shell actually has. "Library" used to point at the React

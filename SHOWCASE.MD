@@ -45,6 +45,20 @@ back — because a refused write reported as success is how archives quietly rot
 | <img src="assets/v2/library.png" alt="Library" width="430"> | <img src="assets/v2/asr.png" alt="The transcription queue" width="430"> |
 | Everything held, with the words it contains | The queue for streams nobody captioned |
 
+## Brand
+
+The archive carries PHY6's house mark: the section sign, in the brand mint `#3cdbc0` on
+`#2d2d2d`, the same lockup as the PHY6 wordmark. The mark is a glyph rather than drawn paths
+because the brand's own vector file is one too, and the fallback stack keeps it reading as a
+section sign wherever the brand face is absent.
+
+| File | Use |
+| --- | --- |
+| `assets/phy6-ark2-icon.svg` · `.png` | avatar and favicon; the shell serves it from its own static |
+| `assets/phy6-ark2-logo-dark.svg` · `.png` | wordmark on dark backgrounds |
+| `assets/phy6-ark2-logo-light.svg` · `.png` | wordmark on light backgrounds |
+| `assets/phy6-ark2-social-preview.jpg` | repository social preview, 1280 × 630 |
+
 ---
 
 The base application, its original interface and the videos made about it are
