@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1458"
+     height="468" viewBox="0 0 1458 468">
+  <style>
+    .cap { fill: #e6e8f2; font: 600 15px 'Helvetica Neue', Arial, sans-serif; }
+    .hex { fill: #e6e8f2; font: 13px ui-monospace, 'Consolas', monospace; }
+    .tok { fill: #8a8f9e; font: 9.5px ui-monospace, 'Consolas', monospace; }
+  </style>
+  <rect width="100%" height="100%" fill="#0b0d17"/>
+  <text x="40" y="46" class="cap">Brand constants — never themed</text>
+  <rect x="40" y="60" width="160" height="78" rx="6" fill="#3cdbc0" stroke="#2a2e42" stroke-width="1"/>
+  <text x="40" y="156" class="hex">#3cdbc0</text>
+  <text x="40" y="172" class="tok">mint</text>
+  <rect x="214" y="60" width="160" height="78" rx="6" fill="#2d2d2d" stroke="#2a2e42" stroke-width="1"/>
+  <text x="214" y="156" class="hex">#2d2d2d</text>
+  <text x="214" y="172" class="tok">ink</text>
+  <rect x="388" y="60" width="160" height="78" rx="6" fill="#3cdbc0" fill-opacity="0.14" stroke="#2a2e42" stroke-width="1"/>
+  <text x="388" y="156" class="hex">#3cdbc024</text>
+  <text x="388" y="172" class="tok">wash</text>
+  <rect x="562" y="60" width="160" height="78" rx="6" fill="#661edb" stroke="#2a2e42" stroke-width="1"/>
+  <text x="562" y="156" class="hex">#661edb</text>
+  <text x="562" y="172" class="tok">purple</text>
+  <text x="40" y="198" class="cap">Dark theme</text>
+  <rect x="40" y="212" width="160" height="78" rx="6" fill="#0b0d17" stroke="#2a2e42" stroke-width="1"/>
+  <text x="40" y="308" class="hex">#0b0d17</text>
+  <text x="40" y="324" class="tok">--main-bg</text>
+  <rect x="214" y="212" width="160" height="78" rx="6" fill="#14172a" stroke="#2a2e42" stroke-width="1"/>
+  <text x="214" y="308" class="hex">#14172a</text>
+  <text x="214" y="324" class="tok">--highlight-bg</text>
+  <rect x="388" y="212" width="160" height="78" rx="6" fill="#14172a" fill-opacity="0.76" stroke="#2a2e42" stroke-width="1"/>
+  <text x="388" y="308" class="hex">#14172ac2</text>
+  <text x="388" y="324" class="tok">--highlight-bg-transparent</text>
+  <rect x="562" y="212" width="160" height="78" rx="6" fill="#e6e8f2" stroke="#2a2e42" stroke-width="1"/>
+  <text x="562" y="308" class="hex">#e6e8f2</text>
+  <text x="562" y="324" class="tok">--main-font</text>
+  <rect x="736" y="212" width="160" height="78" rx="6" fill="#ff4fd8" stroke="#2a2e42" stroke-width="1"/>
+  <text x="736" y="308" class="hex">#ff4fd8</text>
+  <text x="736" y="324" class="tok">--accent-font-dark</text>
+  <rect x="910" y="212" width="160" height="78" rx="6" fill="#58e8ff" stroke="#2a2e42" stroke-width="1"/>
+  <text x="910" y="308" class="hex">#58e8ff</text>
+  <text x="910" y="324" class="tok">--accent-font-light</text>
+  <rect x="1084" y="212" width="160" height="78" rx="6" fill="#7a0f2b" stroke="#2a2e42" stroke-width="1"/>
+  <text x="1084" y="308" class="hex">#7a0f2b</text>
+  <text x="1084" y="324" class="tok">--highlight-error</text>
+  <rect x="1258" y="212" width="160" height="78" rx="6" fill="#ff4d6d" stroke="#2a2e42" stroke-width="1"/>
+  <text x="1258" y="308" class="hex">#ff4d6d</text>
+  <text x="1258" y="324" class="tok">--highlight-error-light</text>
+  <text x="40" y="350" class="cap">Light theme</text>
+  <rect x="40" y="364" width="160" height="78" rx="6" fill="#f2f3f8" stroke="#2a2e42" stroke-width="1"/>
+  <text x="40" y="460" class="hex">#f2f3f8</text>
+  <text x="40" y="476" class="tok">--main-bg</text>
+  <rect x="214" y="364" width="160" height="78" rx="6" fill="#e4e6f0" stroke="#2a2e42" stroke-width="1"/>
+  <text x="214" y="460" class="hex">#e4e6f0</text>
+  <text x="214" y="476" class="tok">--highlight-bg</text>
+  <rect x="388" y="364" width="160" height="78" rx="6" fill="#14172a" fill-opacity="0.08" stroke="#2a2e42" stroke-width="1"/>
+  <text x="388" y="460" class="hex">#14172a14</text>
+  <text x="388" y="476" class="tok">--highlight-bg-transparent</text>
+  <rect x="562" y="364" width="160" height="78" rx="6" fill="#0b0d17" stroke="#2a2e42" stroke-width="1"/>
+  <text x="562" y="460" class="hex">#0b0d17</text>
+  <text x="562" y="476" class="tok">--main-font</text>
+  <rect x="736" y="364" width="160" height="78" rx="6" fill="#c2185b" stroke="#2a2e42" stroke-width="1"/>
+  <text x="736" y="460" class="hex">#c2185b</text>
+  <text x="736" y="476" class="tok">--accent-font-dark</text>
+  <rect x="910" y="364" width="160" height="78" rx="6" fill="#0f7f95" stroke="#2a2e42" stroke-width="1"/>
+  <text x="910" y="460" class="hex">#0f7f95</text>
+  <text x="910" y="476" class="tok">--accent-font-light</text>
+  <rect x="1084" y="364" width="160" height="78" rx="6" fill="#990202" stroke="#2a2e42" stroke-width="1"/>
+  <text x="1084" y="460" class="hex">#990202</text>
+  <text x="1084" y="476" class="tok">--highlight-error</text>
+  <rect x="1258" y="364" width="160" height="78" rx="6" fill="#c44343" stroke="#2a2e42" stroke-width="1"/>
+  <text x="1258" y="460" class="hex">#c44343</text>
+  <text x="1258" y="476" class="tok">--highlight-error-light</text>
+</svg>

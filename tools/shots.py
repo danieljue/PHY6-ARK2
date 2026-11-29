@@ -88,21 +88,23 @@ def main() -> int:
             # The player fills the first screen and the point of the page is further down:
             # the cue list, where every line is a link that starts playback at that second.
             # Scroll so the transcript heading sits near the top of the frame.
-            page.evaluate(
-                """() => {
+            page.evaluate("""() => {
                     const ol = document.querySelector('ol.transcript');
                     if (ol) {
                         const y = ol.getBoundingClientRect().top + window.scrollY - 150;
                         window.scrollTo(0, y);
                     }
-                }"""
-            )
+                }""")
             page.wait_for_timeout(400)
             target = os.path.join(OUT, "video.png")
             page.screenshot(path=target, full_page=False)
-            cues = page.eval_on_selector_all("ol.transcript li.cue", "els => els.length")
-            print(f"video ({vid}): cues={cues} text={len(page.inner_text('body'))}B "
-                  f"file={os.path.getsize(target) // 1024}KB")
+            cues = page.eval_on_selector_all(
+                "ol.transcript li.cue", "els => els.length"
+            )
+            print(
+                f"video ({vid}): cues={cues} text={len(page.inner_text('body'))}B "
+                f"file={os.path.getsize(target) // 1024}KB"
+            )
             made.append(("video", 200, cues, os.path.getsize(target), vid))
         else:
             print("no video link found on the find screen", file=sys.stderr)

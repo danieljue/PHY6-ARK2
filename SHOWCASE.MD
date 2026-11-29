@@ -47,6 +47,8 @@ back — because a refused write reported as success is how archives quietly rot
 
 ## Brand
 
+![The PHY6 ARK2 palette](assets/phy6-ark2-palette.svg)
+
 The archive carries PHY6's house mark: the section sign, in the brand mint `#3cdbc0` on
 `#2d2d2d`, the same lockup as the PHY6 wordmark. The mark is a glyph rather than drawn paths
 because the brand's own vector file is one too, and the fallback stack keeps it reading as a

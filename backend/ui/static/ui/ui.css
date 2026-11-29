@@ -28,8 +28,8 @@ body.shell {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
-  background-color: var(--main-bg, #01202e);
-  color: var(--accent-font-light, #e8e8e8);
+  background-color: var(--main-bg, #0b0d17);
+  color: var(--accent-font-light, #58e8ff);
   font-family: var(--shell-font);
   /* 16 px, not 15: below that Segoe's x-height starts closing up at arm's length, and it is
      also the threshold under which phones zoom a form field on focus (story D1). */
@@ -55,7 +55,7 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--accent-font-light, #e8e8e8);
+  outline: 2px solid var(--accent-font-light, #58e8ff);
   outline-offset: 2px;
 }
 
@@ -64,8 +64,8 @@ select:focus-visible {
   align-items: center;
   gap: var(--gap);
   padding: 0.6rem 1.25rem;
-  border-bottom: 2px solid var(--accent-font-dark, #4a6b7c);
-  background-color: var(--highlight-bg, #032a3d);
+  border-bottom: 2px solid var(--accent-font-dark, #ff4fd8);
+  background-color: var(--highlight-bg, #14172a);
 }
 
 .shell-brand {
@@ -100,7 +100,7 @@ select:focus-visible {
 }
 
 .shell-nav a.on {
-  border-bottom-color: var(--accent-font-light, #e8e8e8);
+  border-bottom-color: var(--accent-font-light, #58e8ff);
 }
 
 /* The way back to the React app. Boxed so it reads as a door rather than another tab of
@@ -108,7 +108,7 @@ select:focus-visible {
    shell entirely. */
 .shell-nav a.ui-switch {
   padding: 0.2rem 0.55rem;
-  border: 1px solid var(--accent-font-light, #e8e8e8);
+  border: 1px solid var(--accent-font-light, #58e8ff);
   border-radius: 4px;
   text-decoration: none;
 }
@@ -131,13 +131,13 @@ select:focus-visible {
 
 .shell-messages .msg {
   padding: 0.4rem 0.6rem;
-  border-left: 3px solid var(--accent-font-light, #e8e8e8);
-  background-color: var(--highlight-bg, #032a3d);
+  border-left: 3px solid var(--accent-font-light, #58e8ff);
+  background-color: var(--highlight-bg, #14172a);
   margin-bottom: 0.35rem;
 }
 
 .shell-messages .msg.error {
-  border-left-color: #d4664a;
+  border-left-color: var(--highlight-error-light, #ff4d6d);
 }
 
 /* The shell: main column holds the work, rail holds state. Sticky rail because the
@@ -194,7 +194,7 @@ select:focus-visible {
   gap: 0.6rem;
   align-items: end;
   padding: 0.6rem 0;
-  border-bottom: 2px solid var(--accent-font-dark, #4a6b7c);
+  border-bottom: 2px solid var(--accent-font-dark, #ff4fd8);
   margin-bottom: 0.5rem;
 }
 
@@ -216,8 +216,8 @@ select:focus-visible {
   font-size: 1rem;
   padding: 0.3rem 0.45rem;
   color: inherit;
-  background-color: var(--highlight-bg, #032a3d);
-  border: 1px solid var(--accent-font-dark, #4a6b7c);
+  background-color: var(--highlight-bg, #14172a);
+  border: 1px solid var(--accent-font-dark, #ff4fd8);
   border-radius: 3px;
 }
 
@@ -228,7 +228,7 @@ select:focus-visible {
 
 .filters button:hover,
 .switch:hover {
-  border-color: var(--accent-font-light, #e8e8e8);
+  border-color: var(--accent-font-light, #58e8ff);
 }
 
 .filters .clear {
@@ -260,7 +260,7 @@ select:focus-visible {
 
 .filters .fgroup .badge {
   text-decoration: none;
-  border: 1px solid var(--accent-font-dark, #4a6b7c);
+  border: 1px solid var(--accent-font-dark, #ff4fd8);
   border-radius: 3px;
   padding: 0.15rem 0.45rem;
   font-size: 0.85rem;
@@ -268,12 +268,12 @@ select:focus-visible {
 }
 
 .filters .fgroup .badge:hover {
-  border-color: var(--accent-font-light, #e8e8e8);
+  border-color: var(--accent-font-light, #58e8ff);
 }
 
 .filters .fgroup .badge.on {
-  background-color: var(--accent-font-dark, #4a6b7c);
-  color: var(--main-bg, #032a3d);
+  background-color: var(--accent-font-dark, #ff4fd8);
+  color: var(--main-bg, #0b0d17);
   font-weight: 600;
   opacity: 1;
 }
@@ -292,7 +292,7 @@ table.rows th {
   letter-spacing: 0.04em;
   opacity: 0.65;
   padding: 0.35rem 0.5rem;
-  border-bottom: 1px solid var(--accent-font-dark, #4a6b7c);
+  border-bottom: 1px solid var(--accent-font-dark, #ff4fd8);
 }
 
 table.rows td {
@@ -375,19 +375,19 @@ table.rows tr:hover td {
 
 .notice {
   padding: 0.6rem 0.8rem;
-  border-left: 3px solid var(--accent-font-dark, #4a6b7c);
-  background-color: var(--highlight-bg, #032a3d);
+  border-left: 3px solid var(--accent-font-dark, #ff4fd8);
+  background-color: var(--highlight-bg, #14172a);
   font-size: 0.9rem;
 }
 
 .notice.bad {
-  border-left-color: #d4664a;
+  border-left-color: var(--highlight-error-light, #ff4d6d);
 }
 
 .rail-card {
   padding: 0.65rem 0.8rem;
-  background-color: var(--highlight-bg, #032a3d);
-  border-left: 3px solid var(--accent-font-dark, #4a6b7c);
+  background-color: var(--highlight-bg, #14172a);
+  border-left: 3px solid var(--accent-font-dark, #ff4fd8);
 }
 
 .rail-card.on {
@@ -438,7 +438,7 @@ table.rows tr:hover td {
 }
 
 .shell-footer {
-  border-top: 1px solid var(--accent-font-dark, #4a6b7c);
+  border-top: 1px solid var(--accent-font-dark, #ff4fd8);
   padding: 0.5rem 1.25rem;
   font-size: 0.75rem;
   opacity: 0.55;
@@ -551,8 +551,8 @@ table.rows tr:hover td {
   align-items: start;
   margin-top: 0.7rem;
   padding: 0.5rem 0.8rem;
-  background-color: var(--highlight-bg, #032a3d);
-  border-left: 3px solid var(--accent-font-dark, #4a6b7c);
+  background-color: var(--highlight-bg, #14172a);
+  border-left: 3px solid var(--accent-font-dark, #ff4fd8);
 }
 
 .facts-grid {
@@ -585,7 +585,7 @@ table.rows tr:hover td {
   list-style: none;
   margin: 0;
   padding: 0.15rem 0 0.15rem 1rem;
-  border-left: 1px solid var(--accent-font-dark, #4a6b7c);
+  border-left: 1px solid var(--accent-font-dark, #ff4fd8);
   font-size: 0.82rem;
   line-height: 1.7;
 }
@@ -652,6 +652,86 @@ mark {
   line-height: 1.55;
 }
 
+/* --- comments: what YouTube readers said, and the second they cited ---
+   A read-only pane: the archive only has what the downloader indexed, so there is
+   no compose box and no pager, just the thread. The avatar is conditional markup
+   (omitted for YouTube-served images), and the timestamp is a link like every
+   other citation on the page. */
+.comments {
+  margin-top: 1.5rem;
+  max-width: 68ch;
+}
+
+.comments h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.thread {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+}
+
+.comment {
+  padding: 0.5rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* The uploader is marked on the edge as well as with the badge: colour alone is
+   not a state, and colour alone is not a state twice over for a badge. */
+.comment.from-uploader {
+  border-left: 3px solid var(--accent-font-light);
+  padding-left: 0.6rem;
+}
+
+.comment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.75rem;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.comment .who {
+  font-weight: 600;
+}
+
+.comment .avatar {
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  vertical-align: -0.35rem;
+  margin-right: 0.3rem;
+}
+
+.comment .time {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+.comment .likes {
+  opacity: 0.6;
+}
+
+.comment-body {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.replies {
+  margin: 0.4rem 0 0 1.25rem;
+}
+
+.replies summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
 .links {
   list-style: none;
   margin: 0;
@@ -708,7 +788,7 @@ mark {
 
   .facts-links {
     border-left: 0;
-    border-top: 1px solid var(--accent-font-dark, #4a6b7c);
+    border-top: 1px solid var(--accent-font-dark, #ff4fd8);
     padding-left: 0;
   }
 

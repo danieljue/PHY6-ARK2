@@ -131,7 +131,11 @@ fi
 # --- stage the tree ---------------------------------------------------------------------
 # CRLF is the normal state of a Windows checkout; the tools count \r and report phantom
 # findings. Normalised once here rather than eighteen times in the tests.
-tar --exclude='__pycache__' --exclude='*.pyc' -cf - backend pytest.ini .flake8 2>/dev/null | ssh "$SSH_HOST" "
+# `assets/BRAND.md` and the swatch strip it generates ride along because the palette guard
+# compares them against the theme stylesheets; the rest of assets/ is images the tests never
+# open, and staging a megabyte of them per run would buy nothing.
+tar --exclude='__pycache__' --exclude='*.pyc' -cf - backend pytest.ini .flake8 \
+  assets/BRAND.md assets/phy6-ark2-palette.svg 2>/dev/null | ssh "$SSH_HOST" "
   set -e
   tar -xf - -C '$STAGE'
   find '$STAGE' -name '*.py' -print0 | xargs -0 -r sed -i 's/\r\$//'

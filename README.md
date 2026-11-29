@@ -343,6 +343,7 @@ tests in 42 seconds**, run by `deploy/ops/gate.sh` and again by CI on every push
 | [Where the time goes](docs/OPS-SPEED.md) | build, test, deploy and run, measured |
 | [Recovery](docs/RECOVERY.md) | what to do when it is down, and what a rollback cannot undo |
 | [Deletion](docs/DELETION.md) | how media leaves the archive, and what stays behind |
+| [Brand and palette](assets/BRAND.md) | the hexes, what each one is for, and why the mark is never themed |
 
 ## Licence and attribution
 
