@@ -36,9 +36,14 @@ def staff(django_user_model):
     return user
 
 
-def _bucket(key, name, videos, with_words, newest=1715376165.0):
-    """One `terms` bucket as Elasticsearch returns it, sub-aggregations included."""
-    return {
+def _bucket(key, name, videos, with_words, newest=1715376165.0, size=None, sized=None):
+    """One `terms` bucket as Elasticsearch returns it, sub-aggregations included.
+
+    `size`/`sized` are optional so the older tests keep describing a bucket that predates the
+    bytes sub-aggregation -- which is also the shape a cluster answer takes if the aggregation
+    is ever renamed, and is worth rendering rather than crashing on.
+    """
+    bucket = {
         "key": key,
         "doc_count": videos,
         "with_transcript": {"doc_count": with_words},
@@ -46,6 +51,10 @@ def _bucket(key, name, videos, with_words, newest=1715376165.0):
         "newest": {"value": newest},
         "name": {"hits": {"hits": [{"_source": {"channel": {"channel_name": name}}}]}},
     }
+    if size is not None:
+        bucket["media_size_sum"] = {"value": float(size)}
+        bucket["sized"] = {"doc_count": videos if sized is None else sized}
+    return bucket
 
 
 #: 412 videos, 3 channels, 87 of them without a transcript. The numbers add up on purpose:
@@ -557,3 +566,197 @@ def test_the_shaper_normalises_a_millisecond_max_to_seconds():
     row = lib.channels(response)["rows"][0]
 
     assert row["newest"] == 1715376165
+
+
+# --- ordering channels by bytes (upstream: "which channels eat the disk") --------------
+
+
+def test_biggest_orders_the_bucket_by_the_sum_sub_aggregation():
+    """Bucket ordering by a metric sub-agg is legal; `from` inside a terms agg is not."""
+    body = library.body("biggest", False, 1)
+
+    terms = body["aggs"]["channels"]["terms"]
+    assert terms["order"][0] == {"media_size_sum": "desc"}
+    # `_key` last: ties stay in one order between two requests, so paging can repeat.
+    assert terms["order"][-1] == {"_key": "asc"}
+    assert "from" not in terms
+
+    subs = body["aggs"]["channels"]["aggs"]
+    assert subs["media_size_sum"] == {"sum": {"field": "media_size"}}
+    # The count of documents that actually carried the field: without it a sum of 0 over no
+    # measurements would be indistinguishable from a genuinely empty channel.
+    assert subs["sized"] == {"value_count": {"field": "media_size"}}
+
+
+def test_the_bytes_window_is_the_page_depth_not_a_canned_slice():
+    first = library.body("biggest", False, 1)["aggs"]["channels"]["terms"]
+    third = library.body("biggest", False, 3)["aggs"]["channels"]["terms"]
+
+    assert first["size"] == library.PAGE_SIZE
+    assert third["size"] == 3 * library.PAGE_SIZE
+    assert "from" not in first and "from" not in third
+
+
+def test_biggest_is_an_order_this_page_can_expand_without_a_window():
+    """Total bytes is a metric on the bucket, so the cluster orders it -- no Python pass."""
+    assert library.uses_window("biggest", False) is False
+    assert library.parse_params({"sort": "biggest"})["sort"] == "biggest"
+
+
+def test_a_biggest_row_carries_its_total_bytes_in_words():
+    response = {
+        "hits": {"total": {"value": 4, "relation": "eq"}},
+        "aggregations": {
+            "channels": {
+                "buckets": [
+                    _bucket("UC_big", "Big Channel", 4, 4, size=1_610_612_736, sized=4)
+                ]
+            },
+            "total_channels": {"value": 1},
+            "without_transcript": {"doc_count": 0},
+        },
+    }
+
+    row = library.channels(response)["rows"][0]
+
+    assert row["size_bytes"] == 1_610_612_736
+    assert row["size_text"] == "1.5 GB"
+
+
+def test_a_partly_measured_channel_says_at_least():
+    """Two of four documents carry a size: the sum is a floor, so the page says so."""
+    response = {
+        "aggregations": {
+            "channels": {
+                "buckets": [
+                    _bucket(
+                        "UC_half", "Half Measured", 4, 4, size=1_610_612_736, sized=2
+                    )
+                ]
+            },
+            "total_channels": {"value": 1},
+            "without_transcript": {"doc_count": 0},
+        }
+    }
+
+    assert library.channels(response)["rows"][0]["size_text"] == "at least 1.5 GB"
+
+
+def test_a_bucket_with_no_byte_aggregation_says_unknown_not_zero():
+    """A null (or absent) sub-aggregation is not 0 bytes and must not become a 500."""
+    response = {
+        "aggregations": {
+            "channels": {
+                "buckets": [
+                    {
+                        "key": "UC_null",
+                        "doc_count": 3,
+                        "with_transcript": {"doc_count": 1},
+                        "without_transcript": {"doc_count": 2},
+                        "newest": {"value": 1715376165.0},
+                        "media_size_sum": None,
+                        "sized": None,
+                        "name": {"hits": {"hits": []}},
+                    }
+                ]
+            },
+            "total_channels": {"value": 1},
+            "without_transcript": {"doc_count": 2},
+        }
+    }
+
+    shaped = library.channels(response)
+
+    assert shaped["rows"][0]["size_text"] == "unknown"
+    assert shaped["rows"][0]["size_bytes"] is None
+
+
+def test_a_channel_with_no_videos_renders_zero_instead_of_vanishing(
+    client, staff, archive
+):
+    """A bucket with `doc_count: 0` is a channel the list has seen and must not hide."""
+    archive["response"] = {
+        "hits": {"total": {"value": 0, "relation": "eq"}},
+        "aggregations": {
+            "channels": {
+                "buckets": [
+                    {
+                        "key": "UC_empty",
+                        "doc_count": 0,
+                        "with_transcript": {"doc_count": 0},
+                        "without_transcript": {"doc_count": 0},
+                        "newest": {"value": None},
+                        "media_size_sum": {"value": 0.0},
+                        "sized": {"doc_count": 0},
+                        "name": {
+                            "hits": {
+                                "hits": [
+                                    {
+                                        "_source": {
+                                            "channel": {"channel_name": "Empty Channel"}
+                                        }
+                                    }
+                                ]
+                            }
+                        },
+                    }
+                ]
+            },
+            "total_channels": {"value": 1},
+            "without_transcript": {"doc_count": 0},
+        },
+    }
+    client.force_login(staff)
+
+    shaped = library.channels(archive["response"])
+    body = client.get(reverse("ui:library") + "?sort=biggest").content.decode()
+
+    assert shaped["rows"][0]["videos"] == 0
+    assert shaped["rows"][0]["videos_text"] == "0"
+    assert shaped["rows"][0]["size_text"] == "0 B"  # nothing stored is 0 bytes, truly
+    assert "Empty Channel" in body
+    assert "0 B" in body
+
+
+def test_the_page_shows_bytes_and_says_which_order_it_is_in(client, staff, archive):
+    archive["response"] = {
+        "hits": {"total": {"value": 4, "relation": "eq"}},
+        "aggregations": {
+            "channels": {
+                "buckets": [
+                    _bucket("UC_big", "Big Channel", 4, 4, size=1_610_612_736, sized=4),
+                    _bucket("UC_small", "Small Channel", 3, 3, size=1024, sized=3),
+                ]
+            },
+            "total_channels": {"value": 2},
+            "without_transcript": {"doc_count": 0},
+        },
+    }
+    client.force_login(staff)
+
+    body = client.get(reverse("ui:library") + "?sort=biggest").content.decode()
+
+    assert "Big Channel" in body and "Small Channel" in body
+    assert "1.5 GB" in body
+    assert "1.0 KB" in body
+    assert "Ordered by bytes" in body  # the rail explains what the column is
+
+
+def test_every_sort_this_page_offers_is_one_it_can_run():
+    assert tuple(value for value, _ in library.SORT_LABELS) == library.SORTS
+    for sort in library.SORTS:
+        assert library.parse_params({"sort": sort})["sort"] == sort
+        assert "order" in library.body(sort, False, 1)["aggs"]["channels"]["terms"]
+
+
+def test_a_misspelt_bytes_order_is_a_400_that_names_the_ones_it_has(
+    client, staff, archive
+):
+    client.force_login(staff)
+
+    response = client.get(reverse("ui:library") + "?sort=bytes")
+    body = response.content.decode()
+
+    assert response.status_code == 400
+    assert "bytes" in body
+    assert "biggest" in body  # the sort that does exist for this

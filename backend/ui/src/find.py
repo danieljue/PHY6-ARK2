@@ -9,6 +9,17 @@ Four pieces, kept apart on purpose:
 * `rows` shapes hits into exactly the fields the table prints;
 * `query_string` rebuilds an address that carries the same search (paging links).
 
+Two orderings are size orders, and both are stated in the units the row prints: `sort=size`
+is by `media_size` (bytes) and `sort=duration` by `player.duration` (seconds). Both fields sit
+on documents that need not carry them, so both clauses name an `unmapped_type`: without it a
+single document that never set the field can turn the whole request into a 400, and a search
+that 400s paints like a search that found nothing.
+
+`exact=1` is the same words as a phrase instead of a bag: `multi_match` with `type: phrase`
+over the title and the description, so "cam timing" means those two words next to each other
+and in that order, not "somewhere in the same field". It is kept in the pager links for the
+same reason the sort is -- a page two that quietly drops the mode is a different search.
+
 Only `search` touches the cluster. A failure there raises `catalog.Unavailable`, which the
 view renders as a 503 page: a search that did not run must never paint like a search that
 found nothing. This archive has confused those two before, and an empty table is the shape
@@ -35,11 +46,14 @@ DEFAULT_SORT = "relevance"
 
 #: sort value -> label. `newest`/`oldest` are by the date the archive downloaded the file,
 #: because that is the date the table shows; calling them "newest published" would promise
-#: an ordering by a field the row does not display.
+#: an ordering by a field the row does not display. `duration` and `size` both order longest
+#: or biggest first: a second order is a second column of the table, and the table has one.
 SORTS = {
     "relevance": "best match",
     "newest": "newest downloaded",
     "oldest": "oldest downloaded",
+    "duration": "longest first",
+    "size": "biggest file first",
     "views": "most views",
 }
 
@@ -61,13 +75,15 @@ HAS_CHOICES = tuple(HAS.items())
 TYPE_CHOICES = tuple(TYPES.items())
 
 #: What a row needs. `stats.view_count` is not printed, but it is the sort key for
-#: `sort=views`; asking for it keeps one field list rather than two.
+#: `sort=views`; asking for it keeps one field list rather than two. `media_size` is printed
+#: as a human size and is also the key for `sort=size`.
 RESULT_FIELDS = [
     "youtube_id",
     "title",
     "vid_type",
     "subtitles",
     "player",
+    "media_size",
     "date_downloaded",
     "channel.channel_id",
     "channel.channel_name",
@@ -85,6 +101,11 @@ RESULT_FIELDS = [
 #: is a 400 from Elasticsearch shown as a broken page. A text box is text, not a grammar.
 TERM_FIELDS = ["title^3", "description", "tags", "channel.channel_name^2"]
 
+#: Where a phrase has to appear. Narrower than `TERM_FIELDS` on purpose: a tag list and a
+#: channel name are not sentences, so "cam timing" as a phrase over them would answer a
+#: question the reader did not ask. The title keeps its weight over the description.
+PHRASE_FIELDS = ["title^3", "description"]
+
 #: A search box this size is a sentence or two, not a document. Longer is refused by name
 #: rather than truncated, because a silently shortened search is an answer to a question
 #: nobody asked.
@@ -92,6 +113,15 @@ MAX_QUERY_CHARS = 200
 
 #: Paging has to be deterministic: two hits with the same date and no tiebreaker can swap
 #: places between pages, so a row is either shown twice or missed.
+#:
+#: `unmapped_type` is on every clause whose field a document may not carry (`player.duration`,
+#: `media_size`, `stats.view_count`): the day one document in the index lacks the field the
+#: mapping is still there, but the day the field is absent from the mapping the whole request
+#: is a 400 -- and that would read as "nothing matched". It is declared, not inferred.
+#:
+#: `date_downloaded` and `youtube_id` are written by the importer on every document and are in
+#: the index mapping unconditionally (`epoch_second` and `keyword`), so their clauses stay as
+#: they were; a `missing: _last` on a mapped field is already the right tolerance.
 SORT_CLAUSES = {
     "relevance": [
         {"_score": {"order": "desc"}},
@@ -106,12 +136,73 @@ SORT_CLAUSES = {
         {"date_downloaded": {"order": "asc", "missing": "_last"}},
         {"youtube_id": {"order": "asc"}},
     ],
+    "duration": [
+        {
+            "player.duration": {
+                "order": "desc",
+                "missing": "_last",
+                "unmapped_type": "long",
+            }
+        },
+        {"date_downloaded": {"order": "desc", "missing": "_last"}},
+        {"youtube_id": {"order": "asc"}},
+    ],
+    "size": [
+        {
+            "media_size": {
+                "order": "desc",
+                "missing": "_last",
+                "unmapped_type": "long",
+            }
+        },
+        {"date_downloaded": {"order": "desc", "missing": "_last"}},
+        {"youtube_id": {"order": "asc"}},
+    ],
     "views": [
-        {"stats.view_count": {"order": "desc", "missing": "_last"}},
+        {
+            "stats.view_count": {
+                "order": "desc",
+                "missing": "_last",
+                "unmapped_type": "long",
+            }
+        },
         {"date_downloaded": {"order": "desc", "missing": "_last"}},
         {"youtube_id": {"order": "asc"}},
     ],
 }
+
+#: Base 1024, because that is the unit every size in this archive was written in. Ordered
+#: small to large, each one 1024 times the one before.
+_BYTE_UNITS = ("KB", "MB", "GB", "TB")
+
+
+def human_size(value) -> str:
+    """Bytes as a person reads them: `999 B`, `1.0 KB`, `1.5 GB`.
+
+    A value the row does not carry is `"unknown"`, never `0 B`: a size nobody measured is not
+    a size of zero, and this page has shown "0" for "not answered" before. The formatter lives
+    here rather than in a shared module because it is one page's presentation of one number --
+    `library` imports this function so the two screens round the same way.
+    """
+    if value is None or isinstance(value, bool):
+        return "unknown"
+    try:
+        size = float(value)
+    except (TypeError, ValueError):
+        return "unknown"
+    if size < 0:
+        return "unknown"
+    if size < 1024:
+        return f"{int(size)} B"
+
+    shown = size / 1024
+    unit = 0
+    # 1,048,575 bytes is 1023.999 KB; printed as "1024.0 KB" it would name a number that
+    # belongs to the next unit up, so step up instead of printing it.
+    while round(shown, 1) >= 1024 and unit < len(_BYTE_UNITS) - 1:
+        shown /= 1024
+        unit += 1
+    return f"{shown:.1f} {_BYTE_UNITS[unit]}"
 
 
 def _get(query, key: str) -> str:
@@ -146,9 +237,7 @@ def parse_params(query) -> dict:
 
     sort = _get(query, "sort") or DEFAULT_SORT
     if sort not in SORTS:
-        raise ValueError(
-            f"unknown sort {sort!r} (use relevance, newest, oldest or views)"
-        )
+        raise ValueError(f"unknown sort {sort!r} (use one of {', '.join(SORTS)})")
 
     has = _get(query, "has") or "any"
     if has not in HAS:
@@ -169,6 +258,9 @@ def parse_params(query) -> dict:
         "sort": sort,
         "has": has,
         "type": vid_type,
+        # A flag, `1` or nothing: `exact=0` and `exact=` are both "all the words", which is
+        # the state the box is drawn in. Anything else is not a third mode to invent.
+        "exact": _get(query, "exact") == "1",
     }
 
 
@@ -179,16 +271,31 @@ def body(params: dict) -> dict:
 
     terms = params.get("terms") or []
     if terms:
-        must.append(
-            {
-                "multi_match": {
-                    "query": " ".join(terms),
-                    "fields": list(TERM_FIELDS),
-                    "type": "best_fields",
-                    "operator": "and",
+        if params.get("exact"):
+            # The same words, but as a phrase: `multi_match` with `type: phrase` is
+            # `match_phrase` run once per field with the title kept heavier, and one clause
+            # means one score rather than a `bool`/`should` sum that rewards a title for
+            # matching and a description for matching again.
+            must.append(
+                {
+                    "multi_match": {
+                        "query": " ".join(terms),
+                        "fields": list(PHRASE_FIELDS),
+                        "type": "phrase",
+                    }
                 }
-            }
-        )
+            )
+        else:
+            must.append(
+                {
+                    "multi_match": {
+                        "query": " ".join(terms),
+                        "fields": list(TERM_FIELDS),
+                        "type": "best_fields",
+                        "operator": "and",
+                    }
+                }
+            )
 
     # "has a transcript" and "has none" are the two halves of one fact, so they are built
     # from the same field: presence of `subtitles.name` is what the index knows, and what
@@ -224,12 +331,28 @@ def body(params: dict) -> dict:
 
 def rows(hits) -> list[dict]:
     """Hits shaped into the fields the table prints. Nothing is invented for a gap: a
-    missing channel id stays `None` so the template can print a name without a link."""
+    missing channel id stays `None` so the template can print a name without a link.
+
+    Every gap gets a word rather than a blank cell or a zero (upstream #1224): a document the
+    index answered with fewer fields than this page knows how to read is still a document the
+    search matched, and dropping the row would turn a match into a smaller count than the
+    count printed above it.
+    """
     shaped = []
     for hit in hits or []:
         doc = hit.get("_source") or {}
         player = doc.get("player") or {}
         channel = doc.get("channel") or {}
+        channel_id = channel.get("channel_id") or None
+        channel_name = channel.get("channel_name") or None
+        if channel_name:
+            channel_text = channel_name
+        elif channel_id:
+            # The id is what the archive has; naming the shape of it ("channel UC...") says
+            # this is a fallback rather than a name someone chose.
+            channel_text = f"channel {channel_id}"
+        else:
+            channel_text = "channel unknown"
         shaped.append(
             {
                 "youtube_id": doc.get("youtube_id") or hit.get("_id"),
@@ -237,10 +360,14 @@ def rows(hits) -> list[dict]:
                 "vid_type": doc.get("vid_type") or "videos",
                 "duration": player.get("duration"),
                 "duration_str": player.get("duration_str"),
+                "media_size": doc.get("media_size"),
+                # One formatter for both screens; `None` reads "unknown", not "0 B".
+                "size_text": human_size(doc.get("media_size")),
                 "date_downloaded": doc.get("date_downloaded"),
                 "has_transcript": bool(doc.get("subtitles")),
-                "channel_id": channel.get("channel_id"),
-                "channel_name": channel.get("channel_name"),
+                "channel_id": channel_id,
+                "channel_name": channel_name,
+                "channel_text": channel_text,
             }
         )
     return shaped
@@ -299,6 +426,9 @@ def query_string(params: dict, page: int | None = None) -> str:
     pairs = []
     if params.get("q"):
         pairs.append(("q", params["q"]))
+    if params.get("exact"):
+        # A page two that drops the mode is a different, wider search wearing the same words.
+        pairs.append(("exact", "1"))
     if params.get("sort") and params["sort"] != DEFAULT_SORT:
         pairs.append(("sort", params["sort"]))
     if params.get("has") and params["has"] != "any":

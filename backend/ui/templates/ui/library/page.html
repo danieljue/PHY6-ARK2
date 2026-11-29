@@ -42,6 +42,7 @@
         <tr>
           <th>Channel</th>
           <th class="col-len">Videos</th>
+          <th class="col-len">Bytes</th>
           <th class="col-len">Transcript</th>
           <th class="col-len">Without</th>
           <th class="col-len">State</th>
@@ -57,6 +58,11 @@
               {% endif %}
             </td>
             <td class="col-len">{{ row.videos_text }}</td>
+            {% comment %}
+              Upstream #1224: a channel whose documents never recorded a size reads "unknown"
+              and one with no videos reads "0 B" -- the row stays, because the channel is here.
+            {% endcomment %}
+            <td class="col-len">{{ row.size_text }}</td>
             <td class="col-len">{{ row.with_text }}</td>
             <td class="col-len">{{ row.without_text }}</td>
             <td class="col-len">
@@ -104,10 +110,23 @@
       <dt>videos without a transcript</dt><dd>{{ totals.without_count }}</dd>
     </dl>
     <p class="rail-note">
-      These count what this archive kept, not what a channel publishes today. A channel with
-      no archived video cannot appear here at all, because the archive has never seen it.
+      These count what this archive kept, not what a channel publishes today. A channel the
+      archive has never downloaded from has nothing to group, so it cannot appear here at all;
+      a channel whose videos are all gone still lists, at 0 videos and 0 bytes.
     </p>
   </section>
+
+  {% if params.sort == 'biggest' %}
+    <section class="rail-card">
+      <h2>Ordered by bytes</h2>
+      <p class="rail-note">
+        This is the sum of the file sizes the index recorded for each channel, biggest first.
+        A channel where only some videos have a recorded size says <em>at least</em>, because
+        the sum is then a floor; a channel with no recorded sizes at all says
+        <em>unknown</em>, not zero.
+      </p>
+    </section>
+  {% endif %}
 
   {% if params.needs %}
     <section class="rail-card">

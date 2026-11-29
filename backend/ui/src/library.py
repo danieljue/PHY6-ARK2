@@ -11,7 +11,9 @@ Three limits are stated on the page rather than hidden by it:
   the aggregation cannot express the page can only list that window;
 * `sort=name` is one of those: a `terms` order follows `_count`, `_key` or a metric on the
   same bucket, and a name is not a metric, so buckets come back by size and are ordered by
-  name here, after shaping;
+  name here, after shaping. `sort=biggest` is not one of those: total bytes *is* a metric on
+  the bucket (`media_size_sum`), so the cluster does that ordering itself and the page only
+  cuts it;
 * the channel total is a `cardinality` count -- exact to 40,000 with the precision set
   here, an estimate above it, which is why the page says "approximately".
 
@@ -27,6 +29,10 @@ from __future__ import annotations
 from common.src.es_connect import ElasticWrap
 from ui.src.catalog import VIDEO_INDEX, Unavailable
 
+#: One byte formatter for both screens. `find` owns it because the search row is where it is
+#: printed first; importing it here is what keeps `1.5 GB` meaning the same thing on both.
+from ui.src.find import human_size
+
 #: Fixed, and not read from the address: a page is 50 channels whatever `?size=` says.
 PAGE_SIZE = 50
 
@@ -37,12 +43,13 @@ MAX_BUCKETS = 1000
 #: because a URL that says `page=90000` and shows page 20 is a lie about its own address.
 MAX_PAGE = 10_000
 
-SORTS = ("size", "needs", "name", "newest")
+SORTS = ("size", "biggest", "needs", "name", "newest")
 DEFAULT_SORT = "size"
 
 #: Sort value -> the label a person reads in the order control.
 SORT_LABELS = (
     ("size", "archive size"),
+    ("biggest", "most bytes stored"),
     ("needs", "most missing transcripts"),
     ("name", "channel name"),
     ("newest", "newest download"),
@@ -55,8 +62,14 @@ _NO_WORDS = {"bool": {"must_not": [{"exists": {"field": "subtitles.name"}}]}}
 
 #: The bucket order per sort. `_key` last so ties are stable between two requests, which is
 #: what makes paging over an aggregation repeatable at all.
+#:
+#: `biggest` orders by a metric sub-aggregation on the bucket. That is legal where `from` is
+#: not: a `terms` aggregation may be ordered by `_count`, `_key` or any single-value sub-agg,
+#: so bytes are a real order the cluster can apply. A sum on a field no document in a bucket
+#: carries comes back as 0, which is why `media_size_sum` is read together with `sized`.
 _ORDER = {
     "size": [{"_count": "desc"}, {"_key": "asc"}],
+    "biggest": [{"media_size_sum": "desc"}, {"_count": "desc"}, {"_key": "asc"}],
     "needs": [{"without_transcript": "desc"}, {"_count": "desc"}, {"_key": "asc"}],
     "newest": [{"newest": "desc"}, {"_count": "desc"}, {"_key": "asc"}],
     "name": [{"_count": "desc"}, {"_key": "asc"}],
@@ -140,6 +153,11 @@ def body(sort: str = DEFAULT_SORT, needs: bool = False, page: int = 1) -> dict:
                     },
                     "without_transcript": {"filter": _NO_WORDS},
                     "newest": {"max": {"field": "date_downloaded"}},
+                    # Total bytes kept for this channel. `sized` counts the documents that
+                    # actually carried the field: a sum over none of them is 0, and 0 is a
+                    # number this page must not print for "nobody measured it".
+                    "media_size_sum": {"sum": {"field": "media_size"}},
+                    "sized": {"value_count": {"field": "media_size"}},
                     "name": {
                         "top_hits": {
                             "size": 1,
@@ -214,6 +232,28 @@ def _label_count(value: int | None) -> str:
     return "unknown" if value is None else f"{value:,}"
 
 
+def _bytes_text(total: int | None, sized: int | None, videos: int | None) -> str:
+    """A channel's bytes as words, honest about what the index actually measured.
+
+    Three states, not two. `unknown` when the sum was not answered or when no document in the
+    bucket carries `media_size` (a sum over nothing is 0, and 0 bytes is a claim); `at least N`
+    when only some of the channel's documents carry a size, because the sum is then a floor;
+    and the plain human size when every document was measured. A channel with no videos at all
+    is `0 B`, which is true of a channel that stores nothing.
+    """
+    if total is None:
+        return "unknown"
+    if sized is None:
+        # The cluster answered the sum but not the count beside it. The sum is still its own
+        # answer, so print it rather than downgrade a measured number to "unknown".
+        return human_size(total)
+    if sized == 0:
+        return "0 B" if videos == 0 else "unknown"
+    if videos is not None and sized < videos:
+        return f"at least {human_size(total)}"
+    return human_size(total)
+
+
 def channels(response: dict) -> dict:
     """The aggregation as rows and totals. Pure: a response in, a page's data out.
 
@@ -235,6 +275,8 @@ def channels(response: dict) -> dict:
         without = _count(bucket.get("without_transcript"))
         with_words = _count(bucket.get("with_transcript"))
         newest = _metric(bucket.get("newest"))
+        size_total = _metric(bucket.get("media_size_sum"))
+        sized = _count(bucket.get("sized"))
         # A `max` aggregation on a date field answers epoch **milliseconds**; the `epochdate`
         # filter takes seconds. Normalising here means the template receives one convention,
         # and the filter's tolerance of both is a second line of defence rather than the plan.
@@ -253,6 +295,8 @@ def channels(response: dict) -> dict:
                 # The badge and the `needs` filter use one fact, so they cannot disagree.
                 "needs_work": None if without is None else without > 0,
                 "newest": newest,
+                "size_bytes": size_total,
+                "size_text": _bytes_text(size_total, sized, videos),
             }
         )
 

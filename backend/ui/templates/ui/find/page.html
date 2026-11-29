@@ -27,6 +27,18 @@
       </select>
     </label>
     <label>
+      {% comment %}
+        Upstream #658: the same words as a phrase. A select rather than a checkbox so it
+        reuses the field styling the other controls already have, and so the state is named
+        twice -- here and in the result line -- instead of being a tick someone has to notice.
+      {% endcomment %}
+      <span>Match</span>
+      <select name="exact">
+        <option value=""{% if not params.exact %} selected{% endif %}>all words</option>
+        <option value="1"{% if params.exact %} selected{% endif %}>exact phrase</option>
+      </select>
+    </label>
+    <label>
       <span>Transcript</span>
       <select name="has">
         {% for value, label in has_choices %}
@@ -75,8 +87,14 @@
       a channel publishes today.
     </p>
     <p class="statline">
+      <em>All words</em> wants every word somewhere in the same field; <em>exact phrase</em>
+      wants the words next to each other and in the order typed. Without an exact phrase,
+      fewer or different words widen a search that found nothing.
+    </p>
+    <p class="statline">
       Sorting by <em>newest downloaded</em> or <em>oldest downloaded</em> uses the date the
-      file arrived here, which is the date the table shows.
+      file arrived here, which is the date the table shows. <em>Longest first</em> and
+      <em>biggest file first</em> order by the two columns the table prints.
     </p>
 
   {% elif not result.total %}
@@ -105,8 +123,10 @@
     <p class="statline">
       {% if result.relation == 'gte' %}at least {% endif %}{{ result.total }} video{{ result.total|pluralize }}
       {% if params.q %}matched “{{ params.q }}”{% else %}matched the filter{% endif %}
+      {% if params.exact %} · as an exact phrase{% endif %}
       {% if params.has == 'transcript' %} · with a transcript{% elif params.has == 'none' %} · without a transcript{% endif %}
       {% if params.type != 'any' %} · {{ params.type }}{% endif %}
+      · sorted by {{ sort_label }}
       · {{ result.rows|length }} on this page
     </p>
 
@@ -117,6 +137,7 @@
           <th>Title</th>
           <th class="col-channel">Channel</th>
           <th class="col-len">Length</th>
+          <th class="col-len">Size</th>
           <th class="col-added">Added</th>
         </tr>
       </thead>
@@ -138,10 +159,17 @@
             </td>
             <td class="col-channel">
               {% if row.channel_id %}
-                <a href="{% url 'ui:channel' row.channel_id %}">{{ row.channel_name|default:row.channel_id }}</a>
-              {% else %}{{ row.channel_name|default:"—" }}{% endif %}
+                <a href="{% url 'ui:channel' row.channel_id %}">{{ row.channel_text }}</a>
+              {% else %}{{ row.channel_text }}{% endif %}
             </td>
-            <td class="col-len">{{ row.duration|duration }}</td>
+            <td class="col-len">
+              {% comment %}
+                A length the document does not carry is a word, not an em dash and not "0s":
+                the row is a match, and the missing field is a fact about the document.
+              {% endcomment %}
+              {% if row.duration %}{{ row.duration|duration }}{% else %}length unknown{% endif %}
+            </td>
+            <td class="col-len">{{ row.size_text }}</td>
             <td class="col-added">{{ row.date_downloaded|epochdate|default:"—" }}</td>
           </tr>
         {% endfor %}
@@ -181,8 +209,14 @@
       in a title is weighted highest, then a channel name, then a description or a tag.
     </p>
     <p class="rail-note">
-      Every word typed has to appear for a video to be listed — two words narrow the list,
-      they do not widen it.
+      In <em>all words</em> every word typed has to appear for a video to be listed — two
+      words narrow the list, they do not widen it. In <em>exact phrase</em> the words also
+      have to be adjacent and in the order typed, which is a narrower search again.
+    </p>
+    <p class="rail-note">
+      Sizes are the bytes of the file this archive downloaded, as the index recorded them.
+      A video whose size was never recorded reads <em>unknown</em> — this page does not
+      estimate a file it cannot measure.
     </p>
     <p class="rail-note">
       It searches this archive, not YouTube. A count here is what was downloaded, and the

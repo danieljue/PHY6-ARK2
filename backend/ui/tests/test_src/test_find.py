@@ -437,3 +437,192 @@ def test_anonymous_visitors_are_sent_to_the_login(client):
 
     assert response.status_code == 302
     assert response.url.startswith("/login?next=")
+
+
+# --- exact phrase (upstream #658) -----------------------------------------------------
+
+
+def test_exact_turns_the_words_into_one_phrase_clause():
+    """`exact=1` is a phrase, not a bag: one clause, `type: phrase`, title and description.
+
+    It is narrower than the default in both dimensions -- adjacent words and two fields
+    instead of four -- because a tag list and a channel name are not sentences.
+    """
+    params = find.parse_params({"q": "cam   timing", "exact": "1"})
+
+    clause = find.body(params)["query"]["bool"]["must"][0]["multi_match"]
+
+    assert clause["type"] == "phrase"
+    assert clause["query"] == "cam timing"
+    assert clause["fields"] == ["title^3", "description"]
+    assert "operator" not in clause  # a phrase already requires every word, in order
+
+
+@pytest.mark.parametrize("extra", [{}, {"exact": ""}, {"exact": "0"}])
+def test_exact_is_off_unless_the_address_says_one(extra):
+    params = find.parse_params({"q": "cam", **extra})
+
+    assert params["exact"] is False
+    clause = find.body(params)["query"]["bool"]["must"][0]["multi_match"]
+    assert clause["type"] == "best_fields"
+    assert clause["fields"] == find.TERM_FIELDS
+
+
+@pytest.mark.django_db
+def test_the_page_names_the_mode_it_searched_in(client, staff, searched):
+    client.force_login(staff)
+
+    exact = text(client.get(url(q="cam timing", exact=1)))
+    loose = text(client.get(url(q="cam timing")))
+
+    assert "as an exact phrase" in exact
+    assert 'value="1" selected' in exact  # the control shows the mode it is in
+    assert "as an exact phrase" not in loose
+    assert "all words" in loose
+
+
+@pytest.mark.django_db
+def test_the_pager_keeps_the_exact_mode_and_the_sort(client, staff, searched):
+    """A page two that drops `exact` is a wider search wearing the same words."""
+    client.force_login(staff)
+    searched["answer"] = page_of(total=120, page=2, pages=3, next_possible=True)
+
+    body = text(client.get(url(q="cam timing", exact=1, sort="duration", page=2)))
+
+    assert "exact=1" in body
+    assert "sort=duration" in body
+    assert "page=3" in body
+
+
+def test_the_pager_address_leaves_the_off_state_out():
+    on = find.parse_params({"q": "cam timing", "exact": "1"})
+    off = find.parse_params({"q": "cam timing"})
+
+    assert "exact=1" in find.query_string(on, page=2)
+    assert "exact" not in find.query_string(off)
+
+
+# --- sorting --------------------------------------------------------------------------
+
+
+def test_duration_order_is_longest_first_on_the_player_field():
+    clause = find.body(find.parse_params({"q": "cam", "sort": "duration"}))["sort"][0]
+
+    assert list(clause) == ["player.duration"]  # seconds, a long
+    assert clause["player.duration"]["order"] == "desc"
+    # Unmapped on the day the field is missing from the mapping; without this the whole
+    # request is a 400 that reads as "nothing matched".
+    assert clause["player.duration"]["unmapped_type"] == "long"
+
+
+def test_size_order_is_biggest_first_on_media_size():
+    clause = find.body(find.parse_params({"q": "cam", "sort": "size"}))["sort"][0]
+
+    assert list(clause) == ["media_size"]  # bytes, a long
+    assert clause["media_size"]["order"] == "desc"
+    assert clause["media_size"]["unmapped_type"] == "long"
+
+
+def test_views_declares_its_type_too_because_a_document_may_not_carry_it():
+    clause = find.body(find.parse_params({"q": "cam", "sort": "views"}))["sort"][0]
+
+    assert clause["stats.view_count"]["unmapped_type"] == "long"
+
+
+def test_every_sort_ends_on_the_same_stable_tiebreak():
+    """Paging is only repeatable if two hits that tie can never swap places."""
+    for sort in find.SORTS:
+        clauses = find.body(find.parse_params({"q": "cam", "sort": sort}))["sort"]
+        assert clauses, sort
+        assert clauses[-1] == {"youtube_id": {"order": "asc"}}, sort
+
+
+@pytest.mark.django_db
+def test_the_page_says_which_order_it_is_in(client, staff, searched):
+    client.force_login(staff)
+
+    biggest = text(client.get(url(q="cam", sort="size")))
+    default = text(client.get(url(q="cam")))
+
+    assert "sorted by biggest file first" in biggest
+    assert "sorted by best match" in default
+
+
+@pytest.mark.django_db
+def test_a_sort_this_page_does_not_have_is_a_400_naming_it_and_the_alternatives(
+    client, staff, searched
+):
+    client.force_login(staff)
+
+    response = client.get(url(q="cam", sort="length"))
+    body = text(response)
+
+    assert response.status_code == 400
+    assert "length" in body
+    assert "duration" in body  # says what it could have used
+
+
+# --- robustness: a row never disappears for a missing field (#1224) --------------------
+
+
+def test_a_document_missing_every_optional_field_is_still_a_row():
+    shaped = find.rows([{"_id": "zzz", "_source": {}}])
+
+    assert len(shaped) == 1
+    row = shaped[0]
+    assert row["youtube_id"] == "zzz"
+    assert row["title"] == "(no title)"
+    assert row["duration"] is None
+    assert row["size_text"] == "unknown"
+    assert row["channel_text"] == "channel unknown"
+    assert row["has_transcript"] is False
+
+
+def test_a_channel_with_an_id_but_no_name_is_named_by_the_id():
+    row = find.rows([hit(channel={"channel_id": "UC999"})])[0]
+
+    assert row["channel_text"] == "channel UC999"
+    assert row["channel_id"] == "UC999"  # the id is still a link
+
+
+@pytest.mark.django_db
+def test_a_row_with_no_title_name_length_or_size_still_renders(client, staff, searched):
+    client.force_login(staff)
+    searched["answer"] = page_of(
+        rows=find.rows([{"_id": "zzz", "_source": {}}]), total=1
+    )
+
+    body = text(client.get(url(q="cam")))
+
+    assert "<table" in body
+    assert '<td class="col-title">' in body  # the row is there, not only the header
+    assert "(no title)" in body
+    assert "channel unknown" in body
+    assert "length unknown" in body
+    assert ">unknown<" in body  # the size column, not a blank cell and not 0 B
+
+
+# --- the byte formatter ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value,shown",
+    [
+        (0, "0 B"),
+        (999, "999 B"),
+        (1024, "1.0 KB"),
+        (1_048_575, "1.0 MB"),  # 1023.999 KB would name a number that belongs to MB
+        (1_610_612_736, "1.5 GB"),
+        (None, "unknown"),
+    ],
+)
+def test_the_byte_formatter_says_what_it_measures(value, shown):
+    assert find.human_size(value) == shown
+
+
+def test_a_row_shows_its_size_in_words():
+    row = find.rows([hit(media_size=1_610_612_736)])[0]
+
+    assert row["size_text"] == "1.5 GB"
+    # The raw number is kept: the sort key and any later formatting read it, not the words.
+    assert row["media_size"] == 1_610_612_736

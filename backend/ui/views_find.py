@@ -75,6 +75,7 @@ def _page(request, params, result, searching, error=None, status=200):
             "result": result,
             "error_message": error,
             "sort_choices": find.SORT_CHOICES,
+            "sort_label": find.SORTS.get(params["sort"], params["sort"]),
             "has_choices": find.HAS_CHOICES,
             "type_choices": find.TYPE_CHOICES,
             "page_size": find.PAGE_SIZE,
