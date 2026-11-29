@@ -1,9 +1,10 @@
 # FORK.md — what this fork changes, and why it must survive rebases
 
 `PHY6-ARK2` is a fork of TubeArchivist. This tree is its **v1.0.0** release; the upstream
-release it descends from is **v0.6.0**, which is what branch `upgrade/v0.6.0` is named after.
-The two numbers are deliberately separate: `TA_VERSION` is the fork's, `TA_UPSTREAM_VERSION`
-is upstream's, and no tag is renumbered.
+release it descends from is **v0.6.0**. The two numbers are deliberately separate:
+`TA_VERSION` is the fork's, `TA_UPSTREAM_VERSION` is upstream's, and no tag is renumbered.
+The work lived on a branch named `upgrade/v0.6.0` for the length of that upgrade; it is on
+`master` now, which is the repository's default branch.
 Five behavioural changes exist on top of upstream. Each one was made for a measured reason and each one
 **breaks silently** if a merge drops it — the archive keeps working, just worse, which is the dangerous
 kind of regression.

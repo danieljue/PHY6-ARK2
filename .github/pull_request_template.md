@@ -2,7 +2,7 @@ This repository is a fork built on TubeArchivist v0.6.0. Changes that belong in
 TubeArchivist itself go to the upstream project; a pull request here is judged against this
 fork's behaviour, not upstream's.
 
-**Target branch:** `upgrade/v0.6.0`.
+**Target branch:** `master`.
 
 Please describe, in the body:
 
