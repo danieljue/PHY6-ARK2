@@ -21,7 +21,13 @@ Read-only. Asserts, one output line each, and exits non-zero when unmet:
 5. **Web and worker do not run as root** (`docker exec <ct> id -u`). Today they
    DO — that is reported as a *hardening gap* (known, tracked), not an exposure,
    and the run exits 2 rather than 1. This is the last open gap.
-6. **TA_SECRET_KEY is set** in the running web container (prints set/unset only,
+6. **App-tier hardening posture** (both `ta-v060` and `ta-v060-worker`):
+   `NoNewPrivileges=true`, `CapDrop` containing `ALL`, and `ReadonlyRootfs=true`,
+   read from `docker inspect`. A non-empty `CapAdd` is reported (not failed) —
+   each capability added back must have a justifying comment in the compose
+   file. Failure lands in the exit-2 class: the compose file carries these, so
+   a missing one is deploy drift, not a reachable exposure.
+7. **TA_SECRET_KEY is set** in the running web container (prints set/unset only,
    never the value). Unset means sessions are signed with a key derived from the
    admin password — a hardening gap, exit 2.
    *Holds since 2026-11-29:* set from the stack `.env`, and the rotation was proved
@@ -49,6 +55,51 @@ Also reported (never failed):
   "newest unknown", tolerated).
 * Whether `ta-v060-pot` shares the web app's network namespace — it must, or the
   hard-coded `http://127.0.0.1:4416` pot-provider URL cannot reach it.
+
+## The app tiers are capability-hardened with a read-only rootfs
+
+`deploy/compose-v060-vpn.yaml` gives `ta` and `ta-worker` (and ONLY those two):
+`security_opt: ["no-new-privileges:true"]`, `cap_drop: ["ALL"]`,
+`read_only: true`, and a `/tmp` tmpfs. A compromised app process is now root
+*without any kernel capability* — no re-mount, no device node, no setuid
+escalation. **No ownership anywhere changed**: the media tree stays as it is;
+these flags change process powers, never file metadata. The remaining known gap
+is the uid itself (item 5), still tracked separately.
+
+Every runtime write path was enumerated before `read_only` was enabled, and each
+has a writable mount or tmpfs:
+
+| path the app writes | what lands there | stays writable via |
+|---|---|---|
+| `/cache/*` | sqlite DB, logs, backup, import, yt-dlp cache, download staging, thumbnail scratch | `/cache` bind mount |
+| `/youtube/*` | media files, subtitles/sidecars | `/youtube` bind mount |
+| `/app/static` | frontend assets (swapped host-side) | `/app/static` bind mount |
+| `/tmp` | ffmpeg / yt-dlp temp files, sockets | tmpfs (`size=256m`, mode 1777) |
+| `__pycache__` | Python bytecode | `PYTHONDONTWRITEBYTECODE=1` |
+
+No celery beat schedule file exists on the rootfs: the beat uses
+`DatabaseScheduler`, so schedule state lives in redis/ES. If a missed path
+shows up, the container crashes at boot with an OSError and the healthcheck
+fails — loud, and the rollback is removing the `read_only` block and
+`up -d ta ta-worker`.
+
+## probe-hardening.sh — after-deploy hardening probe
+
+Read-only, no sudo, no deletion. Run it on the NAS with whatever docker access
+you have:
+
+```sh
+./probe-hardening.sh                        # defaults: ta-v060 ta-v060-worker
+./probe-hardening.sh ta-v060 ta-v060-worker # or name containers explicitly
+```
+
+Per container it prints uid, CapDrop, CapAdd, SecurityOpt, ReadonlyRootfs, and
+PASS (`ok`) / FAIL lines for each, plus `docker exec <ct> test -w` on `/cache`,
+`/youtube` and `/tmp` — proving the mounts survived `read_only: true`. It exits
+1 on any FAIL and 2 if it cannot probe at all (docker unreachable, container
+absent). Caveat stated in the script itself: while the tiers run as uid 0,
+`test -w` proves the mounts are present and read-write, not per-user rights;
+the same probes become meaningful per-user the day the uid change lands.
 
 ## Running
 

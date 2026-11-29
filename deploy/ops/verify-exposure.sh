@@ -13,7 +13,7 @@
 #   1  EXPOSURE: something reachable that should not be (unexpected published
 #      port, privileged or host-network container, unauthenticated broker)
 #   2  HARDENING GAP only: known, reported, not an exposure today (containers
-#      running as root, unset TA_SECRET_KEY)
+#      running as root, unset TA_SECRET_KEY, missing cap/nnp/ro-rootfs posture)
 #   3  could not audit at all (docker unreachable, containers missing)
 #
 # A clean run is one line. A failing run names the fixing command, not just the
@@ -190,7 +190,46 @@ for CTN in "$CT_WEB" "$CT_WORKER"; do
     fi
 done
 
-# --- assertion 6: TA_SECRET_KEY set (never print the value) ----------------
+# --- assertion 6: app-tier hardening posture (caps / nnp / ro rootfs) -------
+# These are checked like an assertion, not just reported: the compose file now
+# carries them, so a container missing them means someone re-upped from an
+# older compose or hand-edited a service - drift, not opinion. Failure lands
+# in the exit-2 class (hardening gap, not a reachable exposure).
+say "app-tier hardening posture"
+for CTN in "$CT_WEB" "$CT_WORKER"; do
+    if [ "$(docker inspect -f '{{.State.Running}}' "$CTN" 2>/dev/null)" != true ]; then
+        warn "$CTN not running - hardening posture not checked"
+        continue
+    fi
+    NNP=$(docker inspect -f '{{index .HostConfig.SecurityOpt 0}}' "$CTN" 2>/dev/null || echo none)
+    DROP=$(docker inspect -f '{{.HostConfig.CapDrop}}' "$CTN")
+    ADDS=$(docker inspect -f '{{.HostConfig.CapAdd}}' "$CTN")
+    RO=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$CTN")
+    case $NNP in
+        *no-new-privileges:true*) ok "$CTN NoNewPrivileges=true" ;;
+        *) bad "HARDENING GAP: $CTN SecurityOpt is [$NNP], expected no-new-privileges:true"
+           bad "fix: add security_opt: [\"no-new-privileges:true\"] to $CTN in $COMPOSES and re-up it"
+           GAP=1 ;;
+    esac
+    case $DROP in
+        *[ALL]*) ok "$CTN caps dropped: $DROP" ;;
+        *) bad "HARDENING GAP: $CTN CapDrop is $DROP, expected [ALL]"
+           bad "fix: add cap_drop: [\"ALL\"] to $CTN in $COMPOSES and re-up it"
+           GAP=1 ;;
+    esac
+    case $ADDS in
+        ""|"<nil>") ok "$CTN adds no capability back (CapAdd empty)" ;;
+        *) warn "$CTN CapAdd is non-empty: $ADDS (reported - each cap must have a justifying comment in $COMPOSES)" ;;
+    esac
+    case $RO in
+        true) ok "$CTN rootfs is read-only" ;;
+        *) bad "HARDENING GAP: $CTN ReadonlyRootfs=$RO, expected true"
+           bad "fix: add read_only: true + the /tmp tmpfs (see the ta service block in $COMPOSES) and re-up it"
+           GAP=1 ;;
+    esac
+done
+
+# --- assertion 7: TA_SECRET_KEY set (never print the value) ----------------
 say "session key"
 if [ "$(docker inspect -f '{{.State.Running}}' "$CT_WEB" 2>/dev/null)" = true ]; then
     if docker exec "$CT_WEB" sh -c 'test -n "${TA_SECRET_KEY:-}"' 2>/dev/null; then

@@ -150,6 +150,46 @@ services:
     restart: unless-stopped
     network_mode: "service:vpn"
     # NOTE: no ports: here - they are published by `vpn`.
+    # PHY6 CAP HARDENING (both app tiers get this block, and only them):
+    # A compromised app process used to be a fully-capable root shell with
+    # write access to the whole media tree. These lines shrink it to "root
+    # WITHOUT any kernel capability": no re-mount, no device node, no
+    # attribute change, no sniffing of the shared namespace. Ownership of
+    # /youtube stays 0:0 and is NOT chowned anywhere - these flags change
+    # process powers only, never file metadata.
+    security_opt:
+      # A setuid/setgid binary inside the container can no longer escalate
+      # past the uid it starts as. Without this, any suid-root file the
+      # image ships (or an attacker drops in a writable mount) is root again.
+      - "no-new-privileges:true"
+    cap_drop:
+      # Start from zero capabilities. The app needs NONE of them: it binds
+      # port 8000 (>1024) in the shared namespace, ffmpeg/yt-dlp/PIL are
+      # userspace, and DDL/mount/setuid are exactly what we never want a
+      # compromised web process to have. If something later fails with
+      # "Operation not permitted", add the ONE missing cap back with cap_add
+      # + a justifying comment here - never re-enable the set wholesale.
+      - "ALL"
+    # PHY6 READ-ONLY ROOTFS. Enabled because every runtime write path in this
+    # app was enumerated (backend/config/settings.py, common/logs.py,
+    # ta_startup.py, ta_export_sidecars.py, yt_dlp_base/handler.py,
+    # thumbnails.py) and each has a writable mount or tmpfs below:
+    #   /cache/* (sqlite db, logs, backup, import, ytdlp cache, download
+    #             staging, thumbnail scratch) -> /cache bind mount
+    #   /youtube/* (media files, sidecars)                      -> /youtube bind
+    #   /app/static  (frontend swap is host-side)               -> /app/static bind
+    #   /tmp        (ffmpeg/yt-dlp temp, sockets)               -> tmpfs below
+    #   *.pyc       (bytecode cache under /app)                 -> PYTHONDONTWRITEBYTECODE=1
+    # No celery beat schedule file exists: the beat uses DatabaseScheduler
+    # (state in ES/redis), so nothing lands on the rootfs from beat.
+    # If ANY of these misses a path, the container crashes at boot with an
+    # OSError and the healthcheck fails - that is the failure mode, it is
+    # loud, and the rollback is: remove this block, `up -d ta ta-worker`.
+    read_only: true
+    tmpfs:
+      # 1777 so any uid inside can drop temp files; sized so a runaway temp
+      # writer cannot exhaust host memory.
+      - "/tmp:size=256m,mode=1777"
     volumes:
       - ${TA_MEDIA:-/srv/archive/data/media}:/youtube
       - ${TA_CACHE:-/srv/archive/data/cache}:/cache
@@ -183,6 +223,10 @@ services:
       - "PHY6_MIN_FREE_TB=${PHY6_MIN_FREE_TB:-1.0}"
       - "PHY6_MIN_FREE_PCT=${PHY6_MIN_FREE_PCT:-3.0}"
       - "PHY6_WARN_TB=${PHY6_WARN_TB:-1.5}"
+      # Rootfs is read_only: without this, Python tries to write __pycache__ under
+      # /app on the (now immutable) rootfs and every import gets a noisy failure.
+      # Behavior is identical otherwise - bytecode is just not cached.
+      - "PYTHONDONTWRITEBYTECODE=1"
     # PHY6 TIER SPLIT (web tier).
     # Upstream's run.sh starts celery worker + beat as background children of the
     # same container that serves HTTP. That couples the two: recreating the web
@@ -232,6 +276,19 @@ services:
     container_name: ta-v060-worker
     restart: unless-stopped
     network_mode: "service:vpn"
+    # Same hardening block as the web tier (see the long comment there for the
+    # write-path enumeration). Worker differences: no /app/static mount (it
+    # serves no frontend), and the beat it spawns uses DatabaseScheduler, so
+    # its schedule state lives in redis/ES, not in a celerybeat file on the
+    # rootfs - the reason read_only is safe for the worker tier too.
+    # Ownership of /youtube and /cache is NOT changed by any of this.
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    read_only: true
+    tmpfs:
+      - "/tmp:size=256m,mode=1777"
     volumes:
       - ${TA_MEDIA:-/srv/archive/data/media}:/youtube
       - ${TA_CACHE:-/srv/archive/data/cache}:/cache
@@ -254,6 +311,9 @@ services:
       - "PHY6_MIN_FREE_TB=${PHY6_MIN_FREE_TB:-1.0}"
       - "PHY6_MIN_FREE_PCT=${PHY6_MIN_FREE_PCT:-3.0}"
       - "PHY6_WARN_TB=${PHY6_WARN_TB:-1.5}"
+      # Rootfs is read_only: without this, Python tries to write __pycache__ under
+      # /app on the (now immutable) rootfs. Behavior is identical otherwise.
+      - "PYTHONDONTWRITEBYTECODE=1"
     command: >
       bash -c 'set -e;
       python manage.py ta_stop_on_error;
