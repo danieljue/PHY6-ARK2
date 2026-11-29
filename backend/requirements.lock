@@ -1,0 +1,99 @@
+# requirements.lock — the exact installed set of the image that runs.
+#
+# Produced on 2026-11-29 from image sha256:b01efb445e2951baaf3133882375c30ede6a1904a10a97220359b5de55a95278
+# (tag phy6-ark2:1.0.0 on the NAS), via `pip freeze --exclude-editable` inside a throwaway
+# container of that image. Every PyPI line carries the sha256 of the artifact pip resolved
+# for that exact version (`pip download --no-deps` + `pip hash`).
+#
+# Regenerate (throwaway container only; this file lives in deploy/ops/README-deps.md):
+#   # on a machine that can reach the NAS docker:  where <IMAGE_ID> is the image the lock
+#   # describes (`docker inspect phy6-ark2:1.0.0 -f '{{.Id}}'`):
+#   ssh <nas-host> 'sudo -n docker run --rm -i --entrypoint bash <IMAGE_ID>' <<'EOS'
+#   pip freeze --exclude-editable > /tmp/freeze.txt
+#   mkdir -p /tmp/pkgs
+#   grep -v ' @ git+' /tmp/freeze.txt | while IFS= read -r req; do
+#     pip download --no-deps -q -d /tmp/pkgs "$req" \
+#       && printf '%s --hash=%s\n' "$req" "$(pip hash "$(ls -t /tmp/pkgs/* | head -1)" \
+#            | awk '/--hash/{print $1}' | head -1)"
+#     rm -f /tmp/pkgs/*
+#   done
+#   EOS
+#
+# Reproduce (proves the lock installs exactly the frozen set):
+#   ssh <nas-host> 'sudo -n docker run --rm -i --entrypoint bash <IMAGE_ID>' <<'EOS'
+#   apt-get update -qq && apt-get install -y -qq git >/dev/null   # throwaway only; image has no git
+#   grep -v ' @ git+' requirements.lock > /tmp/lock.txt           # hashed set
+#   pip install -q --require-hashes --no-deps -r /tmp/lock.txt
+#   pip install -q --no-deps 'bgutil-ytdlp-pot-provider @ git+https://github.com/bbilly1/bgutil-ytdlp-pot-provider@9b8f5e8d9a1eb936134eb995d6702716b895e1e4#subdirectory=plugin'
+#   pip freeze --exclude-editable | sort > /tmp/now.txt
+#   echo diff: $(diff <(pip freeze --exclude-editable | sort) /tmp/now.txt | wc -l)
+#   EOS
+
+#
+# The one VCS dep cannot carry a hash: the image has no git binary and a wheel built from a
+# git checkout is not byte-reproducible, so `--hash` on a VCS URL only produces false
+# confidence. It is installed separately after the hashed set (see README-deps.md).
+bgutil-ytdlp-pot-provider @ git+https://github.com/bbilly1/bgutil-ytdlp-pot-provider@9b8f5e8d9a1eb936134eb995d6702716b895e1e4#subdirectory=plugin
+aiofiles==25.1.0 --hash=sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695
+amqp==5.4.2 --hash=sha256:e6e756b15c89c86818b48a4947a424706238afbf67d457428d3269bc4590db9e
+apprise==2.3.0 --hash=sha256:48988cec2fbcead2ada2cdbce01de62703324c79c1d163433b9902616f2f409e
+asgiref==3.13.0 --hash=sha256:f9596a2434512686473d50f96ff6207fbba49ae1a785dfac614df4aeb085674d
+attrs==26.1.0 --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+billiard==4.3.2 --hash=sha256:37735a7b4117aafa73532b3b493db4c02fb85c0e69d5f3447f113fd30ff27872
+brotli==1.2.1 --hash=sha256:a998857af4fcd19920bdf5f30f0f1a23f38472a703d33e49168cd4fd32438377
+cachebox==6.2.11 --hash=sha256:845462e513c3131be438e21ccdcd914cb949fe2273bdd1d82906230d1ce5808c
+celery==5.7.0 --hash=sha256:18310a9c919f9029e4735367484d93e6a25cdfd30afdc474622cc263d9b35f6e
+certifi==2026.11.20 --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+charset-normalizer==3.5.3 --hash=sha256:ee9de080e8d6221bbe4ba2667367b1cee0f47a53f60ffc5e431b698cd2f2b214
+click-didyoumean==0.3.1 --hash=sha256:5c4bb6007cfea5f2fd6583a2fb6701a22a41eb98957e63d0fac41c10e7c3117c
+click-plugins==1.1.1.2 --hash=sha256:008d65743833ffc1f5417bf0e78e8d2c23aab04d9745ba817bd3e71b0feb6aa6
+click-repl==0.4.1 --hash=sha256:5cb10881d4c5ebaa8695eceb69911af3062ee78342812b713564b17aad333eb5
+click==8.5.1 --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
+cron-descriptor==1.4.5 --hash=sha256:736b3ae9d1a99bc3dbfc5b55b5e6e7c12031e7ba5de716625772f8b02dcd6013
+deepdiff==9.2.1 --hash=sha256:d96257cc07065bd6355153ec5643a3258802717ae8476ec711fb81cd069d8e5c
+django-auth-ldap==5.4.0 --hash=sha256:8a8e38add49be404e885e94216ff8e7611e11e55bf6cb6576c3b560a6a25dc20
+django-celery-beat==2.9.0 --hash=sha256:4a9e5ebe26d6f8d7215e1fc5c46e466016279dc102435a28141108649bdf2157
+django-cors-headers==4.9.0 --hash=sha256:15c7f20727f90044dcee2216a9fd7303741a864865f0c3657e28b7056f61b449
+django-timezone-field==7.2.2 --hash=sha256:30354d0f37462a0b9b5c289e271580a6be9b58dea30e7bf88435372882c8fa7a
+Django==6.0.9 --hash=sha256:5c6473d05bbea9c43359cc36701b5deec3c925f5311963786e1346544c1a68c0
+djangorestframework==3.18.3 --hash=sha256:8544bb674846731b1e3c9b309236ee1dc412905a0aa725be2ec193ca950a7d12
+drf-spectacular==0.30.0 --hash=sha256:006cf5921ebe20a9bd24f7c846261ebbf78780be5961b0d6e87afaa82afd62ff
+h11==0.16.0 --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
+idna==3.20 --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
+inflection==0.5.1 --hash=sha256:f38b2b640938a4f35ade69ac3d053042959b62a0f1076a5bbaa1b9526605a8a2
+jsonschema-specifications==2025.9.1 --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+jsonschema==4.26.0 --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+kombu==5.7.0 --hash=sha256:dede73bff4c89175be382c4203d2f167cf7017c384396ec75c36a1b5678f1587
+Markdown==3.11.4 --hash=sha256:2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075
+mutagen==1.48.1 --hash=sha256:4f077fe87d3fc7fba259aa63d8c026b18382ca6a42ef37c61e16f1b1b5b82fe7
+oauthlib==4.0.1 --hash=sha256:498a298876e996301950a5b053d12c31628bb7b895db03666430c69ce182eb61
+orderly-set==5.5.0 --hash=sha256:46f0b801948e98f427b412fcabb831677194c05c3b699b80de260374baa0b1e7
+packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+pillow==13.0.0 --hash=sha256:e91c2b1cbeae768c98752e67e717e283d68dae45717b41f2d91eaee648e37b7d
+prompt_toolkit==3.0.53 --hash=sha256:01c0891d7f9237d5e339f7d3e42cdae80b7534abb1c7c0e3352efba6231492f2
+pyasn1==0.6.5 --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587
+pyasn1_modules==0.4.2 --hash=sha256:29253a9207ce32b64c3ac6600edc75368f98473906e8fd1043bd6b5b1de2c14a
+pycryptodomex==3.24.2 --hash=sha256:e340408a601003f235b50117cd16f87b2a5b4760765aafe93340eeaadeb0414d
+python-crontab==3.4.0 --hash=sha256:5237313e8ea8196295ef4ebd905ec800cb235e0cb009c6306580b1e025dbcdce
+python-dateutil==2.9.0.post0 --hash=sha256:a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427
+python-ldap==3.4.8 --hash=sha256:18dc7460470c6ff64ed5c04ee21c56dbfee7ab433a53213ba91e407eea44c34c
+PyYAML==6.0.4 --hash=sha256:c604dc2613c417130479cdd6e55c2faa691b6365aa82b3dafddfcecc2eaf1ac7
+redis==8.2.0 --hash=sha256:4ff649f10fae5e7e97798fb2a84e84a0a66e98310d75cad2b5a572ce0f9f15a7
+referencing==0.37.0 --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+requests-oauthlib==2.0.0 --hash=sha256:7dd8a5c40426b779b0868c404bdef9768deccf22749cde15852df527e6269b36
+requests==2.34.2 --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+rpds-py==2026.9.1 --hash=sha256:eac2f5dbafd585dfe31f86a23ebf0d3ba480a9d49ebc87947267b5608d4ea0cd
+ryd-client==0.0.6 --hash=sha256:cd2391aac6d4514dbd6696a043a364988de6ffa176affa65f51a49aa4d6f674e
+six==1.17.0 --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274
+sqlparse==0.6.1 --hash=sha256:3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f
+typing_extensions==4.16.0 --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+tzdata==2026.6 --hash=sha256:0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec
+tzlocal==5.4.5 --hash=sha256:ecab534f6d65d9deb4c4ea52c121ab6dd5958e9b878e71dcb102578269752454
+uritemplate==4.2.0 --hash=sha256:962201ba1c4edcab02e60f9a0d3821e82dfc5d2d6662a21abd533879bdb8a686
+urllib3==2.8.0 --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
+uvicorn==0.54.0 --hash=sha256:505bdb0f318731d45f1f712071fc781a8981f6847a31c902c9f5e652d4f67faf
+vine==5.1.0 --hash=sha256:40fdf3c48b2cfe1c38a49e9ae2da6fda88e4794c810050a728bd7413811fb1dc
+wcwidth==0.9.5 --hash=sha256:61ffb194ccf2224ff552b46912aa44f1bc841f8ef751b193335b317a286b7c03
+websockets==17.4 --hash=sha256:ef03fb4b3685df0ed9dc6a074a090f030345cad2c23c61818da3e08e693a9caa
+yt-dlp-ejs==0.8.0 --hash=sha256:79300e5fca7f937a1eeede11f0456862c1b41107ce1d726871e0207424f4bdb4
+yt-dlp==2026.11.23 --hash=sha256:e9188e0c559905f7ee05acc1ba0b6fb3f310e7565bf6dea5f62b5300e0775e35
