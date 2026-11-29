@@ -1,0 +1,141 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}{{ doc.title }}{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb">
+      {% if doc.channel_id %}
+        <a href="{% url 'ui:channel' doc.channel_id %}">{{ doc.channel_name }}</a>
+      {% else %}{{ doc.channel_name }}{% endif %}
+    </p>
+    <h1>{{ doc.title }}</h1>
+    <p class="meta">
+      <span>{{ doc.duration_str|default:"length unknown" }}</span>
+      {% if doc.published %}<span>published {{ doc.published|slice:":10" }}</span>{% endif %}
+      {% if doc.date_downloaded %}<span>in the archive {{ doc.date_downloaded|epochdate }}</span>{% endif %}
+      {% if doc.views %}<span>{{ doc.views }} views</span>{% endif %}
+      <span class="id">{{ doc.youtube_id }}</span>
+    </p>
+  </div>
+
+  {% if transcript_error %}
+    <p class="notice bad">{{ transcript_error }}</p>
+  {% endif %}
+
+  {% if cues %}
+    {% comment %}
+      Story A1: the phrase Tom half remembers. Server-side filter, so the result is a URL he
+      can keep. Story A3: every cue's timestamp is a link whose address *is* the citation.
+    {% endcomment %}
+    <form class="filters" method="get" action="{% url 'ui:video' doc.youtube_id %}">
+      <label>
+        <span>Search the transcript</span>
+        <input type="search" name="q" value="{{ query }}" placeholder="words you remember" />
+      </label>
+      <button type="submit">Find</button>
+      {% if query %}<a class="clear" href="{% url 'ui:video' doc.youtube_id %}">clear</a>{% endif %}
+    </form>
+
+    <p class="statline">
+      {% if query %}
+        {{ cues|length }} of {{ summary.cues }} cues match “{{ query }}”.
+      {% else %}
+        {{ summary.cues }} cues · {{ summary.words }} words · {{ summary.spoken|spoken }} of speech.
+      {% endif %}
+    </p>
+
+    <ol class="transcript">
+      {% for cue in cues %}
+        <li class="cue{% if cue.current %} current{% endif %}" id="t{{ cue.seconds }}">
+          <a class="time" href="?t={{ cue.seconds }}" title="link to this second">{{ cue.stamp }}</a>
+          <span class="said">{% if cue.html %}{{ cue.html|safe }}{% else %}{{ cue.text }}{% endif %}</span>
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    {% if not transcript_error %}
+      {% if has_track %}
+        <p class="notice">
+          The archive has a caption track for this video but it contains no cues.
+        </p>
+      {% else %}
+        {% comment %}
+          Story A4/A5: four different facts, four different sentences. "No transcript" is not
+          one state -- the GPU may have finished and found nothing but engine noise, and
+          telling Tom the words are coming would be a promise nobody can keep.
+        {% endcomment %}
+        <p class="notice">
+          {% if state.state == 'requested' %}
+            There is no transcript yet. This video is <strong>queued</strong> for
+            transcription and will be picked up at the front of the next batch.
+          {% elif state.state == 'claimed' %}
+            There is no transcript yet. A worker has <strong>claimed</strong> this video and is
+            working on it now.
+          {% elif state.state == 'no-speech' %}
+            There is no transcript, and there never will be: the engine finished and found
+            <strong>no speech</strong> in this audio.
+          {% else %}
+            There is <strong>no transcript</strong> for this video. Nothing has asked for one.
+          {% endif %}
+        </p>
+      {% endif %}
+    {% endif %}
+  {% endif %}
+
+  {% if doc.description %}
+    <details class="desc">
+      <summary>Description</summary>
+      <p>{{ doc.description|linebreaksbr }}</p>
+    </details>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Words</h2>
+    {% if cues %}
+      <p class="rail-note">
+        {{ summary.cues }} cues, from {{ summary.first|spoken }} to {{ summary.last|spoken }}.
+        Each timestamp is a link: the address is the citation.
+      </p>
+    {% elif has_track %}
+      <p class="rail-note">A caption track is recorded but produced no cues.</p>
+    {% else %}
+      <p class="rail-note">
+        {% if state.state == 'requested' %}Queued for transcription.
+        {% elif state.state == 'claimed' %}Being transcribed now.
+        {% elif state.state == 'no-speech' %}Finished: no speech in this audio.
+        {% else %}No transcript, and nobody has asked for one.{% endif %}
+      </p>
+      {% if can_nominate and state.state == 'none' %}
+        {% comment %}
+          The label describes what the archive will do, not what Tom hopes: the request goes
+          to the head of the next batch (the GPU tool merges UI requests first), it does not
+          start a machine. See docs/ui/user-stories.md, "the feedback rule".
+        {% endcomment %}
+        <form method="post" action="{% url 'ui:video_transcribe' doc.youtube_id %}">
+          {% csrf_token %}
+          <button type="submit" class="switch">Nominate for transcription</button>
+        </form>
+        <p class="rail-note small">
+          It goes to the front of the next transcription batch, ahead of the backlog sweep.
+        </p>
+      {% elif not can_nominate and state.state == 'none' %}
+        <p class="rail-note small">An administrator can nominate it for transcription.</p>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  <section class="rail-card">
+    <h2>Elsewhere</h2>
+    <ul class="links">
+      {% if doc.channel_id %}
+        <li><a href="{% url 'ui:channel' doc.channel_id %}">More from {{ doc.channel_name }}</a></li>
+      {% endif %}
+      <li><a href="/video/{{ doc.youtube_id }}">Watch it in the classic UI</a></li>
+      <li><a href="{% url 'ui:queue' %}">The download queue</a></li>
+    </ul>
+  </section>
+{% endblock %}

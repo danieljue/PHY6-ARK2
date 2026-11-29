@@ -19,17 +19,29 @@ def test_the_shell_answers_only_what_the_policy_names():
     """One state change exists in P1, and it is the scheduler switch."""
     found = dict(ui_urls.URL_METHODS)
 
-    assert set(found) == {"ui:home", "ui:queue", "ui:queue_auto"}
+    assert set(found) == {
+        "ui:home",
+        "ui:queue",
+        "ui:queue_auto",
+        "ui:video",
+        "ui:video_transcribe",
+        "ui:channel",
+    }
     for route, methods in found.items():
-        if route == "ui:queue_auto":
-            assert set(methods) == {"POST", "OPTIONS"}
+        if route in ("ui:queue_auto", "ui:video_transcribe"):
+            assert set(methods) == {"POST", "OPTIONS"}, route
             continue
         assert set(methods) <= {"GET", "HEAD", "OPTIONS"}, route
 
 
-def test_the_allow_list_names_exactly_one_route():
-    """If someone adds a second state change, it shows up here and has to be argued for."""
-    assert policy.ALLOWED_NON_SAFE == {"ui:queue_auto": frozenset({"POST"})}
+def test_the_allow_list_names_exactly_two_routes():
+    """Both are additive: one flips a switch, one asks for work. Neither can lose a byte,
+    which is the line the policy draws -- a route that destroys goes through
+    `destructive.require_confirmation` instead of appearing here."""
+    assert policy.ALLOWED_NON_SAFE == {
+        "ui:queue_auto": frozenset({"POST"}),
+        "ui:video_transcribe": frozenset({"POST"}),
+    }
 
 
 def test_a_route_that_deletes_fails_the_load():

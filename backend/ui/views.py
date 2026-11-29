@@ -30,6 +30,8 @@ from django.shortcuts import redirect, render
 from django.views import View
 from download.src import queue_page
 from download.src.auto import auto_download_enabled, set_auto_download
+from ui.src import catalog
+from ui.src import transcript as transcripts
 
 logger = logging.getLogger(__name__)
 
@@ -237,3 +239,207 @@ class QueueAutoView(ShellView):
             )
 
         return redirect("ui:queue")
+
+
+# --- watching and curating (stories A1-A5, B1) -----------------------------------
+
+
+class VideoView(ShellView):
+    """One video: what it is, who made it, and the words with their seconds.
+
+    The transcript is parsed on the server and rendered as finished rows, so following a
+    citation, searching inside it and reading it on a phone are all the same GET. The rail
+    carries every action and every state; the transcript column never moves while they
+    change, which is story A2 and D1 arguing for the same layout.
+    """
+
+    def get(self, request, video_id):
+        try:
+            doc = catalog.video(video_id)
+        except catalog.NotFound as refusal:
+            return _refused(request, str(refusal), 404)
+        except catalog.Refused as refusal:
+            return _refused(request, str(refusal), 400)
+
+        # `?q=` and `?t=` are the whole interactive surface (stories A1, A3).
+        query = (request.GET.get("q") or "").strip()
+        at = _int_param(request.GET.get("t"), None, 0, 86_400)
+        if at is None and request.GET.get("t"):
+            return _refused(
+                request, f"that is not a second: {request.GET.get('t')!r}", 400, doc
+            )
+
+        loaded = catalog.load_transcript(doc)
+        cues = transcripts.parse(loaded["text"]) if loaded["text"] else []
+        shown = transcripts.search(cues, query) if query else cues
+
+        # The cue the reader asked for, and the one the page marks as "you are here".
+        current = None
+        if at is not None:
+            for cue in cues:
+                if cue.start <= at < max(cue.end, cue.start + 1):
+                    current = cue
+                    break
+
+        rows = [
+            {
+                "seconds": int(cue.start),
+                "stamp": cue.stamp,
+                "end": transcripts.timestamp(cue.end),
+                "text": cue.text,
+                "html": transcripts.highlight(cue.text, query) if query else None,
+                "current": bool(current is not None and cue.start == current.start),
+            }
+            for cue in shown
+        ]
+
+        # Only ask the queue about a video that has no words: one read instead of two on
+        # the 205k pages where the answer is already known.
+        if cues or doc["subtitles"]:
+            state = {"state": "done"}
+        else:
+            state = catalog.asr_state(doc["youtube_id"])
+
+        return render(
+            request,
+            "ui/video/page.html",
+            {
+                "doc": doc,
+                "cues": rows,
+                "summary": transcripts.summarise(cues),
+                "query": query,
+                "at": at,
+                "current": current,
+                "transcript_error": loaded["error"],
+                "has_track": bool(doc["subtitles"]),
+                "state": state,
+                "can_nominate": request.user.is_staff,
+                "back_to": request.get_full_path(),
+            },
+        )
+
+
+class VideoTranscribeView(ShellView):
+    """Ask the GPU tool for a transcript (story A4). The shell's second state change.
+
+    A POST that writes one row into `ta_asr_queue` through the same module the API uses.
+    It cannot lose a byte, which is why it is on the policy allow-list without the
+    confirmation gate: the gate exists for effects that destroy, and this one only asks.
+
+    The copy is careful on purpose. The request jumps the backlog sweep (the tool merges UI
+    requests at the head of its next batch), but it does not run *now* -- and a button that
+    says "transcribe now" would be a lie told in the imperative.
+    """
+
+    http_method_names = ["post", "options"]
+
+    def post(self, request, video_id):
+        if not request.user.is_staff:
+            return HttpResponseForbidden(
+                "only an administrator can ask for a transcript"
+            )
+
+        try:
+            doc = catalog.video(video_id)
+        except catalog.NotFound as refusal:
+            return _refused(request, str(refusal), 404)
+        except catalog.Refused as refusal:
+            return _refused(request, str(refusal), 400)
+
+        back = redirect("ui:video", video_id=doc["youtube_id"])
+
+        if doc["subtitles"]:
+            # Same rule as the API: do not spend GPU hours replacing captions that exist.
+            messages.error(request, "That video already has a caption track.")
+            return back
+
+        try:
+            result = catalog.nominate(
+                {
+                    "youtube_id": doc["youtube_id"],
+                    "title": doc["title"],
+                    "channel": {
+                        "channel_name": doc["channel_name"],
+                        "channel_id": doc["channel_id"],
+                    },
+                    "player": {"duration": doc["duration"]},
+                },
+                requested_by="ui",
+            )
+        except catalog.Refused as refusal:
+            messages.error(request, str(refusal))
+            return back
+
+        if result.get("created"):
+            messages.success(
+                request,
+                "Nominated. It goes to the front of the next transcription batch, "
+                "ahead of the backlog sweep.",
+            )
+        else:
+            messages.info(request, f"That video is already {result.get('status')}.")
+        return back
+
+
+class ChannelView(ShellView):
+    """A channel's videos in the archive, newest download first (story B1).
+
+    Two counts and one list, and a filter for the question Tom actually has: which of these
+    still has no words. Nothing here claims to know what the channel publishes today --
+    the archive can only count what it kept.
+    """
+
+    def get(self, request, channel_id):
+        needs = (request.GET.get("needs") or "") == "1"
+        page = _int_param(request.GET.get("page"), 1, 1, 10_000)
+        size = _int_param(request.GET.get("size"), 50, 1, 200)
+        if page is None or size is None:
+            return _refused(request, "page and size must be whole numbers", 400)
+
+        try:
+            facts = catalog.channel_facts(channel_id)
+            listing = catalog.channel(
+                channel_id, page=page, size=size, needs_transcript=needs
+            )
+        except catalog.NotFound as refusal:
+            return _refused(request, str(refusal), 404)
+        except catalog.Refused as refusal:
+            return _refused(request, str(refusal), 400)
+
+        name = channel_id
+        for row in listing["rows"]:
+            if row.get("channel_name"):
+                name = row["channel_name"]
+                break
+
+        return render(
+            request,
+            "ui/channel/page.html",
+            {
+                "channel_id": channel_id,
+                "channel_name": name,
+                "facts": facts,
+                "listing": listing,
+                "needs": needs,
+                "prev_qs": _channel_qs(needs, max(1, listing["page"] - 1)),
+                "next_qs": _channel_qs(
+                    needs, min(listing["pages"], listing["page"] + 1)
+                ),
+            },
+        )
+
+
+def _channel_qs(needs: bool, page: int) -> str:
+    """A channel page address that carries its filter, so the filter survives paging."""
+    return f"?needs=1&page={page}" if needs else f"?page={page}"
+
+
+def _refused(request, message: str, status: int, doc: dict | None = None):
+    """A refusal that names the value and offers a way back (story C2)."""
+    response = render(
+        request,
+        "ui/error.html",
+        {"message": message, "doc": doc, "params": {}},
+    )
+    response.status_code = status
+    return response

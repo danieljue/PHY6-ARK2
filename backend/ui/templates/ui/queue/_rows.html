@@ -18,7 +18,7 @@
             {% if row.auto_start %}<span class="badge auto" title="added with auto-start">auto</span>{% endif %}
           </td>
           <td class="col-title">
-            <a href="/video/{{ row.youtube_id }}">{{ row.title|default:"(no title)" }}</a>
+            <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title|default:"(no title)" }}</a>
             {% if row.message %}<div class="row-note">{{ row.message }}</div>{% endif %}
           </td>
           <td class="col-channel">{{ row.channel_name|default:"—" }}</td>

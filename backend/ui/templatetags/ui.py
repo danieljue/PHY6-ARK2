@@ -39,3 +39,29 @@ def shortcount(value) -> str:
     if number < 1_000_000:
         return f"{number / 1000:.1f}k"
     return f"{number / 1_000_000:.1f}M"
+
+
+@register.filter
+def epochdate(value) -> str:
+    """`1715376165` -> `2024-05-11`. `date_downloaded` is an epoch int, not an ISO string,
+    and Django's `date` filter on an int renders nothing at all -- which looks like a video
+    that was never downloaded."""
+    from datetime import datetime, timezone
+
+    try:
+        stamp = int(value)
+    except (TypeError, ValueError):
+        return ""
+    if stamp <= 0:
+        return ""
+    return datetime.fromtimestamp(stamp, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+@register.filter
+def spoken(value) -> str:
+    """`1234.5` -> `20m 34s`: a transcript position, said rather than formatted as a clock.
+
+    Seconds-only stamps belong in cue links (`1:02:03` is what a URL carries); a summary line
+    reads better as `20m 34s`, which is why the two forms are different filters.
+    """
+    return duration(round(float(value) if value is not None else 0))

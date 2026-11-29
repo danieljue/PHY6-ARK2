@@ -1,0 +1,87 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}{{ channel_name }}{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
+    <h1>{{ channel_name }}</h1>
+    {% comment %}
+      Story B1: the counts answer "what do I have", and the third one answers the question
+      that follows -- "of those, which still has no words". None of them claims to know what
+      the channel publishes today; the archive can only count what it kept.
+    {% endcomment %}
+    <p class="meta">
+      <span><strong>{{ facts.in_archive }}</strong> in the archive</span>
+      <span>{{ facts.with_transcript }} with a transcript</span>
+      <span>{{ facts.without_transcript }} without</span>
+    </p>
+  </div>
+
+  <p class="tabs">
+    <a href="?" class="{% if not needs %}on{% endif %}">All {{ facts.in_archive }}</a>
+    <a href="?needs=1" class="{% if needs %}on{% endif %}">Needs a transcript {{ facts.without_transcript }}</a>
+  </p>
+
+  {% if listing.rows %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th class="col-len">Length</th>
+          <th class="col-len">Words</th>
+          <th class="col-added">Added</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in listing.rows %}
+          <tr>
+            <td class="col-title">
+              <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title }}</a>
+            </td>
+            <td class="col-len">{{ row.duration_str|default:"—" }}</td>
+            <td class="col-len">
+              {% if row.has_transcript %}<span class="badge">yes</span>
+              {% else %}<span class="badge ignore">no</span>{% endif %}
+            </td>
+            <td class="col-added">{{ row.date_downloaded|epochdate|default:"—" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <p class="pager">
+      {% if listing.page > 1 %}<a href="{% if needs %}?needs=1&{% else %}?{% endif %}page={{ listing.page|add:"-1" }}">← previous</a>{% endif %}
+      <span>page {{ listing.page }} of {{ listing.pages }}</span>
+      {% if listing.page < listing.pages %}<a href="{% if needs %}?needs=1&{% else %}?{% endif %}page={{ listing.page|add:"1" }}">next →</a>{% endif %}
+    </p>
+  {% else %}
+    <p class="notice">
+      {% if needs %}
+        Every video from this channel in the archive has a transcript.
+      {% else %}
+        This channel has no videos in the archive.
+      {% endif %}
+    </p>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What this counts</h2>
+    <p class="rail-note">
+      {{ facts.in_archive }} videos were downloaded from this channel and are in the index.
+      What the channel publishes today is not knowable from here without asking YouTube, so
+      it is not on this page.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Elsewhere</h2>
+    <ul class="links">
+      <li><a href="/channel/{{ channel_id }}">This channel in the classic UI</a></li>
+      <li><a href="{% url 'ui:queue' %}">The download queue</a></li>
+    </ul>
+  </section>
+{% endblock %}

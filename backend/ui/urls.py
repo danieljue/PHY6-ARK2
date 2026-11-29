@@ -14,6 +14,13 @@ urlpatterns = [
     path("", views.HomeView.as_view(), name="home"),
     path("queue/", views.QueueView.as_view(), name="queue"),
     path("queue/auto/", views.QueueAutoView.as_view(), name="queue_auto"),
+    path("video/<str:video_id>/", views.VideoView.as_view(), name="video"),
+    path(
+        "video/<str:video_id>/transcribe/",
+        views.VideoTranscribeView.as_view(),
+        name="video_transcribe",
+    ),
+    path("channel/<str:channel_id>/", views.ChannelView.as_view(), name="channel"),
 ]
 
 # Import-time, not test-time: the process refuses to start with a policy it cannot state.

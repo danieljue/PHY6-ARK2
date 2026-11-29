@@ -24,7 +24,12 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # route name -> the non-safe methods it may answer to.
 # Read it as: the complete list of ways this UI can change anything.
 ALLOWED_NON_SAFE = {
+    # The scheduler switch. A state change that cannot lose a row, a file or a byte.
     "ui:queue_auto": frozenset({"POST"}),
+    # Ask the GPU tool for a transcript: writes one row into ta_asr_queue through
+    # common.src.asrqueue, the same module the API uses. Additive -- it asks for work and
+    # cannot destroy anything -- so it is here rather than behind the confirmation gate.
+    "ui:video_transcribe": frozenset({"POST"}),
 }
 
 

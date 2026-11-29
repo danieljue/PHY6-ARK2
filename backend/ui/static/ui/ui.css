@@ -383,3 +383,160 @@ table.rows tr:hover td {
     display: none;
   }
 }
+
+/* --- watching: one video, its words, and the seconds they were said (stories A1-A5) ---
+   The transcript is the content, so it gets the reading measure and nothing else competes
+   with it. The timestamp is a fixed-width column: digits that move between lines make a
+   transcript impossible to scan, which is the same reason the rail is out of the flow. */
+
+.crumb {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
+}
+
+.crumb a {
+  color: var(--accent-font-light);
+  text-decoration: none;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.meta .id {
+  font-family: monospace;
+  opacity: 0.6;
+}
+
+.statline {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.transcript {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 68ch;
+}
+
+.cue {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.2rem 0.5rem 0.2rem 0;
+  line-height: 1.5;
+  border-left: 2px solid transparent;
+}
+
+.cue:hover {
+  background: var(--highlight-bg);
+}
+
+.cue.current {
+  background: var(--highlight-bg);
+  border-left-color: var(--accent-font-light);
+}
+
+.cue .time {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  line-height: 1.75;
+  color: var(--accent-font-light);
+  text-decoration: none;
+  text-align: right;
+}
+
+.cue .time:hover {
+  text-decoration: underline;
+}
+
+.cue .said {
+  min-width: 0;
+}
+
+mark {
+  background: var(--accent-font-light);
+  color: var(--main-bg);
+  padding: 0 0.1em;
+  border-radius: 2px;
+}
+
+.desc {
+  margin-top: 1.5rem;
+  max-width: 68ch;
+}
+
+.desc summary {
+  cursor: pointer;
+  font-size: 0.9rem;
+  opacity: 0.8;
+}
+
+.desc p {
+  white-space: pre-wrap;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.links li {
+  padding: 0.3rem 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 1rem;
+  margin: 0.75rem 0 1rem;
+  font-size: 0.9rem;
+}
+
+.tabs a {
+  padding: 0.3rem 0;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  opacity: 0.75;
+}
+
+.tabs a.on {
+  border-bottom-color: var(--accent-font-light);
+  opacity: 1;
+}
+
+.filters .clear {
+  align-self: center;
+  font-size: 0.85rem;
+}
+
+.rail-note.small {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+/* Touch: 44 px is the smallest thing a thumb reliably hits, and the timestamp is the
+   control Tom uses most on a phone (story D1). */
+@media (max-width: 1100px) {
+  .cue {
+    grid-template-columns: 4rem minmax(0, 1fr);
+    padding-top: 0.45rem;
+    padding-bottom: 0.45rem;
+  }
+
+  .cue .time {
+    min-height: 2.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+}
