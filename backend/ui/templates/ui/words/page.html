@@ -1,0 +1,208 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Words{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
+    <h1>What the archive says</h1>
+    <p class="page-sub">
+      The captions, searched across {{ scope.text }}. Each row is one moment: a video, the
+      second it was said, and the line itself.
+    </p>
+  </div>
+
+  <form class="filters" method="get" action="{% url 'ui:words' %}">
+    <label>
+      <span>Words</span>
+      <input type="search" name="q" value="{{ params.q }}" placeholder="valve lash, degreeing a cam" />
+    </label>
+    <label>
+      <span>Match</span>
+      <select name="relax">
+        <option value=""{% if not params.relax %} selected{% endif %}>as close as the words allow</option>
+        {% for value, label in choices %}
+          <option value="{{ value }}"{% if params.relax == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      <span>Channel id</span>
+      <input type="search" name="channel" value="{{ params.channel }}" />
+    </label>
+    <label>
+      <span>Video id</span>
+      <input type="search" name="video" value="{{ params.video }}" />
+    </label>
+    <label>
+      <span>Language</span>
+      <input type="search" name="lang" value="{{ params.lang }}" placeholder="en" />
+    </label>
+    <button type="submit">Search the words</button>
+    {% if params.relax %}
+      <a class="clear" href="?{{ ladder_qs }}">Let it relax through all three</a>
+    {% endif %}
+    {% if params.channel or params.video or params.lang %}
+      <a class="clear" href="?{{ clear_qs }}">Clear the scope</a>
+    {% endif %}
+  </form>
+
+  {% if result.rung %}
+    <p class="statline">
+      {{ result.count }} moment{{ result.count|pluralize }} on this page, from {{ result.videos }} video{{ result.videos|pluralize }} —
+      matched by {{ result.label }}. The index counted {{ result.total_text }} caption fragments at that rung.
+    </p>
+  {% endif %}
+
+  {% comment %}
+    A relaxed rung is said out loud, never dressed as the phrase. The two looser rungs make
+    different claims: "all of the words" keeps every word, "any of the words" does not.
+  {% endcomment %}
+  {% if result.rung == 'all-words' %}
+    <p class="notice">
+      No line says “{{ params.q }}” as a phrase. These rows were found because every one of
+      those words sits in the same caption fragment, in any order — looser than the phrase,
+      and not the same claim.
+    </p>
+  {% elif result.rung == 'any-words' %}
+    <p class="notice">
+      No line says “{{ params.q }}” as a phrase, and no fragment holds all of the words.
+      These rows were matched on any of the words, which is looser than the phrase: a line
+      here may share only one word with what was typed.
+    </p>
+  {% endif %}
+
+  {% if result.rows %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Video</th>
+          <th class="col-len">Said at</th>
+          <th>The line</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in result.rows %}
+          <tr>
+            <td class="col-title">
+              {% if row.href %}<a href="{{ row.href }}">{{ row.title }}</a>{% else %}{{ row.title }}{% endif %}
+              {% if row.channel %}<div class="row-note">{{ row.channel }}</div>{% endif %}
+            </td>
+            <td class="col-len">
+              <a href="{{ row.href }}">{{ row.start }}</a>
+              {% comment %}
+                `precision` is the shaper saying whether the second is the cue that holds
+                the phrase or the start of the five-cue chunk it came from. Saying which
+                one is the difference between a citation and a guess.
+              {% endcomment %}
+              {% if row.exact %}
+                <div class="row-note">the cue itself</div>
+              {% else %}
+                <div class="row-note">chunk start · {{ row.seconds }}s</div>
+              {% endif %}
+            </td>
+            <td>{{ row.said }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <nav class="pager">
+      {% if result.page > 1 %}
+        <a href="?{{ prev_qs }}">← previous</a>
+      {% else %}<span class="off">← previous</span>{% endif %}
+      <span>
+        page {{ result.page }} · {{ result.count }} moment{{ result.count|pluralize }} ·
+        the index counted {{ result.total_text }} fragments
+      </span>
+      {% if result.next_possible %}
+        <a href="?{{ next_qs }}">next →</a>
+      {% else %}<span class="off">next →</span>{% endif %}
+    </nav>
+    {% if result.page >= deepest %}
+      <p class="row-note">
+        This is as deep as one search goes: the index reads at most {{ window_text }} moments
+        for a phrase, {{ page_size }} to a page. A narrower phrase is the way further in.
+      </p>
+    {% endif %}
+
+  {% elif result.page > 1 %}
+    {% comment %}
+      An empty page inside the window is not an empty archive. The ladder ran again for this
+      page and answered nothing, which is what paging past the last moment looks like.
+    {% endcomment %}
+    <p class="notice">
+      Nothing on page {{ result.page }}.
+      <a href="?{{ first_qs }}">Back to the first page</a>.
+    </p>
+
+  {% else %}
+    <p class="notice">
+      Nothing in {{ scope.noun }} says “{{ params.q }}”.
+      {% if result.rungs_tried|length > 1 %}
+        The captions were asked three ways — the phrase, all of the words, and any of the
+        words — and answered nothing for each.
+      {% else %}
+        The captions were asked for {{ result.label }} only, because the address pinned
+        that rung. <a href="?{{ ladder_qs }}">Let it relax through all three</a>.
+      {% endif %}
+    </p>
+    <p class="statline">
+      That is a fact about the words kept here, not about YouTube: a video with no caption
+      track cannot say anything on this page at all.
+      {% if scope.kind != 'archive' %}
+        <a href="?{{ wider_qs }}">Search the whole archive instead</a>.
+      {% endif %}
+    </p>
+  {% endif %}
+
+  {% comment %}
+    The coverage line, from `common.src.coverage` in-process: how many videos a phrase
+    search can reach at all. It is under the results because it is a fact about what this
+    page could not show, which only matters once the reader has looked.
+  {% endcomment %}
+  {% if coverage %}
+    <p class="statline">
+      Phrase search reaches {{ coverage.caption_text }} of {{ coverage.video_text }} videos{% if scope.kind == 'channel' %} in this channel{% endif %}.
+      {{ coverage.silent_text }} have no caption track and cannot appear here.{{ coverage.note }}
+    </p>
+  {% else %}
+    <p class="statline">{{ coverage_error }}</p>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>How the words are matched</h2>
+    <p class="rail-note">
+      It starts with the phrase exactly as typed. If no line says it, it asks for every word
+      in the same fragment, then for any of the words. The page always names the rung that
+      answered, so a loose answer never reads like a strict one.
+    </p>
+    <p class="rail-note">
+      Fragments, not sentences: a caption document holds five cues, and neighbouring
+      fragments repeat them. The best moment in a minute of one video is shown once, which
+      is why this list is shorter than the fragment count above it.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Where you are looking</h2>
+    <p class="rail-note">
+      {{ scope.text }}{% if params.lang %} · captions in {{ params.lang }}{% endif %}
+    </p>
+    {% if scope.kind != 'archive' %}
+      <p class="rail-note"><a href="?{{ wider_qs }}">Search the whole archive instead</a></p>
+    {% endif %}
+  </section>
+
+  <section class="rail-card">
+    <h2>How deep paging goes</h2>
+    <p class="rail-note">
+      One search reads at most {{ window_text }} moments from the index, {{ page_size }} to a
+      page, so page {{ deepest }} is the deepest address this page will open. Beyond that
+      the index refuses the request, and this page refuses it first, by name.
+    </p>
+  </section>
+{% endblock %}

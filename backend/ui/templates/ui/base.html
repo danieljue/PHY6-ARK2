@@ -23,6 +23,7 @@
         {% endcomment %}
         <a href="{% url 'ui:queue' %}" {% if request.resolver_match.url_name == 'queue' %}class="on"{% endif %}>Queue</a>
         <a href="{% url 'ui:find' %}" {% if request.resolver_match.url_name == 'find' %}class="on"{% endif %}>Find</a>
+        <a href="{% url 'ui:words' %}" {% if request.resolver_match.url_name == 'words' %}class="on"{% endif %}>Words</a>
         <a href="{% url 'ui:library' %}" {% if request.resolver_match.url_name == 'library' %}class="on"{% endif %}>Library</a>
         <a href="{% url 'ui:continue' %}" {% if request.resolver_match.url_name == 'continue' %}class="on"{% endif %}>Continue</a>
         {% if request.user.is_staff %}

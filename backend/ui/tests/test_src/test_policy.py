@@ -27,6 +27,7 @@ EXPECTED_ROUTES = {
     "ui:video_transcribe": POST_ONLY,
     "ui:channel": SAFE,
     "ui:find": SAFE,
+    "ui:words": SAFE,
     "ui:library": SAFE,
     "ui:asr": SAFE,
     "ui:continue": SAFE,

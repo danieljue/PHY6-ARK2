@@ -24,6 +24,7 @@ urlpatterns = [
     # One screen per package, each in its own module: the split exists so that two people
     # (or two agents) adding two screens cannot touch the same file.
     path("find/", include("ui.urls_find")),
+    path("words/", include("ui.urls_words")),
     path("library/", include("ui.urls_library")),
     path("asr/", include("ui.urls_asr")),
     path("continue/", include("ui.urls_continue")),
