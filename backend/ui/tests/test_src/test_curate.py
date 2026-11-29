@@ -146,6 +146,22 @@ def test_the_age_filter_is_a_range_on_the_download_date():
     assert clause["date_downloaded"]["lt"] == 1_000_000 - 30 * 86_400
 
 
+def test_the_age_filter_sends_a_whole_number_of_seconds_and_says_so():
+    """A float here is a live 503: 1.7644e9 is parsed as epoch_millis and rejected.
+
+    The stubbed index in every other test in this file accepts any JSON, which is exactly
+    why this one asserts the shape of the value rather than only its arithmetic.
+    """
+    params = curation.parse_selector({"days": "365"})
+
+    clause = curation.body(params, now=1_764_417_701.198)["query"]["bool"]["must"][0][
+        "range"
+    ]["date_downloaded"]
+    assert isinstance(clause["lt"], int)
+    assert clause["lt"] == int(1_764_417_701.198 - 365 * 86_400)
+    assert clause["format"] == "epoch_second"
+
+
 def test_missing_transcript_is_a_must_not_on_the_subtitles_field():
     clause = curation.body(curation.parse_selector({"transcript": "missing"}))["query"][
         "bool"

@@ -461,3 +461,68 @@ def _raises(exception_type):
         raise exception_type("probe failed")
 
     return raise_it
+
+
+# --- the wiring, as opposed to the probes ---------------------------------------------
+#
+# The tests above hand each probe a fake with the signature the *probe* asks for, which is
+# right for testing classification and useless for testing the wires. These three exercise
+# the real callables the view passes, because that is where the page said "unknown" on a
+# container where every one of these facts was measurable.
+
+
+def test_the_secret_probe_gets_the_variable_name_it_asks_for(monkeypatch):
+    """`secret_from_environ` is called as getenv(NAME); a zero-argument getter raised."""
+    monkeypatch.setenv(posture.SECRET_ENV_VAR, "x" * 86)
+
+    assert views_posture.secret_from_environ(posture.SECRET_ENV_VAR) == "x" * 86
+    # and by default it asks for the same name, so a caller with no argument still works
+    assert views_posture.secret_from_environ() == "x" * 86
+
+
+def test_the_media_row_receives_a_path_not_the_function_that_computes_it():
+    """rows() passed the callable where probe_media expected a path, so stat() raised."""
+    seen = {}
+
+    def fake_stat(path):
+        seen["path"] = path
+        return type("Stat", (), {"st_uid": 0})()
+
+    row = posture.probe_media(fake_stat, lambda path: True, "/youtube")
+    assert row["outcome"] != posture.UNKNOWN
+    assert seen["path"] == "/youtube"
+
+    rows = posture.rows(
+        geteuid=lambda: 0,
+        getenv=lambda name: "x" * 86,
+        redis_ping=lambda: False,
+        es_status=lambda: 401,
+        media_stat=fake_stat,
+        media_writable=lambda path: True,
+        media_path=lambda: "/youtube",
+        ytdlp_version=lambda: "2026.11.23",
+    )
+    media = next(r for r in rows if r["fact"] == "Media directory")
+    assert media["outcome"] != posture.UNKNOWN, media
+    assert seen["path"] == "/youtube"
+
+
+def test_a_broker_that_demands_auth_is_a_pass_not_an_unknown():
+    """The refusal is the measurement. An AuthenticationError is the broker working."""
+
+    class AuthenticationError(Exception):
+        pass
+
+    def refusing_ping():
+        raise AuthenticationError(
+            "HELLO must be called with the client already authenticated"
+        )
+
+    row = posture.probe_redis(refusing_ping)
+    assert row["outcome"] == posture.PASS
+    assert "demanded authentication" in row["value"]
+
+    # and an unrelated failure is still unknown, naming its exception
+    row = posture.probe_redis(lambda: (_ for _ in ()).throw(TimeoutError("no route")))
+    assert row["outcome"] == posture.UNKNOWN
+    assert row["error"] == "TimeoutError"

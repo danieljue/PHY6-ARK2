@@ -203,7 +203,15 @@ def _filters(params: dict, now: float) -> tuple[list[dict], list[dict]]:
 
     days = params.get("days")
     if days:
-        must.append({"range": {"date_downloaded": {"lt": now - days * _DAY_SECONDS}}})
+        # An integer and an explicit format. The mapping is `epoch_second`, but a float
+        # serialises as 1.7644e9 and Elasticsearch then fails to parse it as epoch_millis
+        # ("failed to parse date field [1.764417701198198E9]") -- a 503 from a filter that
+        # looked fine against a stubbed index. State the unit rather than let it be
+        # inferred, and send a whole number of seconds.
+        cutoff = int(now - days * _DAY_SECONDS)
+        must.append(
+            {"range": {"date_downloaded": {"lt": cutoff, "format": "epoch_second"}}}
+        )
 
     watched = params.get("watched")
     if watched is not None:

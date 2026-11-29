@@ -35,11 +35,15 @@ def geteuid_now() -> int:
     return os.geteuid()
 
 
-def secret_from_environ() -> str | None:
-    """The secret's presence, for the probe. The value never leaves this module."""
+def secret_from_environ(name: str = posture.SECRET_ENV_VAR) -> str | None:
+    """`os.environ.get(name)`, for the probe. The value never leaves this module.
+
+    Takes the variable name because the probe asks by name -- a zero-argument getter
+    looked right and rendered the row as "unknown" on a container where the key was set.
+    """
     import os
 
-    return os.environ.get(posture.SECRET_ENV_VAR)
+    return os.environ.get(name)
 
 
 def redis_ping_without_credentials() -> bool:

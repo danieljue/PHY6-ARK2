@@ -139,6 +139,18 @@ def probe_redis(ping) -> dict:
     try:
         answered = ping()
     except Exception as error:
+        # A refusal IS the measurement. An unauthenticated PING against a protected redis
+        # raises AuthenticationError (NOAUTH), and reporting that as "unknown" would make
+        # the one row this screen exists for go blank exactly when the broker is locked --
+        # the same mistake as reading a failed login as "no data".
+        if "auth" in type(error).__name__.lower() or "NOAUTH" in str(error):
+            return _row(
+                "Broker authentication",
+                "PING refused with no credentials (the broker demanded authentication)",
+                how,
+                PASS,
+                "the broker does not answer until it is given credentials",
+            )
         return _unknown(
             "Broker authentication",
             how,
@@ -282,6 +294,19 @@ def probe_ytdlp(import_version) -> dict:
     )
 
 
+def _path_or_empty(media_path) -> str:
+    """The configured media path, or an empty string when asking for it raised.
+
+    Resolved here, outside `probe_media`'s try, so it needs its own guard: a settings miss
+    must cost one row, not the page. An empty path makes `stat` raise, which the probe
+    already reports as an unknown naming the exception.
+    """
+    try:
+        return str(media_path())
+    except Exception:
+        return ""
+
+
 def rows(
     *,
     geteuid,
@@ -303,6 +328,6 @@ def rows(
         probe_secret_key(getenv),
         probe_redis(redis_ping),
         probe_elasticsearch(es_status),
-        probe_media(media_stat, media_writable, media_path),
+        probe_media(media_stat, media_writable, _path_or_empty(media_path)),
         probe_ytdlp(ytdlp_version),
     ]
