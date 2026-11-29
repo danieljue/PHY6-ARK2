@@ -129,6 +129,30 @@ def require_confirmation(request, action: str, payload, ttl: int = TOKEN_TTL) ->
     audit(request, action, payload, outcome="confirmed")
 
 
+def _who(request) -> str:
+    """Who asked, as far as the record can know it.
+
+    This archive's user model is keyed by `name` (`USERNAME_FIELD`), not `username`, so
+    reading `username` recorded every authenticated attempt as "anonymous" -- in the one
+    field the line exists for. `get_username()` is Django's own accessor and honours
+    USERNAME_FIELD, so it is asked first and the explicit attributes are the fallback.
+    """
+    user = getattr(request, "user", None)
+    if user is None:
+        return "anonymous"
+    # Only an explicit False means signed out (Django's AnonymousUser says so). An object
+    # that does not answer the question at all is a test double or a proxy, and calling it
+    # anonymous would put a falsehood in the one field the line exists for.
+    if getattr(user, "is_authenticated", None) is False:
+        return "anonymous"
+    getter = getattr(user, "get_username", None)
+    if callable(getter):
+        name = getter()
+        if name:
+            return str(name)
+    return str(getattr(user, "name", "") or getattr(user, "username", "") or "unknown")
+
+
 def audit(request, action: str, payload, *, outcome: str, detail: str = "") -> None:
     """One line per attempt, refusals included.
 
@@ -140,7 +164,7 @@ def audit(request, action: str, payload, *, outcome: str, detail: str = "") -> N
         "action": action,
         "outcome": outcome,
         "detail": detail,
-        "user": getattr(getattr(request, "user", None), "username", "") or "anonymous",
+        "user": _who(request),
         "path": getattr(request, "path", ""),
         "payload": payload if _small(payload) else "<large>",
     }

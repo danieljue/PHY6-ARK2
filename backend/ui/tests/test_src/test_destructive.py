@@ -128,7 +128,7 @@ class _Request:
     path = "/v2/queue/ignore/"
     POST = {}
     headers = {}
-    user = type("User", (), {"username": "operator"})()
+    user = type("User", (), {"username": "operator", "is_authenticated": True})()
 
 
 def test_a_refusal_is_written_down(caplog):
@@ -158,3 +158,51 @@ def test_the_header_form_of_the_token_also_works():
     request.headers = {"X-Confirm-Effect": destructive.issue_token(ACTION, PAYLOAD)}
 
     destructive.require_confirmation(request, ACTION, PAYLOAD)  # must not raise
+
+
+# --- who the record says asked ---------------------------------------------------------
+
+
+def test_an_authenticated_attempt_is_recorded_under_the_name_the_model_uses(caplog):
+    """The audit line exists to answer "who asked", and it answered "anonymous" for every
+    signed-in attempt because this archive's user model is keyed by `name`, not `username`.
+    """
+    from django.test import RequestFactory
+
+    class Operator:
+        name = "op"
+        username = ""
+
+        def __init__(self):
+            self.is_authenticated = True
+
+        def get_username(self):
+            return self.name
+
+    request = RequestFactory().post("/v2/act/ignore/abc/")
+    request.user = Operator()
+
+    with caplog.at_level("WARNING"):
+        destructive.audit(
+            request, "queue.ignore", {"video_id": "abc"}, outcome="refused"
+        )
+
+    assert '"user": "op"' in caplog.text
+    assert "anonymous" not in caplog.text
+
+
+def test_a_signed_out_attempt_is_still_anonymous(caplog):
+    from django.test import RequestFactory
+
+    class Nobody:
+        is_authenticated = False
+
+    request = RequestFactory().post("/v2/act/ignore/abc/")
+    request.user = Nobody()
+
+    with caplog.at_level("WARNING"):
+        destructive.audit(
+            request, "queue.ignore", {"video_id": "abc"}, outcome="refused"
+        )
+
+    assert '"user": "anonymous"' in caplog.text
