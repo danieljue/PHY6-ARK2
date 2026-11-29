@@ -435,8 +435,16 @@ if [ "$MODE" = status ]; then
         warn "could not reach Gitea; origin state unknown"
     fi
 
-    say "rollback anchors (keep-* tagged before every deploy)"
-    KEEPS=$(docker images --format '{{.Repository}}:{{.Tag}}  {{.Size}}  (image built {{.CreatedSince}})' | grep ':keep-' | tail -12)
+    # `docker images` prints in tag order, and a keep tag is `keep-<sha>-<stamp>`, so that is
+    # alphabetical by the SHA: the twelve anchors shown were whichever commits happened to sort
+    # last, not the twelve most recent. On 2026-11-29 this listed nothing newer than five days
+    # old while 87 anchors existed, the newest six hours old — a status page that hides the
+    # anchors it exists to show. Sort on CreatedAt instead, and name the named anchors, which
+    # are deliberately outside the keep- namespace so `--gc` can never prune them.
+    say "rollback anchors (keep-* tagged before every deploy, newest first)"
+    KEEPS=$(docker images --format '{{.CreatedAt}}\t{{.Repository}}:{{.Tag}}\t{{.Size}}' \
+        | grep -E ':keep-|:known-good-' | sort -r | head -12 \
+        | awk -F'\t' '{printf "%s  %s  (built %s)\n", $2, $3, $1}')
     if [ -n "$KEEPS" ]; then printf '%s\n' "$KEEPS" | sed 's/^/   /'; else warn "none yet - the next deploy creates the first"; fi
 
     say "db snapshots ($BK_DIR)"

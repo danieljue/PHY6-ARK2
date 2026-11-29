@@ -208,6 +208,13 @@ nothing — so the proof is an attempted write, not a rendered banner.
 
 ## P4 — A backup whose completeness can be proved
 
+**Partly done 2026-11-29** — a named anchor now exists at every layer, and the restore was drilled
+rather than assumed: `ta_channel` restored into a scratch index held 11,038 docs, identical to
+live, and the scratch index was removed afterwards. `docs/RECOVERY.md` is the generic procedure;
+what remains is the half that matters for a failure rather than a mistake — **the snapshot
+repository is on the same pool as the data**, so an off-pool or off-site repository and a restore
+from it is the open item.
+
 The handover lists this as open: the backup writes nd-json parts and nothing records what a
 complete pack looks like, so a truncated pack still "validates".
 
