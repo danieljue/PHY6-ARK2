@@ -5,7 +5,7 @@ always the same three cases: seconds, minutes, hours.
 """
 
 from django import template
-from ui.src import seatbelt
+from ui.src import seatbelt, timecode
 
 register = template.Library()
 
@@ -81,6 +81,18 @@ def epochdate(value) -> str:
         return datetime.fromtimestamp(stamp, tz=timezone.utc).strftime("%Y-%m-%d")
     except (OverflowError, OSError, ValueError):
         return ""
+
+
+@register.filter
+def linkify(value) -> str:
+    """Comment or description text as HTML: timecodes seek, URLs open, words escaped.
+
+    The escaping happens inside `ui.src.timecode.linkify`, which returns the result
+    already marked safe -- so this filter must not wrap it again, and the template
+    needs no `|safe`. Running `linebreaksbr` after it is fine: it leaves safe data
+    alone and only adds the `<br>` elements.
+    """
+    return timecode.linkify(value)
 
 
 @register.filter

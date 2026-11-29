@@ -224,9 +224,67 @@
   {% if doc.description %}
     <details class="desc">
       <summary>Description</summary>
-      <p>{{ doc.description|linebreaksbr }}</p>
+      {% comment %}
+        The linkifier runs before linebreaksbr: it must see the raw text (a URL's `&`
+        is still `&` there) and it marks its own output safe, so linebreaksbr adds
+        only the <br> elements and never escapes a link back into markup.
+      {% endcomment %}
+      <p>{{ doc.description|linkify|linebreaksbr }}</p>
     </details>
   {% endif %}
+
+  <section class="comments" aria-label="Comments">
+    {% if comments %}
+      {% comment %}
+        Read-only by construction: the archive has only what the downloader's comment
+        pass indexed, so there is nothing here to post into or page through. Replies
+        fold behind <details> because that is the expanding element HTML already has.
+      {% endcomment %}
+      <h2>Comments</h2>
+      <ol class="thread">
+        {% for c in comments %}
+          <li>
+            <article class="comment{% if c.comment_author_is_uploader %} from-uploader{% endif %}">
+              <p class="comment-head">
+                <span class="who">
+                  {% comment %}
+                    The avatar is shown only when hotlinking it is safe: a YouTube-served
+                    thumbnail would send every reader's referrer to Google, so the pane
+                    drops it and shows the name alone (ui.src.comments decides).
+                  {% endcomment %}
+                  {% if c.avatar %}<img class="avatar" src="{{ c.avatar }}" alt="" loading="lazy" />{% endif %}{{ c.comment_author }}
+                </span>
+                {% if c.comment_author_is_uploader %}<span class="badge">Uploader</span>{% endif %}
+                {% if c.comment_likecount %}<span class="likes">{{ c.comment_likecount|shortcount }}</span>{% endif %}
+                <a class="time" href="?t={{ c.comment_timestamp }}" title="open the player at this moment">{{ c.comment_time_text }}</a>
+              </p>
+              <p class="comment-body">{{ c.comment_text|linkify|linebreaksbr }}</p>
+              {% if c.comment_replies %}
+                <details class="replies">
+                  <summary>{{ c.comment_replies|length }} repl{{ c.comment_replies|length|pluralize:"y,ies" }}</summary>
+                  {% for r in c.comment_replies %}
+                    <article class="comment{% if r.comment_author_is_uploader %} from-uploader{% endif %}">
+                      <p class="comment-head">
+                        <span class="who">{{ r.comment_author }}</span>
+                        {% if r.comment_author_is_uploader %}<span class="badge">Uploader</span>{% endif %}
+                        {% if r.comment_likecount %}<span class="likes">{{ r.comment_likecount|shortcount }}</span>{% endif %}
+                        <a class="time" href="?t={{ r.comment_timestamp }}" title="open the player at this moment">{{ r.comment_time_text }}</a>
+                      </p>
+                      <p class="comment-body">{{ r.comment_text|linkify|linebreaksbr }}</p>
+                    </article>
+                  {% endfor %}
+                </details>
+              {% endif %}
+            </article>
+          </li>
+        {% endfor %}
+      </ol>
+    {% elif comments_error %}
+      <p class="notice bad">{{ comments_error }}</p>
+    {% else %}
+      <p class="notice">No comments are archived for this video.</p>
+    {% endif %}
+  </section>
 {% endblock %}
 
 {% block rail %}
@@ -254,7 +312,7 @@
         {% endcomment %}
         <form method="post" action="{% url 'ui:video_transcribe' doc.youtube_id %}">
           {% csrf_token %}
-          <button type="submit" class="switch">Nominate for transcription</button>
+          <button type="submit" class="btn">Ask for a transcript</button>
         </form>
         <p class="rail-note small">
           It goes to the front of the next transcription batch, ahead of the backlog sweep.

@@ -17,6 +17,15 @@
   --shell-font: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
     "Helvetica Neue", Arial, "Noto Sans", sans-serif;
   --shell-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  /* One type scale, five steps. The stylesheet had grown eight near-duplicate sizes -- 0.72,
+     0.75, 0.78, 0.8, 0.82, 0.85, 0.9, 1rem -- which is how two controls on one screen end up
+     reading as different products. Every size in this file is now one of these. */
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.82rem;
+  --fs-base: 0.9rem;
+  --fs-lead: 1rem;
+  --fs-h2: 1.15rem;
+  --fs-h1: 1.4rem;
 }
 
 * {
@@ -120,7 +129,7 @@ select:focus-visible {
 .shell-session {
   margin-left: auto;
   opacity: 0.7;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
 }
 
 .shell-messages {
@@ -175,7 +184,7 @@ select:focus-visible {
 }
 
 .page-head h1 {
-  font-size: 1.4rem;
+  font-size: var(--fs-h1);
   margin: 0;
   /* Balanced, not greedy: a two-word last line is what makes a headline of 12 words hard to
      scan on a phone (story D1). Supported widely now, ignored where it is not. */
@@ -185,7 +194,7 @@ select:focus-visible {
 .page-sub {
   margin: 0;
   opacity: 0.75;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
 }
 
 .filters {
@@ -202,7 +211,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   opacity: 0.85;
 }
 
@@ -211,8 +220,8 @@ select:focus-visible {
 .filters button,
 .switch {
   font: inherit;
-  /* A field below 16 px makes iOS zoom the whole page on focus, and the zoom does not come
-     back (story D1, one-handed). `font: inherit` alone does not guarantee it here. */
+  /* A *field* below 16 px makes iOS zoom the whole page on focus, and the zoom does not come
+     back (story D1, one-handed). Only the fields need this floor; buttons are corrected below. */
   font-size: 1rem;
   padding: 0.3rem 0.45rem;
   color: inherit;
@@ -231,8 +240,39 @@ select:focus-visible {
   border-color: var(--accent-font-light, #58e8ff);
 }
 
+/* 16 px is the floor for a text field, not for a button. Buttons sit on the type scale -- the
+   shared field rule above is what made "Ask for a transcript" tower over the prose beside it. */
+.filters button,
+.switch,
+.btn {
+  font-size: var(--fs-base);
+}
+
+/* Standalone actions -- ask for a transcript, download now, delete -- share one shape. They
+   used to borrow `.switch`, which is a toggle field: a checkbox with a track, not a button. */
+.btn {
+  font: inherit;
+  padding: 0.35rem 0.75rem;
+  color: inherit;
+  background-color: var(--highlight-bg, #14172a);
+  border: 1px solid var(--accent-font-dark, #ff4fd8);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.btn:hover {
+  border-color: var(--accent-font-light, #58e8ff);
+}
+
+/* Section headings were unstyled, so they rendered at the browser default -- larger than the
+   page title on some screens. One step under h1. */
+h2 {
+  font-size: var(--fs-h2);
+  margin: 1.1rem 0 0.5rem;
+}
+
 .filters .clear {
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   opacity: 0.8;
   align-self: center;
 }
@@ -248,7 +288,7 @@ select:focus-visible {
 }
 
 .filters .fgroup > span {
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   opacity: 0.85;
 }
 
@@ -263,7 +303,7 @@ select:focus-visible {
   border: 1px solid var(--accent-font-dark, #ff4fd8);
   border-radius: 3px;
   padding: 0.15rem 0.45rem;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   opacity: 0.9;
 }
 
@@ -281,13 +321,13 @@ select:focus-visible {
 table.rows {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
 }
 
 table.rows th {
   text-align: left;
   font-weight: 600;
-  font-size: 0.78rem;
+  font-size: var(--fs-sm);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   opacity: 0.65;
@@ -332,7 +372,7 @@ table.rows tr:hover td {
 }
 
 .row-note {
-  font-size: 0.78rem;
+  font-size: var(--fs-sm);
   opacity: 0.6;
 }
 
@@ -340,7 +380,7 @@ table.rows tr:hover td {
   display: inline-block;
   padding: 0.05rem 0.35rem;
   border-radius: 2px;
-  font-size: 0.72rem;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   border: 1px solid currentColor;
@@ -365,7 +405,7 @@ table.rows tr:hover td {
   align-items: center;
   gap: 0.75rem;
   padding: 0.7rem 0.2rem;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   opacity: 0.9;
 }
 
@@ -377,7 +417,7 @@ table.rows tr:hover td {
   padding: 0.6rem 0.8rem;
   border-left: 3px solid var(--accent-font-dark, #ff4fd8);
   background-color: var(--highlight-bg, #14172a);
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
 }
 
 .notice.bad {
@@ -396,7 +436,7 @@ table.rows tr:hover td {
 
 .rail-card h2 {
   margin: 0 0 0.35rem;
-  font-size: 0.82rem;
+  font-size: var(--fs-sm);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   opacity: 0.7;
@@ -409,7 +449,7 @@ table.rows tr:hover td {
 
 .rail-note {
   margin: 0.4rem 0 0;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   line-height: 1.4;
   opacity: 0.8;
 }
@@ -424,7 +464,7 @@ table.rows tr:hover td {
   grid-template-columns: 1fr auto;
   gap: 0.1rem 0.5rem;
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
 }
 
 .counts dt {
@@ -440,7 +480,7 @@ table.rows tr:hover td {
 .shell-footer {
   border-top: 1px solid var(--accent-font-dark, #ff4fd8);
   padding: 0.5rem 1.25rem;
-  font-size: 0.75rem;
+  font-size: var(--fs-xs);
   opacity: 0.55;
 }
 
@@ -475,7 +515,7 @@ table.rows tr:hover td {
 
 .crumb {
   margin: 0 0 0.25rem;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
 }
 
 .crumb a {
@@ -488,7 +528,7 @@ table.rows tr:hover td {
   flex-wrap: wrap;
   gap: 0 0.75rem;
   margin: 0.35rem 0 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   opacity: 0.8;
 }
 
@@ -499,7 +539,7 @@ table.rows tr:hover td {
 
 .statline {
   margin: 0.75rem 0 0.25rem;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   opacity: 0.75;
 }
 
@@ -560,7 +600,7 @@ table.rows tr:hover td {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.15rem 1rem;
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
 }
 
 .fact dt {
@@ -577,7 +617,7 @@ table.rows tr:hover td {
 
 .fact-id {
   font-family: var(--shell-mono);
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   opacity: 0.7;
 }
 
@@ -586,7 +626,7 @@ table.rows tr:hover td {
   margin: 0;
   padding: 0.15rem 0 0.15rem 1rem;
   border-left: 1px solid var(--accent-font-dark, #ff4fd8);
-  font-size: 0.82rem;
+  font-size: var(--fs-sm);
   line-height: 1.7;
 }
 
@@ -610,7 +650,7 @@ table.rows tr:hover td {
 
 .cue .time {
   font-variant-numeric: tabular-nums;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
   line-height: 1.75;
   color: var(--accent-font-light);
   text-decoration: none;
@@ -642,13 +682,13 @@ mark {
 
 .desc summary {
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
   opacity: 0.8;
 }
 
 .desc p {
   white-space: pre-wrap;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
   line-height: 1.55;
 }
 
@@ -691,7 +731,7 @@ mark {
   align-items: baseline;
   gap: 0.3rem 0.75rem;
   margin: 0;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
 }
 
 .comment .who {
@@ -717,7 +757,7 @@ mark {
 
 .comment-body {
   margin: 0.3rem 0 0;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -728,7 +768,7 @@ mark {
 
 .replies summary {
   cursor: pointer;
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   opacity: 0.7;
 }
 
@@ -746,7 +786,7 @@ mark {
   display: flex;
   gap: 1rem;
   margin: 0.75rem 0 1rem;
-  font-size: 0.9rem;
+  font-size: var(--fs-base);
 }
 
 .tabs a {
@@ -763,11 +803,11 @@ mark {
 
 .filters .clear {
   align-self: center;
-  font-size: 0.85rem;
+  font-size: var(--fs-base);
 }
 
 .rail-note.small {
-  font-size: 0.8rem;
+  font-size: var(--fs-sm);
   opacity: 0.7;
 }
 

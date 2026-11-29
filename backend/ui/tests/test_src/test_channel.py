@@ -120,7 +120,7 @@ def test_the_form_posts_to_the_existing_transcribe_route(client, staff, archive)
 
     assert f'<form method="post" action="{WORDS_URL}">' in body
     assert "csrfmiddlewaretoken" in body
-    assert 'class="switch"' in body  # the same button the watch page uses
+    assert 'class="btn"' in body  # the same action button the watch page uses
 
 
 def test_the_page_offers_no_channel_level_queue_button(client, staff, archive):

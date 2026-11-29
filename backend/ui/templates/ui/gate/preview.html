@@ -95,7 +95,7 @@
   <form method="post" action="{{ post_url }}">
     {% csrf_token %}
     <input type="hidden" name="{{ field_name }}" value="{{ token }}" />
-    <button type="submit" class="switch">
+    <button type="submit" class="btn">
       {% if kind == 'delete' %}Remove it from the archive{% else %}Mark it ignore{% endif %}
     </button>
   </form>

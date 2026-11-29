@@ -31,6 +31,7 @@ from django.views import View
 from download.src import queue_page
 from download.src.auto import auto_download_enabled, set_auto_download
 from ui.src import catalog
+from ui.src import comments as comment_threads
 from ui.src import transcript as transcripts
 
 logger = logging.getLogger(__name__)
@@ -377,6 +378,13 @@ class VideoView(ShellView):
         else:
             state = catalog.asr_state(doc["youtube_id"])
 
+        # The thread is read-only and secondary: a failed read is a sentence below the
+        # words (R5), never a 500 that takes the transcript with it.
+        try:
+            comments = comment_threads.thread(video_id)
+        except catalog.Refused as refusal:
+            comments = {"rows": [], "error": str(refusal)}
+
         return render(
             request,
             "ui/video/page.html",
@@ -395,6 +403,8 @@ class VideoView(ShellView):
                 "playable": media_ok,
                 "media_size": media_size,
                 "state": state,
+                "comments": comments["rows"],
+                "comments_error": comments["error"],
                 "can_nominate": request.user.is_staff,
                 "back_to": request.get_full_path(),
             },

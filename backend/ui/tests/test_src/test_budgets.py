@@ -56,8 +56,13 @@ VIDEO_ID = "dQw4w9WgXcQ"
 #:                 pile is empty (see `test_an_empty_continue_page_costs_exactly_two_reads`);
 #:   * asr      -- one queue search plus one work-left count, two different indexes, both
 #:                 shown on the page as different numbers;
-#:   * video    -- one document get; the transcript read and the media check are disk,
-#:                 and `asr_state` is not asked when the document already has words.
+#:   * video    -- two document gets -- one for the video, one for its comment thread
+#:                 (`ta_comment/_doc/<id>`) -- plus, only when a thread actually came
+#:                 back, one `ta_config` read for the pane's sort and width, the same
+#:                 whole-document read the queue page already pays for its switch. A
+#:                 video with no comments still costs the one read it always did. The
+#:                 transcript read and the media check are disk, and `asr_state` is
+#:                 not asked when the document already has words.
 CEILINGS = {
     # measured 2,337 bytes and 3 reads; the row action added a form per row (a POST button,
     # a hidden querystring field and a CSRF token), and the filter selects became anchor
@@ -70,9 +75,12 @@ CEILINGS = {
     # measured 3,057 bytes and 1 read, and 3,276 by the time the nav and row actions had
     # settled. The shell then gained two things that ride on every page -- a favicon link and
     # the house mark (the section sign) in the header -- measured at 3,342 together, so 66
-    # bytes of it is the header, not this page. The ceiling moves by that much rather than
-    # pretending the header is free.
-    "find": {"gzip": 3_350, "reads": 1},
+    # bytes of it is the header, not this page. Dropping the nav's duplicate Queue crumb took
+    # it back to 3,326.
+    # The ceiling carries ~90 bytes of slack, not 24: gzip's output length moves by tens of
+    # bytes between zlib builds for byte-identical input, and a ceiling set just above one
+    # machine's measurement fails on another's. Nobody learns anything from that failure.
+    "find": {"gzip": 3_420, "reads": 1},
     # measured 2,378 bytes and 1 read, then 2,894 after the "Needs a transcript" column:
     # one number and one link per channel, from the sub-aggregation the page already fetched
     # (still 1 read). The growth is a column of facts, not a second query.
@@ -92,7 +100,10 @@ CEILINGS = {
     # The live number is the honest one to size the ceiling by -- its cues are real
     # auto-captions, two lines each, where the fixture's are one line -- so the ceiling is
     # set just above it rather than at the fixture's weight.
-    "video": {"gzip": 4_600, "reads": 1},
+    # Measured 3,185 bytes before the comment pane joined the page and 3,598 after it
+    # (a three-comment fixture with a reply, a like count and a linkified timecode in
+    # the thread and the description): +413, still under the live-page-sized ceiling.
+    "video": {"gzip": 4_600, "reads": 3},
     # measured 2,540 bytes. One search: a 50-row sample plus the channel terms aggregation
     # ride in the same request body, so the preview is one read however wide the selector.
     "curate": {"gzip": 2_800, "reads": 1},
@@ -100,6 +111,14 @@ CEILINGS = {
     # app's credentials, so they go round the wrapper rather than through it. Its one
     # unauthenticated ES request is the measurement, not a data read.
     "posture": {"gzip": 3_400, "reads": 0},
+    # Added when the words page gained its landing state (UI fixes #8): the page was not
+    # measured at all before, because with an empty q it refused with a 400 and carried
+    # no weight worth counting. It now renders a landing page, so it belongs here.
+    # Measured 2,563 bytes and 2 reads: one `ta_subtitle` ladder search for the query
+    # (measured with a real q, the way the page is actually loaded) plus the in-process
+    # coverage read (`ta_video` aggregation) every words page makes. The ceiling sits
+    # just above the measurement, like the others.
+    "words": {"gzip": 2_600, "reads": 2},
 }
 
 #: Every page together, gzipped, as one number. Individual ceilings stop a page from
@@ -109,9 +128,11 @@ CEILINGS = {
 #: content, not creep, and both are read-only screens an operator asks for by name.
 # Raised from 22,000 when the nav grew: Channels, Playlists, a real Settings link
 # (it used to be the bare string /settings) and a POST sign-out form that every page
-# carries. That is ~100 bytes a page on eight pages, measured, not assumed. The
-# budget still exists to catch a page that doubles; it is not a target to spend.
-TOTAL_GZIP_BUDGET = 24_000
+# carries. That is ~100 bytes a page on eight pages, measured, not assumed.
+# Raised from 24,000 by the measured 2,563 bytes of the words page when it joined this
+# file -- a landing state plus results (UI fixes #8), measured, not assumed. The budget
+# still exists to catch a page that doubles; it is not a target to spend.
+TOTAL_GZIP_BUDGET = 26_563
 
 PAGES = tuple(CEILINGS)
 
@@ -192,6 +213,46 @@ QUEUE_COUNTS = {
 #: `ui.src.find.search` -- 50 results out of 3,412.
 FIND_RESPONSE = {
     "hits": {"total": {"value": 3_412, "relation": "eq"}, "hits": _hits(50)},
+}
+
+#: `ui.src.words.read_index`'s answer: one page of moments from the caption index. The
+#: sources are the same shape the ladder shaper expects, and there are enough of them
+#: that the page renders a real table rather than an empty one.
+WORDS_RESPONSE = {
+    "hits": {
+        "total": {"value": 4_318, "relation": "gte"},
+        "hits": [
+            {
+                "_score": 4.2,
+                "_source": {
+                    "youtube_id": _video_id(n),
+                    "title": _title(n),
+                    "subtitle_channel": CHANNELS[n % len(CHANNELS)][1],
+                    "subtitle_channel_id": CHANNELS[n % len(CHANNELS)][0],
+                    "subtitle_line": f"{_title(n)}: the measurement that follows.",
+                    "subtitle_start": "00:12:34.500",
+                    "subtitle_end": "00:12:37.500",
+                    "subtitle_lang": "en",
+                    "subtitle_source": "asr",
+                    "subtitle_index": n,
+                },
+            }
+            for n in range(12)
+        ],
+    }
+}
+
+#: `common.src.coverage.fetch_coverage`'s answer for the words page's landing facts:
+#: how many of the archive's videos carry a caption track at all.
+COVERAGE_RESPONSE = {
+    "hits": {"total": {"value": 238_425}},
+    "aggregations": {
+        "captioned": {
+            "doc_count": 206_810,
+            "by_source": {"buckets": [{"key": "asr", "doc_count": 198_402}]},
+        },
+        "silent": {"doc_count": 31_615},
+    },
 }
 
 
@@ -326,8 +387,70 @@ VIDEO_DOC = {
 }
 
 #: `appsettings.src.config.AppConfig` -- the queue page reads the whole config document on
-#: every load just to render the state of one switch (`downloads.auto_download`).
-APP_CONFIG = {"_source": {"downloads": {"auto_download": True}}}
+#: every load just to render the state of one switch (`downloads.auto_download`), and the
+#: watch page reads it when its comment thread came back, to order and cut the pane.
+APP_CONFIG = {
+    "_source": {
+        "downloads": {
+            "auto_download": True,
+            "comment_max": "100,20,10,5",
+            "comment_sort": "top",
+        }
+    }
+}
+
+#: `ui.src.comments.thread`'s answer: one document per video, the flat list the
+#: downloader indexed -- two parents, one with a reply under it. The texts carry a
+#: timecode and a URL because the pane runs them through the linkifier, and the
+#: measured gzip should pay for what the page really renders.
+COMMENT_DOC = {
+    "_source": {
+        "youtube_id": VIDEO_ID,
+        "comment_channel_id": "UC_lathe",
+        "comment_last_refresh": 1_715_376_165,
+        "comment_comments": [
+            {
+                "comment_author": "Sloppy Mechanics",
+                "comment_author_id": "UC123",
+                "comment_author_is_uploader": True,
+                "comment_author_thumbnail": "https://yt3.ggpht.com/ytc/photo.jpg",
+                "comment_id": "c1",
+                "comment_is_favorited": False,
+                "comment_likecount": 12,
+                "comment_parent": "root",
+                "comment_text": "great point at 12:34 -- see http://example.com/tool",
+                "comment_time_text": "2024-05-10",
+                "comment_timestamp": 754,
+            },
+            {
+                "comment_author": "LatheFan",
+                "comment_author_id": "UC999",
+                "comment_author_is_uploader": False,
+                "comment_author_thumbnail": "https://yt3.ggpht.com/ytc/fan.jpg",
+                "comment_id": "c2",
+                "comment_is_favorited": False,
+                "comment_likecount": 0,
+                "comment_parent": "c1",
+                "comment_text": "mine reads <b>0:45</b> instead",
+                "comment_time_text": "2024-05-10 18:02",
+                "comment_timestamp": 45,
+            },
+            {
+                "comment_author": "Turnwright",
+                "comment_author_id": "UC777",
+                "comment_author_is_uploader": False,
+                "comment_author_thumbnail": "https://yt3.ggpht.com/ytc/other.jpg",
+                "comment_id": "c3",
+                "comment_is_favorited": False,
+                "comment_likecount": 4,
+                "comment_parent": "root",
+                "comment_text": "which cam did you use?",
+                "comment_time_text": "2024-05-11",
+                "comment_timestamp": 1_000_000,
+            },
+        ],
+    }
+}
 
 VTT = "WEBVTT\n\n" + "\n\n".join(
     f"00:{n // 60:02d}:{n % 60:02d}.000 --> 00:{n // 60:02d}:{(n % 60) + 3:02d}.000\n"
@@ -378,6 +501,10 @@ class FakeIndex:
             return _asr_queue_response(), 200
         if "/ta_config/_doc/appsettings" in url:
             return APP_CONFIG, 200
+        if "/ta_comment/_doc/" in url:
+            return COMMENT_DOC, 200
+        if "/ta_subtitle/_search" in url:
+            return WORDS_RESPONSE, 200
         if "/ta_video/_doc/" in url:
             return VIDEO_DOC, 200
         if "/ta_video/_search" in url:
@@ -388,6 +515,8 @@ class FakeIndex:
 def _video_answer(body: dict) -> dict:
     """Which `ta_video` question this body is, by the aggregation it carries."""
     aggs = body.get("aggs") or {}
+    if "captioned" in aggs:
+        return COVERAGE_RESPONSE
     if "channels" in aggs:
         return LIBRARY_RESPONSE
     if "no_transcript" in aggs:
@@ -466,6 +595,10 @@ def _address(page: str) -> str:
         # A search, not the empty box: the empty box issues no read at all, so it would
         # measure a page that is not the one people load.
         return reverse("ui:find") + "?q=cam+timing"
+    if page == "words":
+        # Same rule as find: the landing state makes one coverage read, but a words
+        # page people load carries a query, so the weight is measured with one.
+        return reverse("ui:words") + "?q=cam+timing"
     return reverse(f"ui:{page}")
 
 

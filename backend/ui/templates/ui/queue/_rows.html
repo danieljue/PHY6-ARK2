@@ -40,14 +40,14 @@
               <form method="post" action="{{ action_url }}">
                 {% csrf_token %}
                 <input type="hidden" name="qs" value="{{ self_qs }}" />
-                <button type="submit" class="switch" title="Sets this ignored row back to pending, then asks for a download run.">Download now</button>
+                <button type="submit" class="btn" title="Sets this ignored row back to pending, then asks for a download run.">Download now</button>
               </form>
             {% elif not row.status or row.status == 'pending' %}
               {% download_action_url row.youtube_id as action_url %}
               <form method="post" action="{{ action_url }}">
                 {% csrf_token %}
                 <input type="hidden" name="qs" value="{{ self_qs }}" />
-                <button type="submit" class="switch">Download now</button>
+                <button type="submit" class="btn">Download now</button>
               </form>
             {% endif %}
           </td>
