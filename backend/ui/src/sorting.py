@@ -150,7 +150,12 @@ def th_html(key: str, column: dict, now: dict | None, base_qs: str) -> str:
     default = column.get("default") or ("desc" if "desc" in links else "asc")
     href = html.escape(_href(base_qs, links[default]))
     attr = f' class="{html.escape(cls)}"' if cls else ""
-    return f'<th{attr}><a href="{href}">{label}</a></th>'
+    # A sortable heading that is not the current order has to look sortable. Muting the
+    # label to match the old non-sortable ones made every link invisible: the reader could
+    # not tell which headings had an order behind them, so nothing on the page advertised
+    # that it could be reordered at all. The pair of small arrows is the convention.
+    hint = '<span class="sort-hint" aria-hidden="true">\u2195</span>'
+    return f'<th{attr}><a href="{href}">{label} {hint}</a></th>'
 
 
 def current(sort: str, direction: str) -> dict:

@@ -395,14 +395,32 @@ table.rows tr:hover td {
 }
 
 /* Sortable headings (docs/UI-FIXES.md #3): the heading that is sorted shows its
-   direction; the arrow is aria-hidden because aria-sort on the <th> already says it.
-   Unsorted headings are links that sit as quietly as the old labels did. */
+   direction; the arrows are aria-hidden because aria-sort on the <th> already says it.
+   An unsorted *sortable* heading carries a muted pair of arrows, because sitting as
+   quietly as a non-sortable label made the links undiscoverable -- the page could be
+   reordered and nothing said so. */
 table.rows th a {
   color: inherit;
+  text-decoration: none;
 }
 
-table.rows th .sort-arrow {
+table.rows th a:hover,
+table.rows th a:focus-visible {
+  color: var(--accent-font-light, #58e8ff);
+  text-decoration: underline;
+}
+
+table.rows th .sort-arrow,
+table.rows th .sort-hint {
   font-size: var(--fs-xs);
+}
+
+table.rows th .sort-hint {
+  opacity: 0.35;
+}
+
+table.rows th a:hover .sort-hint {
+  opacity: 0.8;
 }
 
 table.rows th[aria-sort] {
