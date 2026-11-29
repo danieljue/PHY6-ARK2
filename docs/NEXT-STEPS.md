@@ -108,7 +108,7 @@ feature so no two packages could collide at import time.
 
 | package | deliverable | verified how |
 |---|---|---|
-| W4.1 transcript window | `?from=&size=` on the player (default 60, clamp 20–300); statline `cues 121-180 of 1,214`; earlier/later are plain links, absent at the ends; `?t=` still wins and says which window it chose | 1,200-cue page **2,520 B** gzipped (was 31,972 live); 19 tests incl. a walk from window 1 that reaches all 1,200 cues |
+| W4.1 transcript window | `?from=&size=` on the player (default 60, clamp 20–300); statline `cues 121-180 of 1,214`; earlier/later are plain links, absent at the ends; `?t=` still wins and says which window it chose | 1,200-cue fixture **2,520 B** gzipped; **live 31,972 → 4,420 B**; 19 tests incl. a walk from window 1 that reaches all 1,200 cues |
 | W4.2 numbers and links | `catalog.thousands()`; every count on `/v2/integrity/` grouped; drift and health rows link to the screen that uses that field | 12 tests; the href test parses every link out of the page and GETs it |
 | W4.5 `sleep_subtitles` live | the real options dict reads the configured value (clamp 0–30, default 3, coercion reported); the settings row is an input, not an inert note | 76 tests; `test_the_pause_changes_nothing_else_in_the_options` diffs the whole obs dict |
 
