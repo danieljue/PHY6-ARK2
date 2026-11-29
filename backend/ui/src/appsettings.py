@@ -37,6 +37,22 @@ _FORMAT = r"^[A-Za-z0-9 _+*/.,()\[\]<>!=\-]*$"
 _FORMAT_SORT = r"^[A-Za-z0-9,+_\-]*$"
 
 
+#: What a yt-dlp comment limit list may contain: the four comma separated numbers
+#: the extractor's youtube:max_comments argument takes, in the order comments.py
+#: splits them.
+_COMMENT_MAX = r"^[0-9]+(,[0-9]+)*$"
+#: What a language-code list may contain: yt-dlp subtitle selectors and the
+#: extractor language codes are comma separated tokens of letters, digits,
+#: hyphens, dots and the wildcards those selectors accept.
+_LANG_LIST = r"^[A-Za-z0-9\-_.]+(,[A-Za-z0-9\-_.]+)*$"
+#: What a download strategy name may contain: the names the strategy registry
+#: resolves are identifiers; anything else falls back at read time.
+_DL_ORDER = r"^[A-Za-z0-9_\-]*$"
+#: What a provider URL may contain: the proof-of-origin token provider is named
+#: by an http(s) base URL yt-dlp appends paths to.
+_URL = r"^https?://[^\s]+$"
+
+
 def _flag(text: str, raw: str) -> tuple[object, str | None]:
     if text.lower() in _ON:
         return True, None
@@ -79,6 +95,19 @@ def _one_of(choices: list[str], empty_ok: bool):
     return coerce
 
 
+def _api_choice_values(field: str) -> list[str]:
+    """The choices the API's downloads serializer carries for `field`, read live.
+
+    `comment_sort` and `subtitle_source` are ChoiceFields on
+    `AppConfigDownloadsSerializer`; reading the choices off the serializer is what
+    keeps this form refusing exactly the words the API refuses.
+    """
+    from appsettings.serializers import AppConfigDownloadsSerializer
+
+    field = AppConfigDownloadsSerializer().fields[field]
+    return [str(choice) for choice in getattr(field, "choices", [])]
+
+
 def _regex(pattern: str, what: str, empty_ok: bool):
     def coerce(text: str, raw: str) -> tuple[object, str | None]:
         if text == "":
@@ -100,11 +129,46 @@ def _regex(pattern: str, what: str, empty_ok: bool):
 APP_FIELDS: dict[str, list[tuple]] = {
     "downloads": [
         (
+            "dl_order",
+            _regex(_DL_ORDER, "download strategy name", True),
+            "text",
+            "Which download strategy picks the next video from the queue; a name the "
+            "strategy registry does not know falls back to upstream first-in-first-out.",
+        ),
+        (
             "auto_download",
             _flag,
             "checkbox",
             "May the scheduler start a download run by itself? A run a person starts "
             "is always allowed.",
+        ),
+        (
+            "sleep_requests",
+            _int_in(0, 60, True, "seconds"),
+            "number",
+            "The pause in seconds between requests inside a single video download; 0 "
+            "hurries every request.",
+        ),
+        (
+            "sleep_subtitles",
+            _int_in(0, 60, True, "seconds"),
+            "number",
+            "The pause in seconds after fetching a subtitle file before the next "
+            "request; 0 hurries.",
+        ),
+        (
+            "pause_one_in",
+            _int_in(0, 1000, True, "videos"),
+            "number",
+            "Roughly one request in this many gets an extra human-length pause, to "
+            "break up the request rhythm; 0 disables the pause.",
+        ),
+        (
+            "videos_per_hour",
+            _int_in(0, 10000, True, "videos"),
+            "number",
+            "The ceiling on videos started per hour across the queue; 0 means no "
+            "hourly ceiling.",
         ),
         (
             "limit_speed",
@@ -114,10 +178,95 @@ APP_FIELDS: dict[str, list[tuple]] = {
             "throttle itself.",
         ),
         (
+            "throttledratelimit",
+            _int_in(0, 1_000_000, True, "KB/s"),
+            "number",
+            "Restart a download that falls below this speed in KB/s rather than limp "
+            "on; left empty a slowed download is never restarted.",
+        ),
+        (
             "sleep_interval",
             _int_in(0, 3600, True, "seconds"),
             "number",
             "The pause in seconds between downloads; 0 downloads flat out.",
+        ),
+        (
+            "add_metadata",
+            _flag,
+            "checkbox",
+            "Have yt-dlp write the video metadata alongside the media when it "
+            "downloads.",
+        ),
+        (
+            "subtitle",
+            _regex(_LANG_LIST, "subtitle language list", True),
+            "text",
+            "Which subtitle languages to download, e.g. en or en,de; left empty no "
+            "subtitles are fetched.",
+        ),
+        (
+            "subtitle_source",
+            _one_of(_api_choice_values("subtitle_source"), True),
+            "select",
+            "Whether a subtitle track is taken from the captions the uploader "
+            "published or the ones YouTube auto-generates.",
+        ),
+        (
+            "subtitle_index",
+            _flag,
+            "checkbox",
+            "Index the downloaded subtitle text so subtitle lines are searchable in "
+            "the archive.",
+        ),
+        (
+            "comment_max",
+            _regex(_COMMENT_MAX, "comment limit list", True),
+            "text",
+            "How many comments to fetch per video as "
+            "max-comments,max-parents,max-replies,max-replies-per-thread; left empty "
+            "no comments are fetched.",
+        ),
+        (
+            "comment_sort",
+            _one_of(_api_choice_values("comment_sort"), True),
+            "select",
+            "Which end of the comment thread is fetched first when comments are "
+            "downloaded.",
+        ),
+        (
+            "cookie_import",
+            _flag,
+            "checkbox",
+            "Send the cookies imported on the downloads page with YouTube requests, "
+            "to reach age-gated and members-only videos the account can see.",
+        ),
+        (
+            "pot_provider_url",
+            _regex(_URL, "proof-of-origin provider URL", True),
+            "text",
+            "Where the proof-of-origin token provider yt-dlp talks to answers, e.g. "
+            "http://bgutil:8080; left empty the local default is tried.",
+        ),
+        (
+            "extractor_lang",
+            _regex(_LANG_LIST, "language code list", True),
+            "text",
+            "Ask YouTube for videos in these language codes (comma separated) even "
+            "when the page language differs.",
+        ),
+        (
+            "integrate_ryd",
+            _flag,
+            "checkbox",
+            "Fetch the dislike count from the Return YouTube Dislike API where it "
+            "answers.",
+        ),
+        (
+            "integrate_sponsorblock",
+            _flag,
+            "checkbox",
+            "Ask SponsorBlock for segment timestamps and store them with the indexed "
+            "video.",
         ),
         (
             "format",
@@ -149,6 +298,26 @@ APP_FIELDS: dict[str, list[tuple]] = {
             "number",
             "How many videos of each subscribed channel a subscription scan takes, "
             "newest first.",
+        ),
+        (
+            "live_channel_size",
+            _int_in(0, 1000, True, "videos"),
+            "number",
+            "How many of the live streams of a subscribed channel a scan takes; 0 "
+            "takes none.",
+        ),
+        (
+            "shorts_channel_size",
+            _int_in(0, 1000, True, "videos"),
+            "number",
+            "How many shorts of a subscribed channel a scan takes; 0 takes none.",
+        ),
+        (
+            "extract_flat",
+            _flag,
+            "checkbox",
+            "Have subscription scans list videos by id only, which is faster but "
+            "learns less about each video before the download decision.",
         ),
         (
             "playlist_size",
@@ -317,6 +486,7 @@ def app_rows(config: dict, overrides: dict[str, str] | None = None) -> list[dict
                     "kind": kind,
                     "value": shown,
                     "text": "" if shown is None else shown,
+                    "choices": SELECT_CHOICES.get(key, []),
                     "origin": f"config document ta_config/_doc/appsettings, "
                     f"key {section}.{key}",
                     "effect": effect,
@@ -359,4 +529,6 @@ SELECT_CHOICES: dict[str, list[str]] = {
     "view_style_downloads": ["grid", "list"],
     "view_style_playlist": ["grid", "list"],
     "file_size_unit": ["binary", "metric"],
+    "comment_sort": _api_choice_values("comment_sort"),
+    "subtitle_source": _api_choice_values("subtitle_source"),
 }

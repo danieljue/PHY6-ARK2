@@ -67,11 +67,31 @@ class AppConfigStub:
                 "format": None,
                 "format_sort": None,
                 "autodelete_days": None,
+                "dl_order": None,
+                "sleep_requests": 2,
+                "sleep_subtitles": 3,
+                "pause_one_in": 8,
+                "videos_per_hour": 12,
+                "throttledratelimit": None,
+                "add_metadata": False,
+                "subtitle": None,
+                "subtitle_source": None,
+                "subtitle_index": False,
+                "comment_max": None,
+                "comment_sort": "top",
+                "cookie_import": False,
+                "pot_provider_url": None,
+                "extractor_lang": None,
+                "integrate_ryd": False,
+                "integrate_sponsorblock": False,
             },
             "subscriptions": {
                 "channel_size": 50,
+                "live_channel_size": 50,
+                "shorts_channel_size": 50,
                 "playlist_size": 50,
                 "auto_start": False,
+                "extract_flat": False,
             },
             "application": {"enable_snapshot": True, "enable_cast": False},
         }
@@ -224,8 +244,17 @@ def test_a_valid_post_writes_through_the_api_path_and_round_trips(app_config, st
                 "format": "bestvideo[height<=720]+bestaudio",
                 "format_sort": "res,fps",
                 "autodelete_days": None,
+                "add_metadata": False,
+                "subtitle_index": False,
+                "cookie_import": False,
+                "integrate_ryd": False,
+                "integrate_sponsorblock": False,
             },
-            "subscriptions": {"channel_size": 75, "auto_start": True},
+            "subscriptions": {
+                "channel_size": 75,
+                "auto_start": True,
+                "extract_flat": False,
+            },
             "application": {"enable_snapshot": True, "enable_cast": False},
         }
     ]
@@ -282,10 +311,104 @@ def test_a_format_string_is_refused_when_it_is_not_one(app_config, staff):
 
 
 def test_an_unknown_key_is_refused_naming_itself(app_config, staff):
-    response = app_post(Client(), staff, {"sleep_subtitles": "7"})
+    response = app_post(Client(), staff, {"not_a_setting": "7"})
     assert response.status_code == 200
-    assert "sleep_subtitles" in response.content.decode()
+    assert "not_a_setting" in response.content.decode()
     assert AppConfigStub.recorded == []
+
+
+# --- the twenty ported keys, one valid and one refused write each ------------------
+
+#: (key, section, kind, a valid value, the value it must coerce to, an invalid
+#: value). One row per key the shell's port added to APP_FIELDS, so every key is
+#: held to the same two promises: a valid write lands in the config document, and
+#: an invalid write is refused with the value named.
+PORTED_KEY_CASES = [
+    ("live_channel_size", "subscriptions", "number", "25", 25, "1001"),
+    ("shorts_channel_size", "subscriptions", "number", "8", 8, "1001"),
+    ("extract_flat", "subscriptions", "checkbox", "on", True, "maybe"),
+    ("dl_order", "downloads", "text", "car", "car", "car; drop"),
+    ("sleep_requests", "downloads", "number", "5", 5, "61"),
+    ("sleep_subtitles", "downloads", "number", "7", 7, "61"),
+    ("pause_one_in", "downloads", "number", "12", 12, "1001"),
+    ("videos_per_hour", "downloads", "number", "20", 20, "10001"),
+    ("add_metadata", "downloads", "checkbox", "on", True, "maybe"),
+    ("subtitle", "downloads", "text", "en,de", "en,de", "en; rm -rf /"),
+    ("subtitle_source", "downloads", "select", "user", "user", "asr"),
+    ("subtitle_index", "downloads", "checkbox", "on", True, "maybe"),
+    ("comment_max", "downloads", "text", "10,20,0", "10,20,0", "ten"),
+    ("comment_sort", "downloads", "select", "new", "new", "middle"),
+    ("cookie_import", "downloads", "checkbox", "on", True, "maybe"),
+    (
+        "pot_provider_url",
+        "downloads",
+        "text",
+        "http://bgutil:8080",
+        "http://bgutil:8080",
+        "ftp://bgutil:8080",
+    ),
+    ("throttledratelimit", "downloads", "number", "250", 250, "-1"),
+    ("extractor_lang", "downloads", "text", "en,de", "en,de", "de; rm -rf /"),
+    ("integrate_ryd", "downloads", "checkbox", "on", True, "maybe"),
+    ("integrate_sponsorblock", "downloads", "checkbox", "on", True, "maybe"),
+]
+
+
+def _round_trip_holds(body: str, kind: str, key: str, value: str) -> bool:
+    """Whether the re-rendered form carries the value the write stored."""
+    if kind == "checkbox":
+        return re.search(rf'name="{key}" type="checkbox"\s+checked', body) is not None
+    if kind == "select":
+        return re.search(rf'value="{value}"\s+selected', body) is not None
+    return input_value(body, key, value)
+
+
+@pytest.mark.parametrize(
+    "case", PORTED_KEY_CASES, ids=[case[0] for case in PORTED_KEY_CASES]
+)
+def test_a_valid_write_lands_in_the_document(app_config, staff, case):
+    key, section, kind, valid_value, expected, _invalid = case
+    response = app_post(Client(), staff, {key: valid_value})
+    assert response.status_code == 302
+    assert AppConfigStub.recorded[0][section][key] == expected
+    assert app_config.config[section][key] == expected
+    body = app_get(Client(), staff).content.decode()
+    assert _round_trip_holds(body, kind, key, valid_value)
+
+
+@pytest.mark.parametrize(
+    "case", PORTED_KEY_CASES, ids=[case[0] for case in PORTED_KEY_CASES]
+)
+def test_an_invalid_write_is_refused_naming_the_value(app_config, staff, case):
+    key, section, _kind, _valid, _expected, invalid_value = case
+    before = dict(app_config.config[section])
+    response = app_post(Client(), staff, {key: invalid_value})
+    assert response.status_code == 200
+    body = response.content.decode()
+    assert "Nothing was saved" in body
+    assert invalid_value in body
+    assert app_config.config[section] == before
+    assert AppConfigStub.recorded == []
+
+
+def test_the_ported_choice_lists_come_from_the_api_serializer():
+    from appsettings.serializers import AppConfigDownloadsSerializer
+
+    downloads = AppConfigDownloadsSerializer()
+    for field in ("comment_sort", "subtitle_source"):
+        assert appsettings.SELECT_CHOICES[field] == [
+            str(choice) for choice in downloads.fields[field].choices
+        ]
+
+
+def test_every_application_key_exists_in_the_api_document():
+    from appsettings.serializers import AppConfigSerializer
+
+    serializer = AppConfigSerializer()
+    for section, fields in appsettings.APP_FIELDS.items():
+        api_fields = serializer.fields[section].fields
+        for key, *_rest in fields:
+            assert key in api_fields, f"{section}.{key} is not on the API"
 
 
 def test_a_non_staff_user_is_refused_on_both_verbs(app_config, django_user_model):

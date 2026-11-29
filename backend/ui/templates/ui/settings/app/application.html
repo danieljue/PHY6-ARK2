@@ -64,6 +64,18 @@
                 {{ item.key }}
               </label>
             </p>
+          {% elif item.kind == "select" %}
+            <p class="statline">
+              <label for="id_{{ item.key }}">{{ item.key }}</label>
+              <select id="id_{{ item.key }}" name="{{ item.key }}">
+                {% for choice in item.choices %}
+                  <option value="{{ choice }}"
+                          {% if item.text == choice %}selected{% endif %}>
+                    {{ choice }}
+                  </option>
+                {% endfor %}
+              </select>
+            </p>
           {% elif item.kind == "number" %}
             <p class="statline">
               <label for="id_{{ item.key }}">{{ item.key }}</label>
