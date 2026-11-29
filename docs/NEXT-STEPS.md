@@ -125,6 +125,32 @@ feature so no two packages could collide at import time.
    the "no template comment leaks onto the page" budget test caught it before it shipped, which is
    the whole point of that test.
 
+## Shipped in wave 4b — two findings closed with config, not code (2026-11-29)
+
+Both changes are in the stack's `.env` and compose file on the host, not in this tree, because
+they are deployment facts. Nothing in `backend/` changed; the image is untouched.
+
+| finding | what changed | proof |
+|---|---|---|
+| the broker answered `PING` with no password | `--requirepass ${REDIS_PASSWORD}` on `REDIS_ARGS`, `REDIS_PASSWORD` in the redis service, `REDIS_CON=redis://:${REDIS_PASSWORD}@127.0.0.1:6379` on both app tiers, and the healthcheck authenticates | `redis-cli ping` → **NOAUTH**; the app's own connection → `True`; `celery inspect ping` → **pong, 1 node online**; a dispatched task → consumed by the worker (`skipped: automatic downloads are off`) |
+| `TA_SECRET_KEY` unset, so sessions were signed with a key derived from the admin password | `TA_SECRET_KEY` generated on the host, added to `.env` and to both app tiers | a session minted under the **old** password-derived key → **302** (`SuspiciousSession`); one minted under the new key → **200**; `verify-exposure.sh` now says `ok TA_SECRET_KEY: set` |
+
+`verify-exposure.sh` exits **2** afterwards: no exposure, one known gap left (both app containers
+still run as root, which is blocked on deciding the ownership of a 47 TB media tree).
+
+**The one that would have bitten:** with `requirepass` set, the redis healthcheck's bare
+`redis-cli ping` answers `NOAUTH` and the container is *unhealthy forever* — a broker password
+implemented that way takes the stack down instead of hardening it. The healthcheck authenticates
+from the container's own environment (`$$REDIS_PASSWORD`, `--no-auth-warning`), and the compose
+file says why in a comment.
+
+**Rollback:** `cp .env.bak-20261129T110524Z .env && cp compose-v060-vpn.yaml.bak-20261129T110524Z
+compose-v060-vpn.yaml && docker compose -f compose-v060-vpn.yaml up -d redis9 ta ta-worker`.
+Rolling the session key back re-invalidates sessions a second time; roll the broker back only.
+
+**Everyone was logged out of the archive by the key rotation** — that is the intended effect, not
+a side effect, and it is the one time it is cheap.
+
 ## P0 — Wire the caption search that already exists into the shell
 
 **Done in wave 2** (`c0020545`) — live at `/v2/words/`, 207,099 of 238,456 videos reachable,

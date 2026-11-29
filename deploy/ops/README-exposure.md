@@ -14,12 +14,19 @@ Read-only. Asserts, one output line each, and exits non-zero when unmet:
    redis-cli PING` with no credentials must NOT answer PONG. If it does, that is
    a finding: the exact `--requirepass` line to add to `REDIS_ARGS` (plus the
    matching `REDIS_CON` change in both app tiers) is printed, and the run exits 1.
+   *Holds since 2026-11-29:* the broker answers `NOAUTH Authentication required.`,
+   the password lives in the stack `.env` as `REDIS_PASSWORD`, the healthcheck
+   authenticates (a bare `redis-cli ping` would have left the container unhealthy
+   forever), and a task dispatched from the web tier was consumed by the worker.
 5. **Web and worker do not run as root** (`docker exec <ct> id -u`). Today they
    DO — that is reported as a *hardening gap* (known, tracked), not an exposure,
-   and the run exits 2 rather than 1.
+   and the run exits 2 rather than 1. This is the last open gap.
 6. **TA_SECRET_KEY is set** in the running web container (prints set/unset only,
    never the value). Unset means sessions are signed with a key derived from the
    admin password — a hardening gap, exit 2.
+   *Holds since 2026-11-29:* set from the stack `.env`, and the rotation was proved
+   rather than assumed — a session minted under the old password-derived key now
+   answers 302, one minted under the new key answers 200.
 
 Exit codes:
 
@@ -31,8 +38,10 @@ Exit codes:
 | 3 | could not audit (no ssh target, docker unreachable) |
 
 Exposure wins over gap: a run with both an open broker and a root container
-exits 1. Use the exit code to track the container-hardening change (add
-`user: "1000:1000"` + set `TA_SECRET_KEY`) separately from closing the broker.
+exits 1. Use the exit code to track the container-hardening change (`user:
+"1000:1000"` on both app tiers, which needs the media tree's ownership decided
+first) separately from anything else. The broker password and the session key
+are both closed; the uid is what remains.
 
 Also reported (never failed):
 
