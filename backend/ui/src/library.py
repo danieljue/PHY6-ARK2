@@ -46,6 +46,18 @@ MAX_PAGE = 10_000
 SORTS = ("size", "biggest", "needs", "name", "newest")
 DEFAULT_SORT = "size"
 
+#: Sortable headings toggle a column (docs/UI-FIXES.md #3): each order names the
+#: direction it means by default -- biggest or most first for the four metric orders --
+#: and the other direction rides on the address as `?dir=`.
+DIRS = ("asc", "desc")
+DEFAULT_DIRS = {
+    "size": "desc",
+    "biggest": "desc",
+    "needs": "desc",
+    "name": "asc",
+    "newest": "desc",
+}
+
 #: Sort value -> the label a person reads in the order control.
 SORT_LABELS = (
     ("size", "archive size"),
@@ -75,6 +87,29 @@ _ORDER = {
     "name": [{"_count": "desc"}, {"_key": "asc"}],
 }
 
+#: The clause a toggle flips: the bucket's own order. The `_count`/`_key` tiebreakers
+#: that follow stay fixed, which is what keeps ties stable between pages in either
+#: direction.
+_FLIPPED = {
+    "size": "_count",
+    "biggest": "media_size_sum",
+    "needs": "without_transcript",
+    "newest": "newest",
+}
+
+
+def bucket_order(sort: str, direction: str = "desc") -> list:
+    """The aggregation's bucket order for one sort in one direction.
+
+    `name` is not here on purpose: it is one of the windowed orders (see `uses_window`)
+    whose buckets come back by size and are cut in Python, so a direction is not
+    something the cluster is asked for.
+    """
+    if sort not in _FLIPPED:
+        return list(_ORDER[sort])
+    flipped = [{_FLIPPED[sort]: direction}]
+    return flipped + list(_ORDER[sort][1:])
+
 
 def parse_params(query) -> dict:
     """The address as validated values, or ValueError carrying a sentence for the page.
@@ -98,9 +133,15 @@ def parse_params(query) -> dict:
     if page > MAX_PAGE:
         raise ValueError(f"page must be {MAX_PAGE} or less, not {page}")
 
+    dir_raw = (query.get("dir") or "").strip()
+    direction = dir_raw or DEFAULT_DIRS[sort]
+    if direction not in DIRS:
+        raise ValueError(f"unknown direction {dir_raw!r} (use asc or desc)")
+
     return {
         "page": page,
         "sort": sort,
+        "dir": direction,
         "needs": (query.get("needs") or "").strip() == "1",
     }
 
@@ -115,8 +156,13 @@ def uses_window(sort: str, needs: bool) -> bool:
     return needs or sort == "name"
 
 
-def body(sort: str = DEFAULT_SORT, needs: bool = False, page: int = 1) -> dict:
-    """The one search: every channel bucket with its counts, plus the archive totals.
+def body(
+    sort: str = DEFAULT_SORT,
+    needs: bool = False,
+    page: int = 1,
+    direction: str = "desc",
+) -> dict:
+    """The Elasticsearch body for the whole screen.
 
     Pure: same arguments, same dict. `size: 0` because no video document is wanted -- the
     aggregation is the answer.
@@ -145,7 +191,7 @@ def body(sort: str = DEFAULT_SORT, needs: bool = False, page: int = 1) -> dict:
                     "field": _FIELD,
                     "size": depth,
                     "min_doc_count": 1,
-                    "order": _ORDER[sort],
+                    "order": bucket_order(sort, direction),
                 },
                 "aggs": {
                     "with_transcript": {
@@ -176,10 +222,15 @@ def body(sort: str = DEFAULT_SORT, needs: bool = False, page: int = 1) -> dict:
     }
 
 
-def fetch(sort: str = DEFAULT_SORT, needs: bool = False, page: int = 1) -> dict:
+def fetch(
+    sort: str = DEFAULT_SORT,
+    needs: bool = False,
+    page: int = 1,
+    direction: str = "desc",
+) -> dict:
     """Ask the index and shape the answer. Raises Unavailable when it did not answer."""
     data, status = ElasticWrap(f"{VIDEO_INDEX}/_search").post(
-        body(sort=sort, needs=needs, page=page)
+        body(sort=sort, needs=needs, page=page, direction=direction)
     )
     if status != 200:
         raise Unavailable(f"the channel index did not answer (status {status})")

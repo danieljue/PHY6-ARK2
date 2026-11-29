@@ -1,0 +1,31 @@
+{% load ui %}
+{% comment %}
+  The thumbnail grid, shared by the two screens that list videos (find, channel).
+  Only ever drawn when the address asked for `?view=grid` (docs/UI-FIXES.md #5): every
+  <img> here points at i.ytimg.com, so each one tells Google the reader's IP and which
+  video they are looking at. That is why every image carries referrerpolicy="no-referrer"
+  and loading="lazy", why the default is the table, and why the toggle beside the choice
+  states the cost in words. A row without a thumbnail URL gets its initial, not a
+  broken-image glyph and not an empty box.
+{% endcomment %}
+<ul class="vid-grid">
+  {% for row in grid_rows %}
+    <li class="grid-item">
+      {% if row.thumb %}
+        <a class="grid-thumb" href="{% url 'ui:video' row.youtube_id %}">
+          <img src="{{ row.thumb }}" alt="" loading="lazy" referrerpolicy="no-referrer" />
+        </a>
+      {% else %}
+        <a class="grid-thumb grid-thumb-none" href="{% url 'ui:video' row.youtube_id %}" aria-hidden="true">{{ row.title|slice:":1" }}</a>
+      {% endif %}
+      <p class="grid-title">
+        <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title }}</a>
+      </p>
+      <p class="grid-meta">
+        {% if row.has_transcript %}<span class="badge">words</span>{% else %}<span class="badge ignore">no transcript</span>{% endif %}
+        {{ row.duration|default:"length unknown" }}
+        {{ row.date_downloaded|epochdate|default:"—" }}
+      </p>
+    </li>
+  {% endfor %}
+</ul>

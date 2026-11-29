@@ -81,8 +81,10 @@ def archive(monkeypatch):
     """The module's one index function, answering from a hand-written response."""
     calls = {"asked": [], "response": RESPONSE}
 
-    def fake_fetch(sort="size", needs=False, page=1):
-        calls["asked"].append({"sort": sort, "needs": needs, "page": page})
+    def fake_fetch(sort="size", needs=False, page=1, direction="desc"):
+        calls["asked"].append(
+            {"sort": sort, "needs": needs, "page": page, "direction": direction}
+        )
         shaped = library.channels(calls["response"])
         if not library.uses_window(sort, needs):
             # Elasticsearch pages these orders itself (`from`/`size` on the terms agg), so
@@ -224,12 +226,17 @@ def test_a_name_order_cannot_be_expressed_so_the_window_is_ordered_here():
 def test_a_size_in_the_address_is_not_read():
     params = library.parse_params({"size": "500", "page": "2", "sort": "needs"})
 
-    assert params == {"page": 2, "sort": "needs", "needs": False}
+    assert params == {"page": 2, "sort": "needs", "needs": False, "dir": "desc"}
     assert library.PAGE_SIZE == 50
 
 
 def test_the_defaults_are_page_one_sorted_by_size():
-    assert library.parse_params({}) == {"page": 1, "sort": "size", "needs": False}
+    assert library.parse_params({}) == {
+        "page": 1,
+        "sort": "size",
+        "needs": False,
+        "dir": "desc",
+    }
 
 
 def test_needs_is_a_flag():
@@ -385,7 +392,9 @@ def test_the_address_reaches_the_module_unchanged(client, staff, archive):
 
     client.get(reverse("ui:library") + "?sort=newest&page=2")
 
-    assert archive["asked"] == [{"sort": "newest", "needs": False, "page": 2}]
+    assert archive["asked"] == [
+        {"sort": "newest", "needs": False, "page": 2, "direction": "desc"}
+    ]
 
 
 def test_the_needs_filter_hides_channels_and_says_so(client, staff, archive):
@@ -443,7 +452,7 @@ def test_a_window_that_left_channels_behind_says_so(client, staff, archive):
 
 
 def test_an_unreachable_index_is_a_503_that_names_it(client, staff, monkeypatch):
-    def refuse(sort="size", needs=False, page=1):
+    def refuse(sort="size", needs=False, page=1, direction="desc"):
         raise library.Unavailable("the channel index did not answer (status 503)")
 
     monkeypatch.setattr(library, "fetch", refuse)

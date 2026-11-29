@@ -79,7 +79,14 @@ def archive(monkeypatch):
         },
     )
 
-    def fake_channel(channel_id, page=1, size=50, needs_transcript=False):
+    def fake_channel(
+        channel_id,
+        page=1,
+        size=50,
+        needs_transcript=False,
+        sort="added",
+        direction="desc",
+    ):
         return {"rows": list(ROWS), "total": 10, "page": page, "size": size, "pages": 3}
 
     monkeypatch.setattr(catalog, "channel", fake_channel)

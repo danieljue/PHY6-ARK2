@@ -6,6 +6,21 @@
 {% block main %}
   {% read_only as read_only_flag %}
   <div class="page-head">
+    {% comment %}
+      The avatar (docs/UI-FIXES.md #4): `channel_thumb_url` when the channel document
+      has one, the channel's initial when it does not -- never a broken-image glyph and
+      never an empty box. The thumbnail is usually YouTube-hosted, exactly like the
+      video thumbnails of deliverable 5, so it is rendered no-referrer and lazy; and it
+      is here only because this is the channel's own page. It is NOT sprinkled into
+      list rows, where dozens of avatars at once would leak the reader's IP to Google
+      on every screen.
+    {% endcomment %}
+    {% if channel_thumb %}
+      <img class="avatar" src="{{ channel_thumb }}" alt="" width="48" height="48"
+           loading="lazy" referrerpolicy="no-referrer" />
+    {% else %}
+      <span class="avatar avatar-letter" aria-hidden="true">{{ channel_initial }}</span>
+    {% endif %}
     <h1>{{ channel_name }}</h1>
     {% comment %}
       Story B1: the counts answer "what do I have", and the third one answers the question
@@ -24,14 +39,34 @@
     <a href="?needs=1" class="{% if needs %}on{% endif %}">Needs a transcript {{ facts.without_transcript }}</a>
   </p>
 
-  {% if listing.rows %}
+  <p class="view-toggle">
+    {% comment %}
+      The thumbnail view is opt-in and the toggle says what it costs every time it is
+      drawn (docs/UI-FIXES.md #5): a thumbnail URL points at i.ytimg.com, so rendering
+      one tells Google the reader's IP and which video they are looking at. The table --
+      the default -- asks nothing outside this server. The address carries ?view=grid,
+      so the choice is a link a reader can bookmark, not a client-side preference.
+    {% endcomment %}
+    View:
+    <a href="?{{ table_qs }}"{% if view != 'grid' %} class="on" aria-current="page"{% endif %}>table</a>
+    <a href="?{{ grid_qs }}"{% if view == 'grid' %} class="on" aria-current="page"{% endif %}>thumbnails</a>
+    <span class="row-note">
+      Thumbnails are fetched from i.ytimg.com: choosing them tells Google your IP
+      address and which video you are looking at. The table asks nothing outside this
+      server.
+    </span>
+  </p>
+
+  {% if view == 'grid' and listing.rows %}
+    {% include "ui/_grid.html" %}
+  {% elif listing.rows %}
     <table class="rows">
       <thead>
         <tr>
-          <th>Title</th>
-          <th class="col-len">Length</th>
-          <th class="col-len">Words</th>
-          <th class="col-added">Added</th>
+          {% sort_th sort_columns sort_now sort_base_qs 'title' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'length' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'words' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'added' %}
         </tr>
       </thead>
       <tbody>

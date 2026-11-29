@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 
 from django.shortcuts import render
-from ui.src import catalog, find
+from ui.src import catalog, find, sorting
 from ui.views import ShellView
 
 logger = logging.getLogger(__name__)
@@ -32,6 +32,10 @@ class FindView(ShellView):
         except ValueError as refusal:
             # 400, and the sentence names the value. Same shape as the queue's refusal.
             return _refused(request, str(refusal), 400)
+        try:
+            view = sorting.parse_view(request.GET)
+        except ValueError as refusal:
+            return _refused(request, str(refusal), 400)
 
         searching = (
             bool(params["terms"]) or params["has"] != "any" or params["type"] != "any"
@@ -41,7 +45,7 @@ class FindView(ShellView):
         if not searching:
             # An empty box is not a failed search: the page explains what can be searched
             # instead of running `match_all` and presenting the newest 50 as "results".
-            return _page(request, params, None, searching=False)
+            return _page(request, params, None, searching=False, view=view)
 
         try:
             result = find.search(params)
@@ -49,22 +53,40 @@ class FindView(ShellView):
             # Visible, not swallowed. R5: a broken index must not paint like zero hits.
             logger.warning(f"[ui] find refused: {refusal}")
             return _page(
-                request, params, None, searching=True, error=str(refusal), status=503
+                request,
+                params,
+                None,
+                searching=True,
+                error=str(refusal),
+                status=503,
+                view=view,
             )
 
-        return _page(request, params, result, searching=True)
+        return _page(request, params, result, searching=True, view=view)
 
 
-def _page(request, params, result, searching, error=None, status=200):
-    """One render for every state: results, zero hits, the empty box, and the failure."""
+def _page(request, params, result, searching, error=None, status=200, view="table"):
+    """One render for every state: results, zero hits, the empty box, and the failure.
+
+    `view` is the `?view=` gate (docs/UI-FIXES.md #5): table by default, grid opt-in.
+    The pager and toggle links carry it so a grid page two does not quietly fall back
+    to the table.
+    """
     prev_qs = next_qs = no_filter_qs = ""
     if result:
         page = result["page"]
-        prev_qs = find.query_string(params, page=max(1, page - 1))
-        next_qs = find.query_string(params, page=page + 1)
+        prev_qs = _with_view(find.query_string(params, page=max(1, page - 1)), view)
+        next_qs = _with_view(find.query_string(params, page=page + 1), view)
     if params["q"]:
         # Keep the words, drop the narrowing: the next useful action after zero hits.
         no_filter_qs = find.query_string(dict(params, has="any", type="any", page=1))
+
+    # The sortable headings. The address without the sort (page 1 of a fresh order):
+    # `query_string` leaves a None sort out, which is what a heading link re-asks.
+    base_qs = find.query_string(dict(params, sort=None, page=1))
+    now = sorting.legacy_current(params["sort"], sorting.FIND_COLUMNS)
+    table_qs = _with_view(base_qs, "table")
+    grid_qs = _with_view(base_qs, "grid")
 
     response = render(
         request,
@@ -82,11 +104,52 @@ def _page(request, params, result, searching, error=None, status=200):
             "prev_qs": prev_qs,
             "next_qs": next_qs,
             "no_filter_qs": no_filter_qs,
+            "view": view,
+            "table_qs": table_qs,
+            "grid_qs": grid_qs,
+            "grid_rows": _grid_rows(result),
+            "sort_columns": sorting.FIND_COLUMNS,
+            "sort_now": now,
+            "sort_base_qs": base_qs,
         },
     )
     if status != 200:
         response.status_code = status
     return response
+
+
+def _with_view(qs: str, view: str) -> str:
+    """An address that also names the view. `find.query_string` is not asked for it --
+    its grammar is the search -- so it is appended here, and left off in the table
+    state (the default) rather than written on every address."""
+    if view == "table":
+        return qs
+    return f"{qs}&view=grid" if qs else "view=grid"
+
+
+def _grid_rows(result: dict | None) -> list[dict]:
+    """The rows the grid prints, shaped once so the shared `_grid.html` partial does
+    not care which list fed it. Built only in the grid state; a `None` result (the
+    empty box, a failed search) is no grid at all."""
+    if not result:
+        return []
+    shaped = []
+    for row in result["rows"]:
+        shaped.append(
+            {
+                "youtube_id": row["youtube_id"],
+                "title": row["title"],
+                # Only read in the grid state; this is the whole privacy trade
+                # (docs/UI-FIXES.md #5) and the page says it beside the toggle.
+                "thumb": row.get("vid_thumb_url"),
+                "duration": row.get("duration_str")
+                or ("length unknown" if not row.get("duration") else None),
+                "size_text": row.get("size_text"),
+                "date_downloaded": row.get("date_downloaded"),
+                "has_transcript": row.get("has_transcript"),
+            }
+        )
+    return shaped
 
 
 def _refused(request, message: str, status: int):

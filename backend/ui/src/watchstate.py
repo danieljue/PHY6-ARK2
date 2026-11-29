@@ -67,6 +67,18 @@ TYPES = {
 
 TYPE_CHOICES = tuple(TYPES.items())
 
+#: Sortable headings (docs/UI-FIXES.md #3): the two columns this page can order are
+#: Length and Archived, both numbers on fields the index maps, and both toggle with
+#: `?sort=<key>&dir=<asc|desc>`. The default stays the order this screen has always
+#: been in -- newest download first -- so the pile a reader opens is the same pile.
+SORT_KEYS = {
+    "added": "date_downloaded",
+    "length": "player.duration",
+}
+DEFAULT_SORT = "added"
+DIRS = ("asc", "desc")
+DEFAULT_DIRS = {"added": "desc", "length": "desc"}
+
 #: What a row prints. `stats.view_count` is not shown; it is asked for because the row
 #: shape stays one list rather than two, the same convention `ui.src.find` follows.
 ROW_FIELDS = [
@@ -84,14 +96,30 @@ ROW_FIELDS = [
     "stats.view_count",
 ]
 
+
 #: `date_downloaded` ties are broken by id so paging is deterministic: without a
 #: tiebreaker two rows with the same date can swap places between pages, and a row is then
 #: either shown twice or missed. `missing: _last` keeps the 52 documents that predate a
 #: field in one place instead of dropping them off the list.
-SORT = [
-    {"date_downloaded": {"order": "desc", "missing": "_last"}},
-    {"youtube_id": {"order": "asc"}},
-]
+def sort_clauses(sort: str, direction: str) -> list:
+    """The order the pile is read in, ending on the same stable tiebreak in every shape.
+
+    The default shape -- `added` descending -- is exactly the `SORT` list this module
+    has always asked for, so a page with no sort in its address is byte-for-byte the
+    same request it was. `player.duration` declares `unmapped_type` for the same reason
+    `find.py` does: a document that never carried the field must not turn the request
+    into a 400 that reads as "nothing left".
+    """
+    field = SORT_KEYS[sort]
+    head = {field: {"order": direction, "missing": "_last"}}
+    if field == "player.duration":
+        head[field]["unmapped_type"] = "long"
+    return [
+        head,
+        {"date_downloaded": {"order": "desc", "missing": "_last"}},
+        {"youtube_id": {"order": "asc"}},
+    ]
+
 
 #: ASCII digits only: `int()` also accepts `1_0` (ten) and non-Latin numerals, and a page
 #: number that silently means something other than what it says is the same defect as a
@@ -131,7 +159,16 @@ def parse_params(query) -> dict:
             f"unknown video type {vid_type!r} (use any, videos, shorts or streams)"
         )
 
-    return {"page": page, "type": vid_type}
+    sort = _get(query, "sort") or DEFAULT_SORT
+    if sort not in SORT_KEYS:
+        raise ValueError(f"unknown sort {sort!r} (use one of {', '.join(SORT_KEYS)})")
+
+    dir_raw = _get(query, "dir")
+    direction = dir_raw or DEFAULT_DIRS[sort]
+    if direction not in DIRS:
+        raise ValueError(f"unknown direction {dir_raw!r} (use asc or desc)")
+
+    return {"page": page, "type": vid_type, "sort": sort, "dir": direction}
 
 
 def body(params: dict) -> dict:
@@ -160,7 +197,10 @@ def body(params: dict) -> dict:
         # "238,327" instead of approximating. The `gte` branch in `count_text` stays for the
         # day that setting changes.
         "track_total_hits": True,
-        "sort": SORT,
+        "sort": sort_clauses(
+            params.get("sort") or DEFAULT_SORT,
+            params.get("dir") or DEFAULT_DIRS[params.get("sort") or DEFAULT_SORT],
+        ),
         "_source": list(ROW_FIELDS),
         "query": {"bool": clause},
         # Asked in the same request, scoped by the same query: "of these, how many have no
@@ -357,6 +397,14 @@ def query_string(params: dict, page: int | None = None) -> str:
     pairs = []
     if params.get("type") and params["type"] != "any":
         pairs.append(("type", params["type"]))
+    sort = params.get("sort") or DEFAULT_SORT
+    if sort != DEFAULT_SORT:
+        pairs.append(("sort", sort))
+        # A non-default sort carries its direction with it, so a page two never
+        # quietly falls back to the order the address does not say.
+        direction = params.get("dir") or DEFAULT_DIRS[sort]
+        if direction != DEFAULT_DIRS[sort]:
+            pairs.append(("dir", direction))
 
     target = params.get("page", 1) if page is None else page
     if target and int(target) > 1:

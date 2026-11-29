@@ -39,13 +39,13 @@
     <table class="rows">
       <thead>
         <tr>
-          <th>Channel</th>
-          <th class="col-len">Videos</th>
-          <th class="col-len">Bytes</th>
-          <th class="col-len">Transcript</th>
-          <th class="col-len">Without</th>
-          <th class="col-len">Needs a transcript</th>
-          <th class="col-len">State</th>
+          {% sort_th sort_columns sort_now sort_base_qs 'channel' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'videos' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'bytes' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'with' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'without' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'needs' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'state' %}
         </tr>
       </thead>
       <tbody>

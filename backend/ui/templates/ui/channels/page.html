@@ -51,10 +51,10 @@
     <table class="rows">
       <thead>
         <tr>
-          <th>Channel</th>
-          <th class="col-len">Subscribers</th>
-          <th class="col-len">Videos here</th>
-          <th class="col-added">Last refreshed</th>
+          {% sort_th sort_columns sort_now sort_base_qs 'channel' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'subs' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'videos' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'refreshed' %}
         </tr>
       </thead>
       <tbody>

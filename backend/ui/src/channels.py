@@ -55,6 +55,12 @@ SORTS = {
 }
 SORT_CHOICES = tuple(SORTS.items())
 
+#: Sortable headings toggle a column (docs/UI-FIXES.md #3), so each sort names the
+#: direction it means by default and the other direction is `?dir=` on the address.
+#: `subs` and `videos` mean biggest first by default; a name means A-Z.
+DIRS = ("asc", "desc")
+DEFAULT_DIRS = {"name": "asc", "subs": "desc", "videos": "desc"}
+
 #: What a channel row needs. `channel_subscribed` is carried so the row can mark a
 #: subscription the archive holds; `channel_active` so a channel that is gone can be
 #: shown as gone rather than looking like the others.
@@ -108,7 +114,33 @@ def parse_params(query) -> dict:
     if sort not in SORTS:
         raise ValueError(f"unknown sort {sort!r} (use one of {', '.join(SORTS)})")
 
-    return {"sort": sort, "page": page}
+    dir_raw = _get(query, "dir")
+    direction = dir_raw or DEFAULT_DIRS[sort]
+    if direction not in DIRS:
+        raise ValueError(f"unknown direction {dir_raw!r} (use asc or desc)")
+
+    return {"sort": sort, "dir": direction, "page": page}
+
+
+def sort_clauses(sort: str, direction: str = "asc") -> list | None:
+    """The field sort for one sort value in one direction, or `None` for the video-count
+    sort (that one is an aggregation order, not a field sort).
+
+    `channel_name` is `text`, so its clause is the `.keyword` multifield in both
+    directions; the numeric sorts keep `missing: _last` so a channel that never recorded
+    a value stays at the end instead of vanishing.
+    """
+    if sort == "name":
+        return [
+            {"channel_name.keyword": {"order": direction}},
+            {"channel_id": {"order": "asc"}},
+        ]
+    if sort == "subs":
+        return [
+            {"channel_subs": {"order": direction, "missing": "_last"}},
+            {"channel_name.keyword": {"order": "asc"}},
+        ]
+    return None
 
 
 def body(params: dict) -> dict | None:
@@ -119,6 +151,7 @@ def body(params: dict) -> dict | None:
     """
     page = int(params.get("page") or 1)
     sort = params.get("sort") or DEFAULT_SORT
+    direction = params.get("dir") or DEFAULT_DIRS[sort]
     if sort not in SORT_CLAUSES:
         return None
     return {
@@ -126,25 +159,27 @@ def body(params: dict) -> dict | None:
         "size": PAGE_SIZE,
         "track_total_hits": True,
         "_source": list(CHANNEL_FIELDS),
-        "sort": SORT_CLAUSES[sort],
+        "sort": sort_clauses(sort, direction),
         "query": {"match_all": {}},
     }
 
 
-def _video_agg(ids: list[str] | None, bucket_size: int) -> dict:
+def _video_agg(
+    ids: list[str] | None, bucket_size: int, direction: str = "desc"
+) -> dict:
     """The body that counts videos per channel in `ta_video`.
 
     With `ids`, it is filtered to exactly those channels: the counts for the rows on
     the page, nothing else. With `ids=None`, it is the whole archive's buckets, which
-    is what the video-count sort paginates over.
+    is what the video-count sort paginates over; `direction` is that sort's toggle.
     """
     agg = {
         "terms": {
             "field": "channel.channel_id",
             "size": max(1, int(bucket_size)),
-            # Deterministic bucket order: doc_count desc, then the id, so two channels
-            # with the same count cannot swap places between pages.
-            "order": [{"_count": "desc"}, {"_key": "asc"}],
+            # Deterministic bucket order: doc_count in the asked direction, then the
+            # id, so two channels with the same count cannot swap places between pages.
+            "order": [{"_count": direction}, {"_key": "asc"}],
         }
     }
     result = {"size": 0, "aggs": {"per_channel": agg}}
@@ -225,6 +260,7 @@ def search(params: dict) -> dict:
     """
     page = int(params.get("page") or 1)
     sort = params.get("sort") or DEFAULT_SORT
+    direction = params.get("dir") or DEFAULT_DIRS[sort]
     offset = (page - 1) * PAGE_SIZE
 
     if sort == "videos":
@@ -232,7 +268,7 @@ def search(params: dict) -> dict:
         # buckets to reach this page, the page's slice, then those channels fetched.
         bucket_size = page * PAGE_SIZE
         data, status = ElasticWrap(f"{VIDEO_INDEX}/_search").post(
-            _video_agg(None, bucket_size)
+            _video_agg(None, bucket_size, direction)
         )
         if status != 200:
             raise Unavailable(
@@ -294,10 +330,15 @@ def query_string(params: dict, page: int | None = None) -> str:
     name order and every non-default state is visible in the address.
     """
     sort = params.get("sort") or DEFAULT_SORT
+    direction = params.get("dir") or DEFAULT_DIRS[sort]
     page = page if page is not None else int(params.get("page") or 1)
     qs = {}
     if sort != DEFAULT_SORT:
         qs["sort"] = sort
+    # A direction is on the address only when it is not the one the sort already
+    # means, so a bare `/v2/channels/` stays bare.
+    if direction != DEFAULT_DIRS[sort]:
+        qs["dir"] = direction
     if page != 1:
         qs["page"] = page
     return urlencode(qs)

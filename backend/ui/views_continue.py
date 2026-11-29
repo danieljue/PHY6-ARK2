@@ -21,7 +21,7 @@ from __future__ import annotations
 import logging
 
 from django.shortcuts import render
-from ui.src import catalog, watchstate
+from ui.src import catalog, sorting, watchstate
 from ui.views import ShellView
 
 logger = logging.getLogger(__name__)
@@ -80,6 +80,18 @@ class ContinueView(ShellView):
                 ),
                 "next_qs": watchstate.query_string(params, page=listing["page"] + 1),
                 "first_qs": watchstate.query_string(params, page=1),
+                # The sortable headings (docs/UI-FIXES.md #3); the base is the pile with
+                # its order and page taken out, which is what a heading link re-asks.
+                "sort_columns": sorting.CONTINUE_COLUMNS,
+                "sort_now": sorting.current(params["sort"], params["dir"]),
+                "sort_base_qs": watchstate.query_string(
+                    dict(
+                        params,
+                        sort=watchstate.DEFAULT_SORT,
+                        dir=watchstate.DEFAULT_DIRS[watchstate.DEFAULT_SORT],
+                        page=1,
+                    )
+                ),
             },
         )
 

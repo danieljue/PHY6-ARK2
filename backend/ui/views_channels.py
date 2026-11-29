@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 
 from django.shortcuts import render
-from ui.src import catalog, channels
+from ui.src import catalog, channels, sorting
 from ui.views import ShellView
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,10 @@ def _page(request, params, result, error=None, status=200):
         prev_qs = channels.query_string(params, page=max(1, page - 1))
         next_qs = channels.query_string(params, page=page + 1)
 
+    # The sortable headings (docs/UI-FIXES.md #3). `base_qs` is this page's address with
+    # the sort, the direction and the page taken out -- what a heading link re-asks for
+    # its own order, from page 1.
+    base_qs = channels.query_string({"page": 1})
     response = render(
         request,
         "ui/channels/page.html",
@@ -61,6 +65,12 @@ def _page(request, params, result, error=None, status=200):
             "page_size": channels.PAGE_SIZE,
             "prev_qs": prev_qs,
             "next_qs": next_qs,
+            "sort_columns": sorting.CHANNELS_COLUMNS,
+            "sort_now": sorting.current(
+                params["sort"],
+                params["dir"] or channels.DEFAULT_DIRS[params["sort"]],
+            ),
+            "sort_base_qs": base_qs,
         },
     )
     if status != 200:

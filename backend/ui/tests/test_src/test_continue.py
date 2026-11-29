@@ -176,7 +176,12 @@ def test_an_unknown_type_is_refused_by_name():
 
 
 def test_no_page_and_no_type_is_page_one_of_everything():
-    assert watchstate.parse_params({}) == {"page": 1, "type": "any"}
+    assert watchstate.parse_params({}) == {
+        "page": 1,
+        "type": "any",
+        "sort": "added",
+        "dir": "desc",
+    }
 
 
 def test_a_floor_is_said_as_a_floor_and_unknown_stays_unknown():
@@ -352,7 +357,12 @@ def test_the_type_filter_reaches_the_query(client, staff, pile):
 
     client.get(reverse("ui:continue") + "?type=shorts")
 
-    assert pile["params"][-1] == {"page": 1, "type": "shorts"}
+    assert pile["params"][-1] == {
+        "page": 1,
+        "type": "shorts",
+        "sort": "added",
+        "dir": "desc",
+    }
 
 
 def test_paging_links_carry_the_type_and_the_next_page(client, staff, pile):

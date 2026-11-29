@@ -5,9 +5,27 @@ always the same three cases: seconds, minutes, hours.
 """
 
 from django import template
-from ui.src import seatbelt, timecode
+from django.utils.safestring import mark_safe
+from ui.src import seatbelt, sorting, timecode
 
 register = template.Library()
+
+
+@register.simple_tag
+def sort_th(columns, now, base_qs, key: str) -> str:
+    """One `<th>` of a list table: sortable where the server can sort it.
+
+    Built once, here, because seven hand-written sort-link blocks would drift within a
+    month (docs/UI-FIXES.md #3). `columns` is the page's column spec (`ui.src.sorting`),
+    `now` the column and direction currently sorted or `None`, and `base_qs` the page's
+    address without the sort, the direction and the page number. The sorted column shows
+    its arrow and carries `aria-sort`; the others carry nothing; a column with no
+    server-side order renders a plain label, never a link that does nothing.
+    """
+    column = (columns or {}).get(key)
+    if column is None:
+        raise ValueError(f"no such column in the page's sort spec: {key!r}")
+    return mark_safe(sorting.th_html(key, column, now, base_qs))
 
 
 @register.simple_tag

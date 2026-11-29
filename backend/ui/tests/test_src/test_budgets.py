@@ -71,6 +71,9 @@ CEILINGS = {
     # ask: one dropdown per control, refreshed on change): the selects and their aria
     # labels plus the one shared script tag (ui/enhance.js) the behaviour needs. The
     # chips' per-option URLs are gone, so the growth is the script link, not options.
+    # Measured 3,050 after the table headings became sortable (docs/UI-FIXES.md #3): four
+    # headings, three of them links that carry the queue's own sort values in the
+    # address. No second query -- the sort the page already honours.
     "queue": {"gzip": 3_100, "reads": 3},
     # measured 3,057 bytes and 1 read, and 3,276 by the time the nav and row actions had
     # settled. The shell then gained two things that ride on every page -- a favicon link and
@@ -80,14 +83,29 @@ CEILINGS = {
     # The ceiling carries ~90 bytes of slack, not 24: gzip's output length moves by tens of
     # bytes between zlib builds for byte-identical input, and a ceiling set just above one
     # machine's measurement fails on another's. Nobody learns anything from that failure.
-    "find": {"gzip": 3_420, "reads": 1},
+    # Measured 3,538 after the headings became sortable (docs/UI-FIXES.md #3): three
+    # heading links (Added toggles through find's own newest/oldest values, Length and
+    # Size carry their one supported direction) plus the view toggle with its privacy
+    # copy (docs/UI-FIXES.md #5), which is on the page in both states so the trade is
+    # stated before the reader chooses. The grid itself adds nothing to this default
+    # measurement: no thumbnail URL is rendered unless the address asks for ?view=grid.
+    # Ceiling raised to 3,560 -- above the measurement, same slack rule as before.
+    "find": {"gzip": 3_560, "reads": 1},
     # measured 2,378 bytes and 1 read, then 2,894 after the "Needs a transcript" column:
     # one number and one link per channel, from the sub-aggregation the page already fetched
     # (still 1 read). The growth is a column of facts, not a second query.
     # measured 3,098 after the nav gained Channels, Playlists, Settings and sign-out
+    # Measured 3,165 after the headings became sortable (docs/UI-FIXES.md #3): Bytes and
+    # Without toggle (asc/desc both real, `?dir=` on the address), Videos links to its
+    # count order; the Channel name stays a label because this page's name order is a
+    # windowed one it cannot honestly serve as a link.
     "library": {"gzip": 3_200, "reads": 1},
     # measured 2,633 bytes and 1 read
     # measured 2,883 (same nav growth)
+    # Measured 2,978 after the headings became sortable (docs/UI-FIXES.md #3): Length
+    # and Archived toggle, both directions real on fields the index maps; Title and
+    # Channel stay labels -- this pile is one must_not search and neither column has an
+    # order the module offers.
     "continue": {"gzip": 3_000, "reads": 1},
     # measured 2,409 bytes and 2 reads
     # measured 2,733 (same nav growth, on the smallest page -- +133 is proportionally big)
@@ -132,7 +150,10 @@ CEILINGS = {
 # Raised from 24,000 by the measured 2,563 bytes of the words page when it joined this
 # file -- a landing state plus results (UI fixes #8), measured, not assumed. The budget
 # still exists to catch a page that doubles; it is not a target to spend.
-TOTAL_GZIP_BUDGET = 26_563
+# Raised from 26,563 to 26,800 by the measured growth of the sortable headings
+# (docs/UI-FIXES.md #3): find +~200 (heading links plus the view toggle's privacy
+# copy), library +67, continue +95, queue +93. Measured together at 26,725.
+TOTAL_GZIP_BUDGET = 26_800
 
 PAGES = tuple(CEILINGS)
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 
 from django.shortcuts import render
-from ui.src import library
+from ui.src import library, sorting
 from ui.src.catalog import Unavailable
 from ui.views import ShellView
 
@@ -34,7 +34,10 @@ class LibraryView(ShellView):
 
         try:
             totals = library.fetch(
-                sort=params["sort"], needs=params["needs"], page=params["page"]
+                sort=params["sort"],
+                needs=params["needs"],
+                page=params["page"],
+                direction=params["dir"],
             )
         except Unavailable as problem:
             logger.warning(f"[ui] library index did not answer: {problem}")
@@ -75,6 +78,13 @@ class LibraryView(ShellView):
                 "needs_qs": _query(params, needs=True, page=1),
                 "prev_qs": _query(params, page=max(1, page["page"] - 1)),
                 "next_qs": _query(params, page=min(pages, page["page"] + 1)),
+                # The sortable headings (docs/UI-FIXES.md #3); the base is this page's
+                # address with the sort, the direction and the page taken out.
+                "sort_columns": sorting.LIBRARY_COLUMNS,
+                "sort_now": sorting.current(params["sort"], params["dir"]),
+                "sort_base_qs": _query(
+                    params, sort=library.DEFAULT_SORT, dir=None, page=1
+                ),
             },
         )
 
@@ -92,13 +102,22 @@ def _counted(totals: dict, rows: list, params: dict, windowed: bool) -> int:
 
 
 def _query(params: dict, **overrides) -> str:
-    """The address of this list with some keys replaced, defaults left out."""
+    """The address of this list with some keys replaced, defaults left out.
+
+    The direction rides on the address only when it is not the one the sort already
+    means, so a bare default order stays bare.
+    """
     merged = {**params, **overrides}
     parts = []
     if merged.get("needs"):
         parts.append("needs=1")
     if merged.get("sort") and merged["sort"] != library.DEFAULT_SORT:
         parts.append(f"sort={merged['sort']}")
+    direction = merged.get("dir")
+    if direction and direction != library.DEFAULT_DIRS.get(
+        merged.get("sort") or library.DEFAULT_SORT
+    ):
+        parts.append(f"dir={direction}")
     if merged.get("page", 1) != 1:
         parts.append(f"page={merged['page']}")
     return "&".join(parts)

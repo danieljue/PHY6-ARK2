@@ -110,7 +110,14 @@ def archive(monkeypatch):
         },
     )
 
-    def fake_channel(channel_id, page=1, size=50, needs_transcript=False):
+    def fake_channel(
+        channel_id,
+        page=1,
+        size=50,
+        needs_transcript=False,
+        sort="added",
+        direction="desc",
+    ):
         calls["channel"].append((channel_id, page, size, needs_transcript))
         rows = [
             {

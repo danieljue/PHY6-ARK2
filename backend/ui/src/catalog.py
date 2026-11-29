@@ -55,7 +55,20 @@ CHANNEL_ROW_FIELDS = [
     "date_downloaded",
     "published",
     "channel.channel_name",
+    # Carried only so `?view=grid` can offer it (docs/UI-FIXES.md #5); it points at
+    # i.ytimg.com, so the grid that renders it is opt-in and nothing else reads it.
+    "vid_thumb_url",
 ]
+
+#: Sortable headings on a channel's table (docs/UI-FIXES.md #3): the two numeric
+#: columns it shows. Title and Words stay labels -- a title order would need a keyword
+#: subfield this page does not ask for, and Words is a badge, not an order.
+CHANNEL_SORTS = {
+    "added": "date added",
+    "length": "length",
+}
+CHANNEL_DIRS = ("asc", "desc")
+CHANNEL_DEFAULT_DIRS = {"added": "desc", "length": "desc"}
 
 
 def thousands(n) -> str:
@@ -143,6 +156,8 @@ def _rows(hits: list) -> list[dict]:
                 "duration_str": player.get("duration_str"),
                 "date_downloaded": doc.get("date_downloaded"),
                 "published": doc.get("published"),
+                # YouTube-hosted; only the opt-in grid reads it (docs/UI-FIXES.md #5).
+                "vid_thumb_url": doc.get("vid_thumb_url") or None,
                 "has_transcript": bool(doc.get("subtitles")),
                 "channel_name": (doc.get("channel") or {}).get("channel_name"),
             }
@@ -151,16 +166,34 @@ def _rows(hits: list) -> list[dict]:
 
 
 def channel(
-    channel_id: str, page: int = 1, size: int = 50, needs_transcript: bool = False
+    channel_id: str,
+    page: int = 1,
+    size: int = 50,
+    needs_transcript: bool = False,
+    sort: str = "added",
+    direction: str = "desc",
 ) -> dict:
-    """One page of a channel's videos, newest download first.
+    """One page of a channel's videos, newest download first by default.
 
     `needs_transcript=True` is the curation question from story B1: what did I keep that
     still has no words, so I can walk the list and nominate the ones that matter.
+
+    `sort`/`direction` are the sortable headings' vocabulary (`CHANNEL_SORTS`); the
+    default pair is byte-for-byte the request this page has always made, and a value
+    outside the lists is refused by name, the same way the address parsers refuse one.
     """
     channel_id = _require_id(channel_id, "channel")
     page = max(1, int(page))
     size = max(1, min(int(size), 200))
+    if sort not in CHANNEL_SORTS:
+        raise Refused(f"unknown sort {sort!r} (use one of {', '.join(CHANNEL_SORTS)})")
+    if direction not in CHANNEL_DIRS:
+        raise Refused(f"unknown direction {direction!r} (use asc or desc)")
+
+    field = "date_downloaded" if sort == "added" else "player.duration"
+    head = {"order": direction, "missing": "_last"}
+    if field == "player.duration":
+        head["unmapped_type"] = "long"
 
     must: list[dict] = [{"term": {"channel.channel_id": channel_id}}]
     if needs_transcript:
@@ -170,7 +203,11 @@ def channel(
         "from": (page - 1) * size,
         "size": size,
         "track_total_hits": True,
-        "sort": [{"date_downloaded": {"order": "desc", "missing": "_last"}}],
+        "sort": [
+            {field: head},
+            {"date_downloaded": {"order": "desc", "missing": "_last"}},
+            {"youtube_id": {"order": "asc"}},
+        ],
         "_source": CHANNEL_ROW_FIELDS,
         "query": {"bool": {"must": must}},
     }
@@ -188,6 +225,36 @@ def channel(
         "page": page,
         "size": size,
         "pages": max(1, -(-total // size)),
+    }
+
+
+def channel_doc(channel_id: str) -> dict:
+    """The channel's own document from `ta_channel`, for the facts only it carries.
+
+    `channel_thumb_url` lives there, not on the videos (docs/UI-FIXES.md #4). A channel
+    the index has never answered for is `{}`, not an error: the page's counts come from
+    `ta_video` and stand on their own, so a missing channel document costs the page its
+    avatar, not its facts.
+    """
+    channel_id = _require_id(channel_id, "channel")
+    body = {
+        "size": 1,
+        "query": {"term": {"channel_id": channel_id}},
+        "_source": ["channel_id", "channel_name", "channel_thumb_url"],
+    }
+    data, status = ElasticWrap("ta_channel/_search").post(body)
+    if status != 200:
+        raise Unavailable(f"the channel index did not answer (status {status})")
+    hits = ((data or {}).get("hits") or {}).get("hits") or []
+    if not hits:
+        return {}
+    doc = hits[0].get("_source") or {}
+    return {
+        "channel_id": doc.get("channel_id") or channel_id,
+        "channel_name": doc.get("channel_name") or None,
+        # Usually YouTube-hosted, like the video thumbnails: the page renders it with
+        # referrerpolicy="no-referrer" and never inside a list of many.
+        "thumb_url": doc.get("channel_thumb_url") or None,
     }
 
 

@@ -144,15 +144,37 @@
       · {{ result.rows|length }} on this page
     </p>
 
+    <p class="view-toggle">
+      {% comment %}
+        The thumbnail view is opt-in, and the toggle says what it costs every time it is
+        drawn (docs/UI-FIXES.md #5): a thumbnail URL points at i.ytimg.com, so rendering
+        one tells Google the reader's IP and which video they are looking at. The table
+        -- the default -- asks nothing outside this server. The address carries
+        ?view=grid, so the choice is a link a reader can bookmark, not a client-side
+        preference.
+      {% endcomment %}
+      View:
+      <a href="?{{ table_qs }}"{% if view != 'grid' %} class="on" aria-current="page"{% endif %}>table</a>
+      <a href="?{{ grid_qs }}"{% if view == 'grid' %} class="on" aria-current="page"{% endif %}>thumbnails</a>
+      <span class="row-note">
+        Thumbnails are fetched from i.ytimg.com: choosing them tells Google your IP
+        address and which video you are looking at. The table asks nothing outside this
+        server.
+      </span>
+    </p>
+
+    {% if view == 'grid' and result.rows %}
+      {% include "ui/_grid.html" %}
+    {% else %}
     <table class="rows">
       <thead>
         <tr>
-          <th class="col-status">Words</th>
-          <th>Title</th>
-          <th class="col-channel">Channel</th>
-          <th class="col-len">Length</th>
-          <th class="col-len">Size</th>
-          <th class="col-added">Added</th>
+          {% sort_th sort_columns sort_now sort_base_qs 'words' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'title' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'channel' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'duration' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'size' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'added' %}
         </tr>
       </thead>
       <tbody>
@@ -189,6 +211,7 @@
         {% endfor %}
       </tbody>
     </table>
+    {% endif %}{# view == 'grid' ? _grid.html : the table above #}
 
     <nav class="pager">
       {% if result.page > 1 %}

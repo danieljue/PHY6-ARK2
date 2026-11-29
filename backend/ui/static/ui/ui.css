@@ -394,6 +394,119 @@ table.rows tr:hover td {
   font-weight: 500;
 }
 
+/* Sortable headings (docs/UI-FIXES.md #3): the heading that is sorted shows its
+   direction; the arrow is aria-hidden because aria-sort on the <th> already says it.
+   Unsorted headings are links that sit as quietly as the old labels did. */
+table.rows th a {
+  color: inherit;
+}
+
+table.rows th .sort-arrow {
+  font-size: var(--fs-xs);
+}
+
+table.rows th[aria-sort] {
+  opacity: 1;
+}
+
+/* The channel avatar (docs/UI-FIXES.md #4): the channel's own page only, never a list
+   row -- a page of rows would ask Google for the reader's IP dozens of times. */
+.avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.avatar-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--highlight-bg, #14172a);
+  border: 1px solid var(--accent-font-dark, #ff4fd8);
+  color: var(--accent-font-light, #58e8ff);
+  font-size: var(--fs-lead);
+  font-weight: 600;
+}
+
+/* The thumbnail grid (docs/UI-FIXES.md #5), opt-in via ?view=grid. The type scale
+   above is the only sizes this uses -- nothing new is invented for the grid. */
+.view-toggle {
+  margin: 0.5rem 0 0.25rem;
+  font-size: var(--fs-base);
+}
+
+.view-toggle .row-note {
+  display: block;
+}
+
+.view-toggle a {
+  padding: 0.15rem 0.45rem;
+  border: 1px solid var(--accent-font-dark, #ff4fd8);
+  border-radius: 3px;
+}
+
+.view-toggle a.on {
+  background-color: var(--accent-font-dark, #ff4fd8);
+  color: var(--main-bg, #0b0d17);
+  font-weight: 600;
+}
+
+.vid-grid {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--gap);
+}
+
+.grid-item {
+  min-width: 0;
+}
+
+.grid-thumb {
+  display: block;
+  aspect-ratio: 16 / 9;
+  background: var(--highlight-bg, #14172a);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.grid-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A row with no thumbnail URL gets its initial, never a broken-image glyph and never
+   an empty box -- the same rule the channel avatar follows. */
+.grid-thumb-none {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-font-light, #58e8ff);
+  font-size: var(--fs-h2);
+  font-weight: 600;
+}
+
+.grid-title {
+  margin: 0.35rem 0 0;
+  font-size: var(--fs-base);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.grid-meta {
+  margin: 0.15rem 0 0;
+  font-size: var(--fs-sm);
+  opacity: 0.75;
+}
+
 .row-note {
   font-size: var(--fs-sm);
   opacity: 0.6;

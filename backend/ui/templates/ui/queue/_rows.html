@@ -1,15 +1,22 @@
 {% load ui %}
+{% comment %}
+  The sortable headings (docs/UI-FIXES.md #3) come from the one widget
+  (`templatetags/ui.py: sort_th`), not hand-written here: the queue's sort values
+  already name a direction (`added-newest`, `length-shortest`), so the headings map
+  onto them and Status and Start -- columns the queue's grammar has no order for --
+  stay plain labels.
+{% endcomment %}
 {% load queue_chips %}
 {% if page.rows %}
   <table class="rows">
     <thead>
       <tr>
-        <th class="col-status">Status</th>
-        <th>Title</th>
-        <th class="col-channel">Channel</th>
-        <th class="col-len">Length</th>
-        <th class="col-added">Added</th>
-        <th>Start</th>
+        {% sort_th sort_columns sort_now sort_base_qs 'status' %}
+        {% sort_th sort_columns sort_now sort_base_qs 'title' %}
+        {% sort_th sort_columns sort_now sort_base_qs 'channel' %}
+        {% sort_th sort_columns sort_now sort_base_qs 'length' %}
+        {% sort_th sort_columns sort_now sort_base_qs 'added' %}
+        {% sort_th sort_columns sort_now sort_base_qs 'start' %}
       </tr>
     </thead>
     <tbody>

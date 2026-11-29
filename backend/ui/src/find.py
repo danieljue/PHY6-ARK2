@@ -91,6 +91,10 @@ RESULT_FIELDS = [
     "channel.channel_id",
     "channel.channel_name",
     "stats.view_count",
+    # Carried only so `?view=grid` can offer it (docs/UI-FIXES.md #5): the URL is never
+    # asked for it and it changes nothing about the query. The grid is opt-in exactly
+    # because this field points at i.ytimg.com.
+    "vid_thumb_url",
 ]
 
 #: The fields the study names, title first. `multi_match` + `best_fields` + `operator: and`
@@ -457,6 +461,9 @@ def rows(hits) -> list[dict]:
                 "vid_type": doc.get("vid_type") or "videos",
                 "duration": player.get("duration"),
                 "duration_str": player.get("duration_str"),
+                # YouTube-hosted (i.ytimg.com): the grid is the only reader, and it is
+                # opt-in per docs/UI-FIXES.md #5 for exactly that reason.
+                "vid_thumb_url": doc.get("vid_thumb_url") or None,
                 "media_size": doc.get("media_size"),
                 # One formatter for both screens; `None` reads "unknown", not "0 B".
                 "size_text": human_size(doc.get("media_size")),

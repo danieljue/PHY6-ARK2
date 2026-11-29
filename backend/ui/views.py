@@ -32,6 +32,7 @@ from download.src import queue_page
 from download.src.auto import auto_download_enabled, set_auto_download
 from ui.src import catalog
 from ui.src import comments as comment_threads
+from ui.src import sorting
 from ui.src import transcript as transcripts
 
 logger = logging.getLogger(__name__)
@@ -195,6 +196,14 @@ class QueueView(ShellView):
                     params, page=min(page["pages"], page["page"] + 1)
                 ),
                 "self_qs": _query_string(params),
+                # The sortable headings (docs/UI-FIXES.md #3). The queue's sort values
+                # already name a direction (`added-newest`), so the widget maps onto
+                # them and there is no `dir` parameter to carry.
+                "sort_columns": sorting.QUEUE_COLUMNS,
+                "sort_now": sorting.legacy_current(
+                    params["sort"], sorting.QUEUE_COLUMNS
+                ),
+                "sort_base_qs": _query_string(params, sort="", page=1),
             },
         )
 
@@ -487,22 +496,34 @@ class ChannelView(ShellView):
         size = _int_param(request.GET.get("size"), 50, 1, 200)
         if page is None or size is None:
             return _refused(request, "page and size must be whole numbers", 400)
+        try:
+            view = sorting.parse_view(request.GET)
+        except ValueError as refusal:
+            return _refused(request, str(refusal), 400)
+
+        # The sortable headings' vocabulary (docs/UI-FIXES.md #3). The default pair is
+        # the order this page has always been in; a value outside it is refused by
+        # name, the same way find refuses a sort it does not have.
+        sort, direction, order_problem = _channel_order(request)
+        if order_problem:
+            return _refused(request, order_problem, 400)
 
         try:
             facts = catalog.channel_facts(channel_id)
             listing = catalog.channel(
-                channel_id, page=page, size=size, needs_transcript=needs
+                channel_id,
+                page=page,
+                size=size,
+                needs_transcript=needs,
+                sort=sort,
+                direction=direction,
             )
         except catalog.NotFound as refusal:
             return _refused(request, str(refusal), 404)
         except catalog.Refused as refusal:
             return _refused(request, str(refusal), 400)
 
-        name = channel_id
-        for row in listing["rows"]:
-            if row.get("channel_name"):
-                name = row["channel_name"]
-                break
+        name, thumb, initial = _channel_identity(channel_id, listing)
 
         return render(
             request,
@@ -510,20 +531,118 @@ class ChannelView(ShellView):
             {
                 "channel_id": channel_id,
                 "channel_name": name,
+                # The avatar (docs/UI-FIXES.md #4): the URL when the channel document
+                # has one, otherwise the initial -- never a broken-image glyph.
+                "channel_thumb": thumb,
+                "channel_initial": initial,
                 "facts": facts,
                 "listing": listing,
                 "needs": needs,
-                "prev_qs": _channel_qs(needs, max(1, listing["page"] - 1)),
-                "next_qs": _channel_qs(
-                    needs, min(listing["pages"], listing["page"] + 1)
+                "prev_qs": _channel_qs(
+                    needs, max(1, listing["page"] - 1), sort, direction, view
                 ),
+                "next_qs": _channel_qs(
+                    needs,
+                    min(listing["pages"], listing["page"] + 1),
+                    sort,
+                    direction,
+                    view,
+                ),
+                # The grid is opt-in and its cost is stated beside the toggle; the
+                # grid rows are shaped once so the shared partial does not care which
+                # list fed it.
+                "view": view,
+                "table_qs": _channel_qs(needs, 1, sort, direction, "table"),
+                "grid_qs": _channel_qs(needs, 1, sort, direction, "grid"),
+                "grid_rows": _channel_grid_rows(listing),
+                "sort_columns": sorting.VIDEO_COLUMNS,
+                "sort_now": sorting.current(sort, direction),
+                "sort_base_qs": _channel_qs(needs, 1, "added", "desc", view),
             },
         )
 
 
-def _channel_qs(needs: bool, page: int) -> str:
-    """A channel page address that carries its filter, so the filter survives paging."""
-    return f"?needs=1&page={page}" if needs else f"?page={page}"
+def _channel_identity(channel_id: str, listing: dict) -> tuple[str, str | None, str]:
+    """The name, the avatar URL, and the initial the channel page renders.
+
+    The avatar (docs/UI-FIXES.md #4) is one image, on the channel's own page, and never
+    in a list of many -- it is usually YouTube-hosted, like the video thumbnails, so the
+    template renders it no-referrer and lazy. The page's facts come from `ta_video` and
+    stand on their own, so an avatar read that fails for any reason (unavailable index,
+    unreachable cluster) costs the page its image, not its counts or its rows.
+    """
+    name = channel_id
+    for row in listing["rows"]:
+        if row.get("channel_name"):
+            name = row["channel_name"]
+            break
+
+    try:
+        doc = catalog.channel_doc(channel_id)
+    except Exception as problem:  # noqa: BLE001 - the avatar is decoration
+        logger.warning(f"[ui] channel page avatar unknown: {problem}")
+        doc = {}
+    name = doc.get("channel_name") or name
+    thumb = doc.get("thumb_url")
+    return name, thumb, (name or channel_id)[:1].upper()
+
+
+def _channel_order(request) -> tuple[str, str, str | None]:
+    """The channel page's `sort`/`dir` pair, validated, or the sentence that refuses it.
+
+    The vocabulary is `catalog.CHANNEL_SORTS`/`CHANNEL_DIRS`; the default pair is the
+    order this page has always been in. A value the page cannot honour is refused BY
+    NAME with a 400 rather than substituted, the convention `find.parse_params` set.
+    """
+    sort = (request.GET.get("sort") or "added").strip()
+    if sort not in catalog.CHANNEL_SORTS:
+        return (
+            sort,
+            "desc",
+            f"unknown sort {sort!r} (use one of {', '.join(catalog.CHANNEL_SORTS)})",
+        )
+    dir_raw = (request.GET.get("dir") or "").strip()
+    direction = dir_raw or catalog.CHANNEL_DEFAULT_DIRS[sort]
+    if direction not in catalog.CHANNEL_DIRS:
+        return sort, direction, f"unknown direction {dir_raw!r} (use asc or desc)"
+    return sort, direction, None
+
+
+def _channel_qs(needs: bool, page: int, sort: str, direction: str, view: str) -> str:
+    """A channel page address that carries its filter, its order and its view, so none
+    of them is lost to paging."""
+    pairs = []
+    if needs:
+        pairs.append("needs=1")
+    if sort != "added":
+        pairs.append(f"sort={sort}")
+    if direction != catalog.CHANNEL_DEFAULT_DIRS[sort]:
+        pairs.append(f"dir={direction}")
+    if view != "table":
+        pairs.append(f"view={view}")
+    if page != 1:
+        pairs.append(f"page={page}")
+    return "&".join(pairs)
+
+
+def _channel_grid_rows(listing: dict) -> list[dict]:
+    """The listing's rows shaped for `ui/_grid.html`, only read in the grid state."""
+    shaped = []
+    for row in listing["rows"]:
+        shaped.append(
+            {
+                "youtube_id": row["youtube_id"],
+                "title": row["title"],
+                # YouTube-hosted; the opt-in gate and the toggle copy are the whole
+                # privacy story (docs/UI-FIXES.md #5).
+                "thumb": row.get("vid_thumb_url"),
+                "duration": row.get("duration_str"),
+                "size_text": None,
+                "date_downloaded": row.get("date_downloaded"),
+                "has_transcript": row.get("has_transcript"),
+            }
+        )
+    return shaped
 
 
 def _refused(request, message: str, status: int, doc: dict | None = None):

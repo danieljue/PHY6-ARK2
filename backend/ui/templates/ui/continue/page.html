@@ -66,11 +66,11 @@
     <table class="rows">
       <thead>
         <tr>
-          <th>Title</th>
-          <th class="col-channel">Channel</th>
-          <th class="col-len">Length</th>
-          <th class="col-added">Archived</th>
-          <th class="col-status">Words</th>
+          {% sort_th sort_columns sort_now sort_base_qs 'title' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'channel' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'length' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'added' %}
+          {% sort_th sort_columns sort_now sort_base_qs 'words' %}
         </tr>
       </thead>
       <tbody>
