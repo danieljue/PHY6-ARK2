@@ -113,9 +113,17 @@ trap cleanup EXIT
 # into a disposable image derived from the app image.
 if ! ssh "$SSH_HOST" "$DK image inspect '$GATE_IMAGE' >/dev/null 2>&1"; then
     echo "gate: building $GATE_IMAGE once (test tooling on top of $IMAGE)"
-    printf 'FROM %s\nRUN pip install --no-cache-dir pytest pytest-django "black==26.10.1" flake8\n' \
+    printf 'FROM %s\nRUN pip install --no-cache-dir pytest pytest-django pytest-xdist "black==26.10.1" flake8\n' \
         "$IMAGE" | ssh "$SSH_HOST" "$DK build -q -t '$GATE_IMAGE' -" >/dev/null || {
         echo "gate: could not build $GATE_IMAGE" >&2
+        exit 3
+    }
+elif ! ssh "$SSH_HOST" "$DK run --rm '$GATE_IMAGE' python -c 'import xdist' >/dev/null 2>&1"; then
+    # Image exists but predates pytest-xdist: rebuild it on top, same recipe.
+    echo "gate: rebuilding $GATE_IMAGE to add pytest-xdist"
+    printf 'FROM %s\nRUN pip install --no-cache-dir pytest pytest-django pytest-xdist "black==26.10.1" flake8\n' \
+        "$IMAGE" | ssh "$SSH_HOST" "$DK build -q -t '$GATE_IMAGE' -" >/dev/null || {
+        echo "gate: could not rebuild $GATE_IMAGE" >&2
         exit 3
     }
 fi
@@ -123,7 +131,7 @@ fi
 # --- stage the tree ---------------------------------------------------------------------
 # CRLF is the normal state of a Windows checkout; the tools count \r and report phantom
 # findings. Normalised once here rather than eighteen times in the tests.
-tar -cf - backend pytest.ini .flake8 2>/dev/null | ssh "$SSH_HOST" "
+tar --exclude='__pycache__' --exclude='*.pyc' -cf - backend pytest.ini .flake8 2>/dev/null | ssh "$SSH_HOST" "
   set -e
   tar -xf - -C '$STAGE'
   find '$STAGE' -name '*.py' -print0 | xargs -0 -r sed -i 's/\r\$//'
@@ -142,19 +150,47 @@ fi
 
 # --user is the point: the container writes into the stage as the ssh user, so the result is
 # owned by a person rather than by root, and removing it needs no privilege at all. --tmpfs
-# gives Django's sqlite and anything else a private writable /tmp; PYTHONDONTWRITEBYTECODE
-# and -p no:cacheprovider keep the source tree itself untouched.
+# gives Django's sqlite and anything else a private writable /tmp (sized for a full xdist
+# run of ~72 workers); PYTHONDONTWRITEBYTECODE and -p no:cacheprovider keep the source tree
+# itself untouched.
+#
+# pytest-xdist is fail-open: when it is importable the suite runs `-n auto`, otherwise
+# serial. The mode is printed either way. The import check runs remotely and its dollars
+# are escaped, so it is the CONTAINER's python that answers, never the local one.
+#
+# Exit status: pytest/black/flake8 each run to a file first, so the pipe into tail cannot
+# eat the exit code (dash has no PIPESTATUS). The gate fails if any of the three did.
 ssh "$SSH_HOST" "$DK run --rm --user '$RUN_UID:$RUN_GID' \
-  --tmpfs /tmp:rw,size=256m \
+  --tmpfs /tmp:rw,size=512m \
   -e HOME=/tmp -e TMPDIR=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
   -v '$STAGE':/src -w /src \
   '$GATE_IMAGE' sh -c '
+    if python -c \"import xdist\" >/dev/null 2>&1; then
+        XDARGS=\"-n auto\"; MODE=\"pytest-xdist (-n auto)\"
+    else
+        XDARGS=\"\"; MODE=\"serial (pytest-xdist not importable)\"
+    fi
+    echo \"gate: mode: \$MODE\"
     # --tb=no -rf makes pytest print the failed test names and their one-line reasons in
     # its own short summary, so no grep is needed inside this quoted ssh block. The old
     # line ended in tail -12, which kept the count and threw the names away: a run
     # reporting 27 failures showed eleven of them.
-    python -m pytest -q -p no:cacheprovider $PYARGS --tb=no -rf 2>&1 | tail -200
+    python -m pytest -q -p no:cacheprovider \$XDARGS $PYARGS --tb=no -rf > /tmp/pytest.out 2>&1
+    PY_EXIT=\$?
+    tail -200 /tmp/pytest.out
     echo --- lint ---
-    black --check -q -l 88 $LINT; echo \"black exit: \$?\"
-    flake8 $LINT; echo \"flake8 exit: \$?\"
+    black --check -q -l 88 $LINT > /tmp/black.out 2>&1
+    BK_EXIT=\$?
+    cat /tmp/black.out
+    echo \"black exit: \$BK_EXIT\"
+    flake8 $LINT > /tmp/flake8.out 2>&1
+    FL_EXIT=\$?
+    cat /tmp/flake8.out
+    echo \"flake8 exit: \$FL_EXIT\"
+    if [ \$PY_EXIT -eq 0 ] && [ \$BK_EXIT -eq 0 ] && [ \$FL_EXIT -eq 0 ]; then
+        echo \"gate: PASS\"
+    else
+        echo \"gate: FAIL (pytest=\$PY_EXIT black=\$BK_EXIT flake8=\$FL_EXIT)\"
+        exit 1
+    fi
   '"
