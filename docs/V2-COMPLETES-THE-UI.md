@@ -112,6 +112,23 @@ Two things are genuinely client-side today:
 Nice-to-haves that are lost and not worth a script: playback-speed menu (native in Chrome/Edge,
 missing in Safari), autoplay-next, mini-player, theatre mode, hotkeys beyond the native set.
 
+#### How more JS would be added, if it ever is
+
+`backend/ui/static/ui/enhance.js` is the working example, and its constraints are the contract
+for anything that follows it: **no build step** (a plain ES module loaded as written — no npm, no
+bundler, no lockfile, so there is no version to drift), **no client state and no rendering**
+(every URL and token comes from the DOM the server rendered; the script only reports facts), and
+**inert unless invited** (it returns immediately unless the page carries the data attributes).
+Measured: 3,038 bytes raw, 1,524 gzipped, against 154 KB of SPA JavaScript.
+
+The guard against it becoming a framework is `test_enhance.py`, not discipline: a second template
+gaining a `<script>` fails the build, as does the file passing 6 KB raw / 2 KB gzipped, importing
+anything, or touching `innerHTML` or web storage.
+
+Verified against the live stack rather than in principle: the page renders one script and a CSRF
+token, the static file answers 200 as `text/javascript`, a POST **without** the token is refused
+with 403, and the same POST **with** the token the page rendered records the position.
+
 
 ---
 
