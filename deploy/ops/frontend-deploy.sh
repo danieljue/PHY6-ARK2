@@ -91,28 +91,42 @@ say "bundle $BUNDLE  css ${CSSREF:-none}  index.html sha256 ${IDX_SHA:0:16}…"
 [ "$DRY" = 1 ] && { say "--dry-run: stopping before any write"; exit 0; }
 
 # ------------------------------------------------------- 3. stage on target ---
-STAGE="$STACK/.frontend-staging"
-say "uploading dist to $HOST:$STAGE"
-ssh "$HOST" "sudo rm -rf '$STAGE' && sudo mkdir -p '$STAGE'"
-tar -cf - -C "$DIST" . | ssh "$HOST" "sudo tar -xf - -C '$STAGE'"
-ssh "$HOST" "sudo chmod -R a+rX '$STAGE'; sudo test -s '$STAGE/index.html'" \
-  || die "staging upload incomplete"
+# Staged in a directory the ssh user owns, created by mktemp. Nothing here runs as root, so
+# nothing here can delete anything on the host: the worst outcome of a bug in this section is
+# a stray directory in $HOME. The old version did `sudo rm -rf` twice on a fixed path before
+# uploading into it, which meant every deploy ran a recursive delete as root on a path built
+# from a variable.
+case "$LIVE_DIR" in
+    ""|"/"|*..*) die "refusing to deploy: LIVE_DIR is '$LIVE_DIR'" ;;
+esac
+REMOTE_HOME=$(ssh "$HOST" 'printf %s "$HOME"') || die "cannot read \$HOME on $HOST"
+STAGE=$(ssh "$HOST" "mktemp -d '$REMOTE_HOME/.fe-stage.XXXXXX'") || die "cannot create a stage"
+case "$STAGE" in
+    "$REMOTE_HOME"/.fe-stage.??????) : ;;
+    *) die "refusing an unexpected stage path: $STAGE" ;;
+esac
+say "uploading dist to $HOST:$STAGE (as $(whoami), not root)"
+tar -cf - -C "$DIST" . | ssh "$HOST" "tar -xf - -C '$STAGE'" || die "upload failed"
+ssh "$HOST" "test -s '$STAGE/index.html'" || die "staging upload incomplete"
 
 # ------------------------------------------------------------- 4. install ---
-# Assets first (additive, immutable filenames), index.html last (atomic rename).
+# Assets first (additive, immutable filenames), index.html last (atomic rename). This is the
+# only section that needs root, because $LIVE_DIR belongs to root; it writes and renames, and
+# it deletes nothing. Every path is explicit -- no globs, no recursive delete.
 say "installing into $LIVE_DIR"
 ssh "$HOST" "set -e
-  sudo mkdir -p '$LIVE_DIR'/assets
+  sudo -n mkdir -p '$LIVE_DIR'/assets
   for d in assets css img font favicon; do
     [ -d '$STAGE'/\$d ] || continue
-    sudo mkdir -p '$LIVE_DIR'/\$d
-    sudo cp -a '$STAGE'/\$d/. '$LIVE_DIR'/\$d/
+    sudo -n mkdir -p '$LIVE_DIR'/\$d
+    sudo -n cp -R '$STAGE'/\$d/. '$LIVE_DIR'/\$d/
   done
-  sudo touch '$LIVE_DIR/$SENTINEL'          # marks 'this dir is the mount'
-  sudo cp -a '$STAGE/index.html' '$LIVE_DIR/.index.html.new'
-  sudo mv -f '$LIVE_DIR/.index.html.new' '$LIVE_DIR/index.html'
-  sudo chmod -R a+rX '$LIVE_DIR'
-  sudo rm -rf '$STAGE'/*"
+  sudo -n touch '$LIVE_DIR/$SENTINEL'          # marks 'this dir is the mount'
+  sudo -n cp '$STAGE/index.html' '$LIVE_DIR/.index.html.new'
+  sudo -n mv -f '$LIVE_DIR/.index.html.new' '$LIVE_DIR/index.html'
+  sudo -n chmod -R a+rX '$LIVE_DIR'"
+# The stage is ours, so removing it needs no privilege and touches nothing else.
+ssh "$HOST" "rm -rf -- '$STAGE'" || say "warning: could not remove $STAGE"
 
 # Is the bind mount live on the running container? If not, mirror into it.
 MOUNTED=$(ssh "$HOST" "sudo docker exec '$CONTAINER' test -f /app/static/$SENTINEL && echo yes || echo no")
@@ -149,11 +163,26 @@ say "OK: index.html -> $BUNDLE, all referenced assets 200"
 # --------------------------------------------------------------- 6. prune ---
 if [ "$DO_PRUNE" = 1 ]; then
   say "pruning unreferenced hashed assets older than 7 days"
-  ssh "$HOST" "sudo sh -c '
-    keep=\$(grep -oE \"index\\.[A-Za-z0-9_-]+\\.(js|css)\" '$LIVE_DIR/index.html' | tr \"\\n\" \" \")
-    find '$LIVE_DIR/assets' -maxdepth 1 -type f -mtime +7 | while read -r f; do
-      b=\$(basename \"\$f\"); case \" \$keep \" in *\" \$b \"*) ;; *) echo \"  prune \$b\"; rm -f \"\$f\";; esac
-    done'"
+  # The keep-list is read as the ssh user (the live dir is world-readable by design), so the
+  # decision about what to delete is made without privilege. Only the unlink itself is root,
+  # one explicit path at a time -- no glob, no find -delete, no sh -c wrapper to hide it in.
+  keep=$(ssh "$HOST" "grep -oE 'index\.[A-Za-z0-9_-]+\.(js|css)' '$LIVE_DIR/index.html' | tr '\n' ' '")
+  # An empty keep-list means the grep found nothing: the index did not parse, and pruning
+  # would then delete every asset the site is serving. Refuse.
+  [ -n "$keep" ] || die "prune refused: could not read the bundle list from index.html"
+  stale=$(ssh "$HOST" "find '$LIVE_DIR/assets' -maxdepth 1 -type f -mtime +7")
+  for f in $stale; do
+    b=${f##*/}
+    case " $keep " in
+      *" $b "*) ;;
+      *)
+        say "  prune $b"
+        #  privilege-audit: allow one explicit unlink of a stale asset; the keep-list above
+        #  decides what is spared, and an unreadable index refuses the whole prune
+        ssh "$HOST" "sudo -n rm -f -- '$f'" || say "  ! could not remove $b"  # privilege-audit: allow
+        ;;
+    esac
+  done
 else
   say "keeping superseded bundles (open tabs keep working); use --prune to drop >7d old ones"
 fi
