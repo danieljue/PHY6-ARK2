@@ -556,3 +556,34 @@ def test_the_media_row_works_whether_it_is_handed_a_path_or_a_function():
         assert "/youtube" in media["how"]
 
     assert stat_calls == ["/youtube", "/youtube"]
+
+
+def test_the_real_wiring_produces_no_signature_error():
+    """Pair the view's actual callables with rows() -- the test the stubs could not be.
+
+    Four separate defects in this package were signature mismatches between a probe and the
+    function the view hands it: a zero-arg getter called with a name, a path passed where a
+    callable was wanted, a callable passed where a path was wanted, and a zero-arg stat called
+    with a path. Each one rendered a row as "unknown" while every classification test passed,
+    because those tests hand each probe a fake shaped like the probe.
+
+    This walks the real wiring instead. It does not require the facts to be measurable in a
+    test environment -- a missing directory or an unreachable broker is fine. It requires only
+    that nothing fails because the call itself was wrong.
+    """
+    from ui import views_posture
+
+    rows = posture.rows(
+        geteuid=views_posture.geteuid_now,
+        getenv=views_posture.secret_from_environ,
+        redis_ping=views_posture.redis_ping_without_credentials,
+        es_status=views_posture.es_status_without_credentials,
+        media_stat=views_posture.media_stat,
+        media_writable=views_posture.media_writable,
+        media_path=views_posture.media_path,
+        ytdlp_version=views_posture.ytdlp_version_now,
+    )
+
+    wiring_errors = {"TypeError", "AttributeError", "NameError", "KeyError"}
+    broken = [r for r in rows if r.get("error") in wiring_errors]
+    assert not broken, broken

@@ -81,13 +81,17 @@ def es_status_without_credentials() -> int:
     return response.status_code
 
 
-def media_stat():
-    """`os.stat` on the configured media directory."""
+def media_stat(path: str):
+    """`os.stat` on the path the caller hands in.
+
+    It takes the path rather than reading the setting itself: the probe measures the path it
+    was given, so there is one answer to "which directory is this row about". A zero-argument
+    version of this function is what made the row read "unknown" on a container where the
+    directory was right there.
+    """
     import os
 
-    from common.src.env_settings import EnvironmentSettings
-
-    return os.stat(EnvironmentSettings.MEDIA_DIR)
+    return os.stat(path)
 
 
 def media_writable(path: str) -> bool:

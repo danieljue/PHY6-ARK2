@@ -19,6 +19,7 @@ Elasticsearch, no restart.
 """
 
 import logging
+import pathlib
 import sys
 import types
 
@@ -256,7 +257,13 @@ def test_the_page_carries_no_script(reads, config_stub, staff):
 
 
 def test_the_template_speaks_in_django_comments_only():
-    text = open("ui/templates/ui/asr/settings.html", encoding="utf-8").read()
+    # Resolved from this file, not the working directory. The cwd-relative version only
+    # passed because pytest was started inside backend/; run from the repo root it failed with
+    # FileNotFoundError, which is the sort of "pass" that hides a test that never read the file
+    # it claims to check.
+    here = pathlib.Path(__file__).resolve()
+    template = here.parents[2] / "templates/ui/asr/settings.html"
+    text = template.read_text(encoding="utf-8")
     assert "{#" not in text
     assert "{% comment %}" in text
 
