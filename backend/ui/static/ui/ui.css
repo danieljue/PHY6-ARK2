@@ -264,6 +264,29 @@ select:focus-visible {
   border-color: var(--accent-font-light, #58e8ff);
 }
 
+/* The find page's channel hint: a name that only matched with its spaces removed. It sits
+   beside an honestly zero result rather than replacing it, so it gets the card treatment and
+   the link, not a second results table. */
+.channel-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid var(--accent-font-dark, #ff4fd8);
+  background-color: var(--highlight-bg, #14172a);
+}
+
+.channel-card a {
+  font-size: var(--fs-lead);
+  font-weight: 600;
+}
+
+.subs {
+  font-size: var(--fs-sm);
+  opacity: 0.75;
+}
+
 /* Section headings were unstyled, so they rendered at the browser default -- larger than the
    page title on some screens. One step under h1. */
 h2 {

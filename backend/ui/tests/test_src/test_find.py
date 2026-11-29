@@ -782,3 +782,46 @@ def test_a_failing_fallback_is_a_missing_fact_not_a_failed_search(es_calls):
 
     assert answer["total"] == 0
     assert answer["channel_match"] is None
+
+
+# --- a name that only matches with its spaces removed ---------------------------------
+
+
+def test_a_zero_hit_search_that_matched_a_channel_shows_the_channel(
+    client, staff, searched
+):
+    """The index stores `TEAM PHY 6`; the reader types `teamphy6`, one token, so no video
+    matches. The fallback reports the channel beside the honestly-zero rows, and the page
+    has to draw it -- the logic shipped successfully once with nothing rendering it.
+    """
+    searched["answer"] = page_of(rows=[], total=0, pages=0)
+    searched["answer"]["channel_match"] = {
+        "channel_id": "UCNSPASmqL0ySQlhZ4Q1ys5Q",
+        "channel_name": "TEAM PHY 6",
+        "thumb_url": "https://yt3.ggpht.com/x.jpg",
+        "views": 1234567,
+        "subs": 45600,
+        "description": "",
+        "active": True,
+    }
+    client.force_login(staff)
+
+    body = text(client.get(url(q="teamphy6")))
+
+    assert "Nothing in the archive matched" in body  # the rows really are zero
+    assert "TEAM PHY 6" in body
+    assert (
+        reverse("ui:channel", kwargs={"channel_id": "UCNSPASmqL0ySQlhZ4Q1ys5Q"}) in body
+    )
+
+
+def test_a_zero_hit_search_without_a_channel_match_names_no_channel(
+    client, staff, searched
+):
+    searched["answer"] = page_of(rows=[], total=0, pages=0)
+    client.force_login(staff)
+
+    body = text(client.get(url(q="zzzznothing")))
+
+    assert "Nothing in the archive matched" in body
+    assert "channel-card" not in body

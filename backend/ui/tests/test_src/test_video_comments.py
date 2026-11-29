@@ -53,7 +53,7 @@ THREAD = [
         "comment_parent": "root",
         "comment_text": "great point at 1:23 -- see http://example.com/tool",
         "comment_time_text": "2024-05-10",
-        "comment_timestamp": 83,
+        "comment_timestamp": 1_714_406_400,
     },
     {
         "comment_author": "<script>alert(1)</script>",
@@ -66,7 +66,7 @@ THREAD = [
         "comment_parent": "c1",
         "comment_text": "mine reads <b>0:45</b> instead",
         "comment_time_text": "2024-05-10 18:02",
-        "comment_timestamp": 45,
+        "comment_timestamp": 1_714_471_320,
     },
     {
         "comment_author": "LatheFan",
@@ -79,7 +79,7 @@ THREAD = [
         "comment_parent": "root",
         "comment_text": "which cam did you use?",
         "comment_time_text": "2024-05-11",
-        "comment_timestamp": 1_000_000,
+        "comment_timestamp": 1_714_492_800,
     },
 ]
 
@@ -209,9 +209,14 @@ def test_the_uploader_is_marked_and_others_are_not(client, staff, watch, monkeyp
     assert ">Uploader</span>" in body
 
 
-def test_a_comment_timestamp_links_the_player_at_that_second(
+def test_a_comment_shows_when_it_was_posted_and_does_not_seek_the_player(
     client, staff, watch, monkeypatch
 ):
+    """`comment_timestamp` is the comment's post time in epoch seconds, not a position in
+    the video -- the archive's real value is 1,642,809,600 with `comment_time_text`
+    "2022-01-22". Linking it as ?t=1642809600 would ask the player to seek 52 years in.
+    A timecode *inside* the text is what jumps the player, and that is a separate test.
+    """
     monkeypatch.setattr(comments, "thread", lambda video_id: dict(FULL_THREAD))
     client.force_login(staff)
 
@@ -219,8 +224,9 @@ def test_a_comment_timestamp_links_the_player_at_that_second(
         reverse("ui:video", kwargs={"video_id": "dQw4w9WgXcQ"})
     ).content.decode()
 
-    assert '<a class="time" href="?t=83"' in body
-    assert 'href="?t=1000000"' in body
+    assert "?t=1714406400" not in body
+    assert "?t=1714471320" not in body
+    assert '<span class="time" title="posted 2024-05-10">2024-05-10</span>' in body
 
 
 def test_comment_text_is_escaped_and_its_timecode_linked(

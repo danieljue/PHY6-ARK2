@@ -102,6 +102,21 @@
       {% if params.q %}“{{ params.q }}”{% else %}that filter{% endif %}.
       Zero rows were returned by the index — the search itself ran.
     </p>
+    {% if result.channel_match %}
+      <section class="channel-match">
+        <p class="statline">
+          No video matched, but a channel here has that name. The archive keeps it with its
+          spaces — “{{ result.channel_match.channel_name }}” — so the words have to be typed
+          apart for the index to find it. Searching the name as it is stored finds it:
+        </p>
+        <p class="channel-card">
+          <a href="{% url 'ui:channel' result.channel_match.channel_id %}">{{ result.channel_match.channel_name }}</a>
+          {% if result.channel_match.subs %}<span class="subs">{{ result.channel_match.subs|shortcount }} subscribers</span>{% endif %}
+          {% if result.channel_match.views %}<span class="subs">{{ result.channel_match.views|shortcount }} views</span>{% endif %}
+          {% if not result.channel_match.active %}<span class="badge">not active here</span>{% endif %}
+        </p>
+      </section>
+    {% endif %}
     {% if params.has != 'any' or params.type != 'any' %}
       <p class="statline">
         {% if params.q %}

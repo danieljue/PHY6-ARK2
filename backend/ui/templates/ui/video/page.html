@@ -256,7 +256,7 @@
                 </span>
                 {% if c.comment_author_is_uploader %}<span class="badge">Uploader</span>{% endif %}
                 {% if c.comment_likecount %}<span class="likes">{{ c.comment_likecount|shortcount }}</span>{% endif %}
-                <a class="time" href="?t={{ c.comment_timestamp }}" title="open the player at this moment">{{ c.comment_time_text }}</a>
+                <span class="time" title="posted {{ c.comment_time_text }}">{{ c.comment_time_text }}</span>
               </p>
               <p class="comment-body">{{ c.comment_text|linkify|linebreaksbr }}</p>
               {% if c.comment_replies %}
@@ -268,7 +268,7 @@
                         <span class="who">{{ r.comment_author }}</span>
                         {% if r.comment_author_is_uploader %}<span class="badge">Uploader</span>{% endif %}
                         {% if r.comment_likecount %}<span class="likes">{{ r.comment_likecount|shortcount }}</span>{% endif %}
-                        <a class="time" href="?t={{ r.comment_timestamp }}" title="open the player at this moment">{{ r.comment_time_text }}</a>
+                        <span class="time" title="posted {{ r.comment_time_text }}">{{ r.comment_time_text }}</span>
                       </p>
                       <p class="comment-body">{{ r.comment_text|linkify|linebreaksbr }}</p>
                     </article>
