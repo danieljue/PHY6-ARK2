@@ -211,6 +211,40 @@ then spec them. I will not redesign on vibes.
 
 ---
 
+## Deferred on purpose: transcription in the browser (WASM / WebGPU)
+
+Asked 2026-11-29, answered with arithmetic so it can be closed rather than re-argued.
+
+**"No JavaScript" also means no WebAssembly**, and not as a style preference:
+`WebAssembly.instantiate()` is a JavaScript API, so every WASM module is a `<script>` tag wearing
+a hat. The shell's promise is zero script, and its budget test counts `<script` occurrences —
+which means an inline handler or a WASM loader would break the rule *silently* and pass the gate.
+Where WASM would be legitimate is a surface that is explicitly not the reading shell: an opt-in
+"help transcribe" page, or the classic SPA.
+
+**The idea:** farm ASR out to the viewer's WebGPU while they watch, and store the result.
+
+What decides it is the backlog against the throughput. The archive is **31,357 videos with no
+caption track**. Browser models that fit a download and a page (whisper tiny/base, tens to a few
+hundred MB) run at roughly 2–5× realtime on a good discrete GPU and far worse on integrated or
+CPU fallback — so a viewer *pays* time to do what the server pipeline does an order of magnitude
+faster at higher quality. For one user at a keyboard the browser is strictly worse.
+
+The objections that would block it even if it were fast:
+
+1. **A client is an untrusted writer.** Cues arriving from a browser go into the index that the
+   entire product cites. Every transcript would need provenance (`client:webgpu:<model>@<version>`)
+   and a lower trust tier in search, or one hostile visitor can poison "the archive says X".
+2. **Non-determinism.** Two devices, two models, two transcripts. "What was said, and in which
+   second" stops being a fact about the archive and becomes a fact about the reader's hardware.
+3. **WebGPU is the shakier half**, not WASM: Chrome/Edge shipped, Safari 26 shipped, Firefox
+   partial, mobile falls back to CPU where the model is unusable.
+
+**Verdict: back-burnered, with a trigger.** The trigger is capacity, not corpus: if the transcript
+backlog outlives what the server can drain, an opt-in page that transcribes while you watch is
+free compute that also keeps audio on-device — and it would ship as its own page with its own
+provenance column, never inside this shell. Estimated 2–4 weeks for a version worth trusting.
+
 ## Sequence: blast radius first, then value
 
 | horizon | packages | why this order |
