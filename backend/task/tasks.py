@@ -487,6 +487,9 @@ def supplement_sweep(self, limit: int = 20, pause: int = 8):
         return
     manager.init(self)
     self.send_progress(["Checking for missing subtitles and comments."])
-    summary = sweep(limit=limit, pause=pause)
+    summary = sweep(limit=limit, pause=pause, task_id=self.request.id)
+    if summary.get("stopped"):
+        self.send_progress(["Supplement sweep stopped."])
+        return summary
     self.send_progress([f"Supplement sweep done: {len(summary['results'])} checked."])
     return summary

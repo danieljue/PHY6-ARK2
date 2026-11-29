@@ -189,10 +189,34 @@ def fix_comments(yt_id: str) -> str:
     return f"ok ({total} comments)"
 
 
-def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
-    """one bounded, spaced sweep run; returns a summary dict"""
-    summary = {"limit": limit, "results": []}
+def sweep(
+    limit: int = 4,
+    pause: int = 15,
+    kinds: tuple = ("subs", "comments"),
+    task_id: str | None = None,
+):
+    """one bounded, spaced sweep run; returns a summary dict
+
+    task_id turns the STOP flag on: without it nothing can cancel the sweep and
+    a press of the stop button does nothing until every gap is exhausted. The
+    check runs at the natural boundary -- before each kind and before each
+    video -- so a stop lands within one video's work, not one run's worth.
+    """
+    from task.src.task_manager import (  # pylint: disable=import-outside-toplevel
+        TaskManager,
+    )
+
+    manager = TaskManager() if task_id else None
+
+    def _stopped() -> bool:
+        """poll the STOP command; no task_id means this run cannot be stopped"""
+        return bool(manager and manager.is_stopped(task_id))
+
+    summary: dict = {"limit": limit, "results": [], "stopped": False}
     for kind in kinds:
+        if _stopped():
+            summary["stopped"] = True
+            break
         try:
             gaps = find_gaps(kind, limit=limit)
         except Exception as exc:  # pylint: disable=broad-except
@@ -202,6 +226,9 @@ def sweep(limit: int = 4, pause: int = 15, kinds: tuple = ("subs", "comments")):
             )
             continue
         for yt_id in gaps:
+            if _stopped():
+                summary["stopped"] = True
+                break
             result = "skipped (youtube busy)"
             try:
                 with YouTubeGate() as gate:
