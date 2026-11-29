@@ -43,9 +43,18 @@ def shortcount(value) -> str:
 
 @register.filter
 def epochdate(value) -> str:
-    """`1715376165` -> `2024-05-11`. `date_downloaded` is an epoch int, not an ISO string,
+    """`1715376165` -> `2024-05-10`. `date_downloaded` is an epoch int, not an ISO string,
     and Django's `date` filter on an int renders nothing at all -- which looks like a video
-    that was never downloaded."""
+    that was never downloaded.
+
+    Two units reach here, and being wrong about which one is not subtle: a document field is
+    epoch *seconds*, an Elasticsearch `max`/`min` aggregation on a date field is epoch
+    *milliseconds*. Passing milliseconds through as seconds does not fail quietly -- it
+    renders the year 56656, and before this filter tolerated both, it raised a ValueError
+    that turned the channel index into a 500. The threshold is the one boundary both units
+    agree on: nothing archived before 1973 is in seconds that large, and nothing plausible in
+    milliseconds is that small.
+    """
     from datetime import datetime, timezone
 
     try:
@@ -54,7 +63,12 @@ def epochdate(value) -> str:
         return ""
     if stamp <= 0:
         return ""
-    return datetime.fromtimestamp(stamp, tz=timezone.utc).strftime("%Y-%m-%d")
+    if stamp > 100_000_000_000:  # milliseconds: ~1973 in seconds is 1e11
+        stamp //= 1000
+    try:
+        return datetime.fromtimestamp(stamp, tz=timezone.utc).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return ""
 
 
 @register.filter

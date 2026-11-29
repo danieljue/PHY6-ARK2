@@ -235,6 +235,11 @@ def channels(response: dict) -> dict:
         without = _count(bucket.get("without_transcript"))
         with_words = _count(bucket.get("with_transcript"))
         newest = _metric(bucket.get("newest"))
+        # A `max` aggregation on a date field answers epoch **milliseconds**; the `epochdate`
+        # filter takes seconds. Normalising here means the template receives one convention,
+        # and the filter's tolerance of both is a second line of defence rather than the plan.
+        if newest is not None and newest > 100_000_000_000:
+            newest //= 1000
         rows.append(
             {
                 "channel_id": bucket["key"],

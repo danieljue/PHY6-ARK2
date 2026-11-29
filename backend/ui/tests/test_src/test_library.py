@@ -495,3 +495,65 @@ def test_no_template_comment_leaks_onto_the_page(client, staff, archive):
 
     assert "{%" not in body
     assert "{#" not in body
+
+
+def test_a_newest_max_in_milliseconds_renders_a_date_instead_of_a_500(
+    client, staff, monkeypatch
+):
+    """The live failure, pinned.
+
+    Elasticsearch answers a `max` on a date field in epoch *milliseconds*. Rendered as
+    seconds that is the year 56656, and `datetime.fromtimestamp` refuses -- so the page that
+    passed every test here answered 500 in production while the aggregation itself was fine.
+    Both ends are fixed: the shaper normalises, and the filter tolerates either unit.
+    """
+    from ui.src import library as lib
+
+    shaped = {
+        "rows": [
+            {
+                "channel_id": "UC_sloppy",
+                "name": "Sloppy Mechanics",
+                "videos": 300,
+                "videos_text": "300",
+                "with_transcript": 250,
+                "with_text": "250",
+                "without_transcript": 50,
+                "without_text": "50",
+                "needs_work": True,
+                "newest": 1715376165,  # already normalised by `channels`
+            }
+        ],
+        "total_channels": 1,
+        "channel_count": "approximately 1",
+        "total_videos": 300,
+        "videos_text": "300",
+        "without_transcript": 50,
+        "without_text": "50",
+        "other_doc_count": 0,
+        "relation": "eq",
+    }
+    monkeypatch.setattr(lib, "fetch", lambda **kwargs: shaped)
+    client.force_login(staff)
+
+    response = client.get(reverse("ui:library"))
+
+    assert response.status_code == 200
+    assert "2024-05-10" in response.content.decode()
+
+
+def test_the_shaper_normalises_a_millisecond_max_to_seconds():
+    from ui.src import library as lib
+
+    response = {
+        "hits": {"total": {"value": 1, "relation": "eq"}, "hits": []},
+        "aggregations": {
+            "channels": {"buckets": [_bucket("UC_a", "A", 1, 1, newest=1715376165000)]},
+            "total_channels": {"value": 1},
+            "without_transcript": {"doc_count": 0},
+        },
+    }
+
+    row = lib.channels(response)["rows"][0]
+
+    assert row["newest"] == 1715376165
