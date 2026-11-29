@@ -251,7 +251,62 @@ class VideoView(ShellView):
     citation, searching inside it and reading it on a phone are all the same GET. The rail
     carries every action and every state; the transcript column never moves while they
     change, which is story A2 and D1 arguing for the same layout.
+
+    The Size fact is measured, not copied from the index: the index records that a file
+    was downloaded, the disk records how big it is. Three answers are kept apart on
+    purpose -- a size ('612 MB'), 'not on disk' (the archive is incomplete), and
+    'unknown' (the file is there but could not be stat-ed). Missing and unmeasured are
+    different facts, and a page that says 'unknown' for both hides the gap.
     """
+
+    #: The root the media path is resolved against; the module default is the container's
+    #: own archive mount. A seam, and an honest one: the measurement is real either way,
+    #: and tests point it at a temporary directory rather than at a fake.
+    media_root = None
+
+    @staticmethod
+    def _human_size(nbytes: int) -> str:
+        """A byte count as a person reads it: 642000000 -> '612 MB' (1024-based).
+
+        Whole numbers below a gigabyte, one decimal from a gigabyte up -- at those
+        magnitudes the decimal is the difference between two files, and below them it is
+        noise nobody reads.
+        """
+        units = (
+            (1, "B"),
+            (1024, "KB"),
+            (1024**2, "MB"),
+            (1024**3, "GB"),
+            (1024**4, "TB"),
+        )
+        factor, name = units[0]
+        for unit_factor, unit_name in units:
+            if nbytes >= unit_factor:
+                factor, name = unit_factor, unit_name
+        value = nbytes / factor
+        if factor >= 1024**3:
+            return f"{value:.1f} {name}"
+        return f"{value:.0f} {name}"
+
+    def _size_stat(self, doc: dict) -> dict:
+        """The Size fact: {'text': str, 'bytes': int|None}, measured from the disk."""
+        import os
+
+        from common.src.sidecar import media_path
+
+        rel = doc.get("media_url")
+        if not rel:
+            return {"text": "not on disk", "bytes": None}
+        try:
+            path = media_path(rel, self.media_root or "/youtube")
+            size = os.stat(path).st_size
+        except (FileNotFoundError, ValueError):
+            # ValueError: the path is outside the root, so the file is not reachable
+            # either -- that is a missing file, not a failed measurement.
+            return {"text": "not on disk", "bytes": None}
+        except OSError:
+            return {"text": "unknown", "bytes": None}
+        return {"text": self._human_size(size), "bytes": size}
 
     def get(self, request, video_id):
         try:
@@ -272,6 +327,7 @@ class VideoView(ShellView):
 
         loaded = catalog.load_transcript(doc)
         media_ok = catalog.media_present(doc)
+        media_size = self._size_stat(doc)
         cues = transcripts.parse(loaded["text"]) if loaded["text"] else []
         shown = transcripts.search(cues, query) if query else cues
 
@@ -334,6 +390,7 @@ class VideoView(ShellView):
                 "transcript_error": loaded["error"],
                 "has_track": bool(doc["subtitles"]),
                 "playable": media_ok,
+                "media_size": media_size,
                 "state": state,
                 "can_nominate": request.user.is_staff,
                 "back_to": request.get_full_path(),

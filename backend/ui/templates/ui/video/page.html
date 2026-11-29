@@ -66,11 +66,22 @@
           </div>
           <div class="fact">
             <dt>Size</dt>
-            <dd>unknown</dd>
+            {% comment %}
+              Measured from the disk at render time, not read back from the index: the
+              title carries the exact byte count for anyone who needs it, and the word
+              says which of three things happened -- a size, a file the index claims but
+              the disk does not have, or a measurement that failed. 'Not on disk' is the
+              fact that tells an operator the archive is incomplete.
+            {% endcomment %}
+            <dd{% if media_size.bytes %} title="{{ media_size.bytes }} bytes"{% endif %}>{{ media_size.text }}</dd>
           </div>
           <div class="fact">
             <dt>Views</dt>
             <dd>{{ doc.views|default:"unknown" }}</dd>
+          </div>
+          <div class="fact">
+            <dt>Likes</dt>
+            <dd>{{ doc.likes|default:"unknown" }}</dd>
           </div>
           <div class="fact">
             <dt>Video</dt>

@@ -196,7 +196,11 @@ def test_the_facts_strip_reports_the_dates_and_the_file(client, staff, watch):
 
     assert "2026-11-18" in strip  # published, cut to the date
     assert "2024-05-10" in strip  # downloaded, through the epochdate filter
-    assert ">unknown<" in strip  # the size: the index does not carry it
+    # The size used to say `unknown` because nothing measured it. It is measured now, from
+    # the file on disk, and this fixture has no media file -- so the honest answer is that
+    # the media is missing, not that the size is unknown. Those are different facts, and
+    # collapsing them is what hid an incomplete archive behind a shrug.
+    assert "not on disk" in strip
 
 
 def test_a_fact_the_document_lacks_says_unknown_not_zero(client, staff, monkeypatch):
