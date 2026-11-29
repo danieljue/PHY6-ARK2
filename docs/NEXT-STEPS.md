@@ -24,42 +24,46 @@ invariants hold for every item here, and an item that cannot hold them does not 
 
 Snapshot before any migration, rollback line in every deploy report, and one deploy at a time.
 
-## P0 — Search inside the words
+## P0 — Wire the caption search that already exists into the shell
 
 `GET /v2/words/?q=…` — search the captions themselves, archive-wide, and print results as
-**(video, second, the line that was said)**. This is the product thesis; today the shell can
-search one transcript it has already opened, which is the difference between a library and a
-list.
+**(video, second, the line that was said)**. This is the product thesis, and it is not a new
+feature: the backend has had it all along and no page has ever shown it.
 
-**The corpus already exists, so this needs no new indexing and no write to the archive.**
-Measured 2026-11-29 on the live cluster:
+**Measured 2026-11-29 on the live cluster:**
 
-- index `ta_subtitle`: **10,978,793** cue documents;
-- per cue: `subtitle_line` (`text` — the words), `subtitle_start` / `subtitle_end` (`text`
-  clocks), `cue_starts` / `cue_offsets` (`long`), `youtube_id` (`keyword`), `subtitle_lang`,
-  `subtitle_source`, `subtitle_channel`, `subtitle_index`;
-- `ta_video` does **not** hold cue text (`captions_cue_mapped` records only that a mapping pass
-  ran: `at`, `chunks`, `skipped`, `state`), which is why search has to ask `ta_subtitle`.
+- `GET /api/said/?q=valve+lash` answers with `query`, `relaxation`, `count`,
+  `total_fragments`, `hits`; each hit carries `youtube_id`, `title`, `channel`, `channel_id`,
+  `start_seconds`, `start` (`0:27:13`), `end_seconds`, `lang`, `source` (`auto` / `asr`),
+  `text`, `score`, `precision` (`cue` / `chunk`), `excerpt`, and `link`.
+- The relaxation ladder is explicit and ordered — `phrase`, then all the words, then some —
+  and the response says which rung answered, so a loose result never looks like a strict one.
+- Params already supported: `q`, `lang`, `video`, `channel`, `limit` (1–100), `relax`.
+- Corpus behind it: `ta_subtitle`, **10,978,793** cue documents, `subtitle_line` as `text` and
+  `cue_starts` as `long`. No new index, no new mapping, no write.
 
-What to build:
+What to build is therefore thin, and the thinness is the point:
 
-- `ui/src/words.py`: one query builder — `multi_match` over `subtitle_line` with
-  `operator: and`, exactly like `find` and never `query_string`; collate to `youtube_id`
-  client-side or with a `terms` agg on the id field; page size fixed, 10k window stated.
-- One follow-up read against `ta_video` for the titles and channel names of the ids returned —
-  **one** request for the whole page, never one per hit.
-- Results link to `/v2/video/<id>/?t=<second>` so a hit becomes a citation in one click.
-- The page says which languages it searched, and that a video with no captions cannot appear —
-  the honest boundary of any word search in this archive (31,615 videos without a track).
+- `views_words.py` calls `common.src.deepsearch` in-process — not over HTTP to our own API —
+  and renders `hits` with the rung named ("phrase match", "all words", "some words").
+- **Fix the `link` the API hands back.** It is `/video/<id>/?t=<sec>`, which is the SPA's URL
+  space; with two interfaces that is a defect, not a convenience (the same class as a tool that
+  queries Elasticsearch behind the endpoint's back). Emit a neutral payload — `youtube_id` and
+  `start_seconds` — and let each UI build its own link. The shell's is
+  `/v2/video/<id>/?t=<sec>`.
+- Show coverage next to the result count, from `GET /api/coverage/`: a phrase search cannot
+  reach the 31,615 videos with no caption track, and a page that does not say so implies a
+  completeness it does not have.
+- `?channel=` and `?video=` are in the URL so a search can be scoped and linked.
 
-**Proof.** A phrase with a known single source returns exactly that video and its second, and
-the count equals a direct `_count` on the same query; the linked page opens at that second with
-the cue marked; a nonsense phrase returns the empty-state wording with a zero count rather than
-a blank table; the page issues exactly two Elasticsearch requests (subtitle search + the video
-lookup for the ids on that page) and stays under 20 KB gzip; zero `<script>` tags.
+**Proof.** `?q=valve+lash` returns the same count as `/api/said/` for the same query; the rung
+named on the page matches `relaxation` in the API response; the first hit's link opens
+`/v2/video/<id>/?t=<sec>` with that cue marked; a nonsense phrase returns the empty-state
+wording with a zero count; the coverage line names the captionless figure; the page issues zero
+extra Elasticsearch requests beyond the one search and one coverage read; zero `<script>` tags;
+under 20 KB gzip.
 
-**Data risk.** Reads only. It may not create an index, a pipeline or a mapping — a search that
-needs a write is a search that will one day need a reindex.
+**Data risk.** Reads only.
 
 ## P1 — Resume, and the part of it the shell cannot do by itself
 
@@ -110,12 +114,43 @@ for a different set is refused with the gate's own sentence.
 check, per-id audit, no filter ever reaching a delete. `ALLOWED_NON_SAFE` stays at two entries;
 this route goes in `GATED_NON_SAFE`.
 
+## P2a — Deleting a video has to also ignore it
+
+Upstream's top-reacted open ask (#286, 13 reactions) and its closed frontend item (#891) say the
+same thing from two directions: **a video you deleted comes back** on the next channel refresh,
+and the recipe they wrote down is two calls — `DELETE /api/video/<id>/` then
+`POST /api/download/<id>/ {"status": "ignore-force"}`. Our gate does each half separately, which
+means an operator who deletes a video today gets it re-downloaded tomorrow.
+
+- One gated action, `delete-and-ignore`: the same preview page, stating both effects in one
+  sentence ("the file is quarantined and the video is marked never to be downloaded again").
+- The ignore row is written with `ignore-force` so it exists even when no queue row does — a
+  plain `ignore` is a status update on a document that may not be there.
+- One token, one audit line per effect, and if the second effect fails the first is reported as
+  done rather than silently rolled back: a quarantined file with no ignore row is recoverable, a
+  deleted file is not.
+
+**Proof.** Delete-and-ignore a test video → the media path ends in `.deleted`, `ta_video` has no
+document for that id, `ta_download/_doc/<id>` has `status: ignore-force`, and a channel refresh
+does not re-queue it; a preview lists both effects; the ignore failing is reported as a partial
+success naming which half worked; no test can reach the effect (spies, as with the existing
+gate tests).
+
+**Data risk.** The delete half is a quarantine rename and `assert_within` runs first. This is
+the item that stops the archive growing back.
+
 ## P3 — A read-only seatbelt
 
 `TA_UI_READ_ONLY=1` in the environment: every route in `GATED_NON_SAFE` refuses with a 503 that
 names the flag, the shell still renders everything, and each refusal writes an audit line. Plus
 `GET /v2/status/` — ES health, the three index counts, the queue depth, the worker's last
-heartbeat, and whether read-only is on.
+heartbeat, whether read-only is on, and — from `GET /api/task/by-name/`, which upstream's own
+tracker asks to be shown somewhere (#857) — the last outcome of each scheduled task with its age.
+
+That last line is what makes a silent scheduler visible (#967, 12 reactions: "scheduler is not
+scheduling pending tasks anymore"). A beat that has not produced a `download_pending` result in
+longer than its own interval is the single most useful number on the page, and it costs one
+read.
 
 **Proof.** Set the flag, restart the web tier, then: the four gated routes answer 503 with the
 flag's name; `ta_download/_count` and `ta_video/_count` are unchanged across 20 attempts; every
@@ -198,14 +233,72 @@ is rehearsed.
 
 **Data risk.** None.
 
+## P9 — Upstream's own tracker, scored against us
+
+Read 2026-11-29 from `tubearchivist/tubearchivist` (8,629 stars, 437 forks, 17 open issues and
+PRs) with the GitHub API: every open item, the 100 most-reacted closed issues, the 100 most-
+commented, the three open PRs, and title searches for `search`, `subtitle` and `transcript`.
+
+This is a standing practice, not a one-off: re-read the tracker when a release lands, and add a
+competitor sweep (Pinchflat, TubeSync, ytdl-sub and similar) the same way — their feature
+requests are free requirements research, and the ones that need a second downloader are not
+worth having.
+
+Context, factually: #763 ("Project Freeze", 10 reactions, closed 2025-03-09) says the project is
+on hold while the frontend is rewritten "however long it takes", and several asks are years old
+(#189 and #265 opened in 2021, #590 in 2022). The gap is a rewrite that ate the maintainers'
+attention, not indifference.
+
+### Already answered by what we shipped
+
+| upstream | the ask | where we stand |
+|---|---|---|
+| #423 (closed, 25 comments) | can't seek forward or back | ranged `/media/stream/` verified: `Range: bytes=0-1023` → **206**, `Content-Range: 0-1023/533253330`, plus `#t=` media fragments so a citation seeks with no script |
+| #891 (closed 2025-03-27, 7 reactions) | add delete + ignore in the migrated UI | the gate previews, mints a 10-minute token, and audits each attempt — verified live: four attempts, four audit lines (`refused`, `refused`, `confirmed`, `done`) now naming the operator |
+| #167 (closed) | when there are no videos, say so | every screen has an empty state with its own wording; `find` prints "Nothing in the archive matched" |
+| #1058 / #1012 (closed) | search results render in a font that works / language code mix-up | the shell defines `--shell-font` explicitly after finding `--main-font` is a *colour*; a stylesheet test pins it |
+| #898 (closed) | keyboard controls broke | nothing to break: the shell ships zero `<script>` tags on every page measured |
+
+### Answerable in an afternoon, and worth an afternoon
+
+| upstream | the ask | what we do |
+|---|---|---|
+| #559 (closed 2023, 4 reactions) | sort by duration and filesize | both fields exist on `ta_video` (`player.duration`, `media_size`); add `sort=duration|size` to `library` and `find`, with the value shown — no new query shape |
+| #658 (open, 5 comments) | exact searches | `said` already prefers a `phrase` rung and reports which rung answered; expose `?exact=1` in `find` and name the rung on `words` |
+| #857 (open) | show scheduled task results | folded into P3: `/api/task/by-name/` rendered with each task's last outcome and age |
+| #1096 (closed) | channel-scoped subtitle search | `said` already takes `?channel=`; surface it and link it from the channel page |
+| #1224 (open) | corrupt or missing channel data | a robustness pass over the pages: every row renders with a fallback name, and a missing channel is named as missing rather than dropped (the library page already counts 38 channels with nothing kept) |
+
+### Needs the batch gate first (P2), then it is small
+
+| upstream | the ask | why it waits |
+|---|---|---|
+| #286 (13 reactions) / #1219 (open PR) | deleted videos must not come back; delete + delete-and-ignore on multi-select | P2a does the single-video version; the multi-select half is P2 applied to a frozen set |
+| #743 (closed) | select videos from search results and apply an action | same mechanism, different entry point |
+| #630 (7 reactions) | delete all channels with zero videos | destructive on `ta_channel`; measured today: 11,038 channels, 11,000 with at least one video — 38 candidates. Only after P3 exists |
+
+### Maybe — outside the lane this fork is in
+
+| upstream | the ask | why not now |
+|---|---|---|
+| #623 (13 comments) | audio mode and podcast RSS per channel | a download/encode feature plus a feed format; nothing to do with reading the archive |
+| #306, #265 | quality presets; recheck for better quality later | download pipeline and yt-dlp scheduling; we would be maintaining a second downloader |
+| #189 (8 reactions) | limits on how much of a channel to fetch | subscription UX in the SPA's lane, and it changes what gets downloaded — a data-growth decision, not a UI one |
+| #1165, #1205/#864 | channel redirect IDs; 403 on download | yt-dlp behaviour and upstream extraction; we would be patching the tool's own bugs |
+| #941 (36 comments) | Elasticsearch corrupted index | the durable answer is P4 (a backup whose completeness can be proven), not a UI page |
+| #1223 (open PR) | swap the native player for VideoJS 10 | **deliberate divergence**: they add 200 KB of player to work around browser differences, we removed the dependency and kept media fragments. Both are defensible; ours is what makes 6.5 KB pages possible |
+| #549 (27 comments) | make CSRF optional | no. A 27-comment convenience request is still a security regression |
+
 ## Order, size and why
 
 | # | item | new code | why now |
 |---|------|----------|---------|
-| P0 | search the words | ~1 module, 1 view, 1 template | the thesis, and it makes every other screen a place you arrive from a quotation |
+| P0 | wire the caption search | 1 view, 1 template, one `link` fix in the API | the thesis, and it is thin: `/api/said/` already answers with seconds |
 | P1 | resume, both halves | small + one additive route | turns the biggest list in the archive (238,327) into something usable, and it is the only item that needs a JS-free write |
-| P3 | read-only seatbelt | small | cheap insurance before the first batch writes anything |
+| P2a | delete means delete-and-ignore | one action, two effects | stops the archive growing back; upstream's most-wanted open ask |
+| P3 | read-only seatbelt + status | small | cheap insurance before the first batch writes anything, and it makes a silent scheduler visible |
 | P2 | batch curation | medium, highest risk | only after P3 exists |
+| P9a | the afternoon wins | a `sort=` param, an `exact=` flag, a robustness pass | each one is a years-old upstream request that costs hours here |
 | P5 | budgets as tests | small | locks in the speed that made this UI worth building |
 | P4 | provable backup | medium | the archive's real safety net; independent of the UI |
 | P6 | collections | medium | the reason the archive exists |
