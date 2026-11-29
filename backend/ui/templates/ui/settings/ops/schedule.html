@@ -1,0 +1,112 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Scheduling and notifications{% endblock %}
+
+{% block main %}
+  {% comment %}
+    One document, the same one the API writes: ta_config/_doc/notify, one key per
+    event, a list of apprise URLs. The quiet hours live in the main config document
+    under a key nothing else defines. The test-send button always answers with a
+    sentence; a button that quietly does nothing is the one failure this page cannot
+    be allowed.
+  {% endcomment %}
+  <div class="page-head">
+    <h1>Scheduling and notifications</h1>
+    <p class="page-sub">
+      Which events send a notification, to which apprise URLs, and the hours the
+      archive keeps quiet. Saved to the same document the notification API reads and
+      writes, so the two can never disagree.
+    </p>
+  </div>
+
+  {% if quiet_unknown %}
+    <p class="notice bad">
+      The config document could not be read, so the saved quiet hours are unknown;
+      the form below shows an empty field, and saving would overwrite whatever is
+      there now with what you type.
+    </p>
+  {% endif %}
+  <form method="post" action="{% url 'ui:settings_schedule' %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="save" />
+
+    <h2 class="page-sub">Which events fire, and to where</h2>
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Event</th>
+          <th>apprise URLs (one per line; empty sends nothing)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for event in events %}
+          <tr>
+            <td>
+              <label for="id_urls_{{ event.name }}">{{ event.title }}</label>
+              <span class="statline"><code>{{ event.name }}</code></span>
+            </td>
+            <td>
+              <textarea id="id_urls_{{ event.name }}" name="urls:{{ event.name }}"
+                rows="3" cols="60">{{ event.urls }}</textarea>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h2 class="page-sub">Quiet hours</h2>
+    <p>
+      <label for="id_quiet_hours">Quiet hours</label>
+      <input id="id_quiet_hours" name="quiet_hours" type="text" size="14"
+        value="{{ quiet_hours }}" placeholder="22:00-06:00" />
+    </p>
+    <p class="statline">
+      A 24-hour start-end span; overnight spans like 22:00-06:00 are supported. Empty
+      means none.
+      {% if quiet_state == "active" %}
+        Quiet hours are active now: sends made while the span covers this moment are
+        suppressed.
+      {% elif quiet_state == "unknown" %}
+        Unknown whether quiet hours are active now: the saved value could not be read.
+      {% else %}
+        Quiet hours are not active now.
+      {% endif %}
+    </p>
+    <p class="statline">
+      apprise itself has no quiet-hours feature; this span is kept in the config
+      document (key <code>{{ quiet_key }}</code>) and read by
+      <code>ui.src.apprise.quiet_active</code>. The task runner's send path
+      (<code>task.tasks</code>, not owned by this screen) does not consult it yet,
+      so this page states that plainly rather than letting a saved span stand as a
+      promise it is not.
+    </p>
+
+    <button type="submit">Save notification settings</button>
+  </form>
+
+  <h2 class="page-sub">Send a test message</h2>
+  <form method="post" action="{% url 'ui:settings_schedule' %}">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="test" />
+    <p>
+      <label for="id_test_url">apprise URL to test</label>
+      <input id="id_test_url" name="test_url" type="text" size="60"
+        value="{{ test_url }}" placeholder="jsons://example.org/..." />
+      <button type="submit">Send a test message</button>
+    </p>
+    <p class="statline">
+      The answer is always a sentence: sent, refused as malformed, reported as not
+      sent, or the error the transport raised. It sends one real message to the URL
+      you name, and to nothing else.
+    </p>
+  </form>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Where the settings live</h2>
+    <p>The URL lists are stored in <code>{{ notify_path }}</code>, one key per event,
+      the exact document <code>/api/task/notification/</code> reads. The quiet-hours
+      span is in the main config document under <code>{{ quiet_key }}</code>.</p>
+  </section>
+{% endblock %}

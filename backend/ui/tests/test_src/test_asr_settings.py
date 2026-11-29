@@ -159,7 +159,7 @@ def page(client, staff):
 def test_an_anonymous_visit_is_sent_to_sign_in(reads, config_stub):
     response = Client().get(reverse("ui:asr_settings"))
     assert response.status_code == 302
-    assert "/login" in response["Location"]
+    assert "/v2/auth/" in response["Location"]
 
 
 def test_a_signed_in_non_staff_gets_403_not_the_page(

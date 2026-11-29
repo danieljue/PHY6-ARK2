@@ -1,0 +1,128 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Channels{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
+    <h1>Channels</h1>
+    <p class="page-sub">
+      Every channel the archive keeps, with what it holds. The names, subscriber
+      counts and video counts are the facts the index recorded — this page counts
+      what was downloaded, not what a channel publishes today.
+    </p>
+  </div>
+
+  {% if error_message %}
+    {% comment %}
+      An index that did not answer is not an archive with no channels. No table is
+      rendered at all, because a table with no rows reads as "no channels" no matter
+      what sentence sits above it.
+    {% endcomment %}
+    <p class="notice bad">{{ error_message }}</p>
+    <p class="statline">
+      The channel index did not answer, so this page has no count. Nothing above was
+      answered by the archive.
+    </p>
+
+  {% elif not result.total %}
+    <p class="notice">
+      The archive has no channel documents yet. This is not a failure — the index
+      answered, and it holds zero channels.
+    </p>
+    <p class="statline">
+      A channel appears here once something from it is in the archive. Nothing has
+      been downloaded, or the channel index has not been built;
+      <a href="{% url 'ui:queue' %}">the download queue</a> is where that starts.
+    </p>
+
+  {% else %}
+    <p class="tabs">
+      {% for value, label in sort_choices %}
+        <a href="?{% if value != 'name' %}sort={{ value }}{% endif %}"{% if params.sort == value %} class="on"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </p>
+    <p class="statline">
+      {{ result.total }} channel{{ result.total|pluralize }}
+      · sorted by {{ sort_label }}
+      · {{ result.rows|length }} on this page
+    </p>
+
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Channel</th>
+          <th class="col-len">Subscribers</th>
+          <th class="col-len">Videos here</th>
+          <th class="col-added">Last refreshed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in result.rows %}
+          <tr>
+            <td class="col-title">
+              <a href="{% url 'ui:channel' row.channel_id %}">{{ row.name }}</a>
+              {% if row.subscribed %}<span class="badge">subscribed</span>{% endif %}
+              {% if not row.active %}<span class="badge ignore">gone</span>{% endif %}
+            </td>
+            <td class="col-len">{{ row.subs_text }}</td>
+            <td class="col-len">{{ row.videos }}</td>
+            <td class="col-added">{{ row.last_refresh|epochdate|default:"—" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <nav class="pager">
+      {% if result.page > 1 %}
+        <a href="?{{ prev_qs }}">← previous</a>
+      {% else %}<span class="off">← previous</span>{% endif %}
+      <span>page {{ result.page }} of {{ result.pages }}</span>
+      {% if result.next_possible %}
+        <a href="?{{ next_qs }}">next →</a>
+      {% else %}<span class="off">next →</span>{% endif %}
+    </nav>
+    {% if result.pages > result.last_page %}
+      <p class="row-note">
+        Each page is {{ page_size }} rows and the index will not open a page past
+        {{ result.last_page }}; a narrower sort is the way to the rest of the
+        {{ result.total }}.
+      </p>
+    {% endif %}
+    {% if params.sort == 'videos' %}
+      <p class="row-note">
+        The video-count sort counts videos in the archive, so a channel with nothing
+        downloaded sits after every channel that has something.
+      </p>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What the columns are</h2>
+    <p class="rail-note">
+      <em>Subscribers</em> is the count recorded at the last channel refresh. A channel
+      whose count was never read shows <em>unknown</em> — this page does not guess a
+      number it was not given.
+    </p>
+    <p class="rail-note">
+      <em>Videos here</em> is what this archive downloaded from the channel, counted in
+      the video index — not the channel's video count on YouTube.
+    </p>
+    <p class="rail-note">
+      <em>Last refreshed</em> is when the channel's own metadata was last read from
+      YouTube. Sorting by <em>most videos</em> walks the video index, so a channel with
+      nothing downloaded appears only in the other two sorts.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Elsewhere</h2>
+    <ul class="links">
+      <li><a href="{% url 'ui:queue' %}">The download queue</a></li>
+      <li><a href="{% url 'ui:find' %}">Search the archive</a></li>
+    </ul>
+  </section>
+{% endblock %}

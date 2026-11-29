@@ -55,7 +55,10 @@ class ShellView(View):
     """Every page of the shell: signed in, GET only unless a subclass says otherwise."""
 
     http_method_names = ["get", "head", "options"]
-    login_url = "/login"
+    # None means "use settings.LOGIN_URL", which is now the shell's own /v2/auth/. It used to
+    # be the literal "/login": a path served only by the React app's catch-all, so the shell's
+    # redirect depended on the interface it is replacing.
+    login_url = None
 
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:

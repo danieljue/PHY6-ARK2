@@ -1,0 +1,81 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Playlists{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:library' %}">Library</a></p>
+    <h1>Playlists</h1>
+    {% comment %}
+      The counts are what the index says the archive kept, not what YouTube serves
+      today: a playlist's own entries list is the source, and a gap between "videos"
+      and "downloaded" is a fact about the archive, printed as one.
+    {% endcomment %}
+    {% if listing %}
+      <p class="meta"><span><strong>{{ listing.total }}</strong> playlists</span></p>
+    {% endif %}
+  </div>
+
+  {% if error_message %}
+    <p class="notice bad">{{ error_message }}</p>
+  {% elif listing.rows %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th>Channel</th>
+          <th class="col-len">Videos</th>
+          <th class="col-len">Downloaded</th>
+          <th class="col-added">Refreshed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in listing.rows %}
+          <tr>
+            <td class="col-title">
+              <a href="{% url 'ui:playlist' row.playlist_id %}">{{ row.name }}</a>
+            </td>
+            <td>
+              {% if row.channel_id %}
+                <a href="{% url 'ui:channel' row.channel_id %}">{{ row.channel_name|default:"channel unknown" }}</a>
+              {% else %}
+                {{ row.channel_name|default:"channel unknown" }}
+              {% endif %}
+            </td>
+            <td class="col-len">{{ row.count }}</td>
+            <td class="col-len">{{ row.downloaded }}</td>
+            <td class="col-added">{{ row.last_refresh|epochdate|default:"—" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <p class="pager">
+      {% if listing.page > 1 %}<a href="?{{ prev_qs }}">← previous</a>{% endif %}
+      <span>page {{ listing.page }} of {{ listing.pages }}</span>
+      {% if listing.page < listing.pages %}<a href="?{{ next_qs }}">next →</a>{% endif %}
+    </p>
+  {% else %}
+    <p class="notice">The archive has no playlists.</p>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What this counts</h2>
+    <p class="rail-note">
+      Videos is how many entries the playlist stores; Downloaded is how many of them are
+      in the archive. A playlist is read-only here: it is created, renamed and reordered
+      in the classic UI, and this shell reads what came out of that.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Elsewhere</h2>
+    <ul class="links">
+      <li><a href="{% url 'ui:channels' %}">Channels</a></li>
+      <li><a href="{% url 'ui:find' %}">Search the archive</a></li>
+    </ul>
+  </section>
+{% endblock %}

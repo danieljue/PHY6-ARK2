@@ -436,7 +436,7 @@ def test_anonymous_visitors_are_sent_to_the_login(client):
     response = client.get(reverse("ui:find"))
 
     assert response.status_code == 302
-    assert response.url.startswith("/login?next=")
+    assert response.url.startswith("/v2/auth/?next=")
 
 
 # --- exact phrase (upstream #658) -----------------------------------------------------

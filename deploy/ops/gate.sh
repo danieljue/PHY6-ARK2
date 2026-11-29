@@ -149,7 +149,11 @@ ssh "$SSH_HOST" "$DK run --rm --user '$RUN_UID:$RUN_GID' \
   -e HOME=/tmp -e TMPDIR=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
   -v '$STAGE':/src -w /src \
   '$GATE_IMAGE' sh -c '
-    python -m pytest -q -p no:cacheprovider $PYARGS 2>&1 | tail -12
+    # --tb=no -rf makes pytest print the failed test names and their one-line reasons in
+    # its own short summary, so no grep is needed inside this quoted ssh block. The old
+    # line ended in tail -12, which kept the count and threw the names away: a run
+    # reporting 27 failures showed eleven of them.
+    python -m pytest -q -p no:cacheprovider $PYARGS --tb=no -rf 2>&1 | tail -200
     echo --- lint ---
     black --check -q -l 88 $LINT; echo \"black exit: \$?\"
     flake8 $LINT; echo \"flake8 exit: \$?\"

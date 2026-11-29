@@ -269,7 +269,7 @@ def test_an_anonymous_request_is_sent_to_the_login_page(client):
     response = client.get(reverse("ui:status"))
 
     assert response.status_code == 302
-    assert "/login" in response.url
+    assert "/v2/auth/" in response.url
 
 
 def test_the_status_page_does_not_answer_a_post(client, staff, stub):

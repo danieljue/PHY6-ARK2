@@ -493,7 +493,7 @@ def test_anonymous_visitors_are_sent_to_the_login_with_the_way_back(client):
     response = client.get(reverse("ui:library"))
 
     assert response.status_code == 302
-    assert response.url.startswith("/login?next=")
+    assert response.url.startswith("/v2/auth/?next=")
     assert "/v2/library/" in response.url
 
 

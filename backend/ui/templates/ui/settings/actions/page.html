@@ -1,0 +1,108 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Maintenance{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:settings_app' %}">Settings</a></p>
+    <h1>Maintenance</h1>
+    <p class="page-sub">
+      Three actions, and every one of them can only ever <strong>add</strong> output.
+      None of them deletes, moves or overwrites anything in the archive: the import job
+      is a message to the worker, the re-sync queues ids, and the backup is one new
+      timestamped file. Each one says what it will do and what it costs before you press
+      it.
+    </p>
+  </div>
+
+  {% if imports.error %}
+    <p class="notice">The import folder could not be read: {{ imports.error }}</p>
+  {% endif %}
+  {% if resync.error %}
+    <p class="notice">The re-sync queues could not be counted: {{ resync.error }}</p>
+  {% endif %}
+
+  <section class="rail-card">
+    <h2>Process imports</h2>
+    <p class="rail-note">
+      The folder <code>{{ imports.folder }}</code> currently holds
+      {% if imports.count %}
+        {{ imports.count }} importable video{{ imports.count|pluralize }}:
+      </p>
+      <table class="rows">
+        <thead><tr><th>File</th><th class="col-len">Video id</th></tr></thead>
+        <tbody>
+          {% for video in imports.videos %}
+            <tr><td>{{ video.media }}</td><td class="col-len">{{ video.video_id }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="rail-note">
+      {% else %}
+        no importable videos right now.
+      </p>
+    {% endif %}
+      Pressing the button creates <strong>one job record</strong> for the worker -- the
+      same <code>manual_import</code> task the API has always run. The worker scans,
+      converts and moves the files on its own schedule. This page itself moves nothing:
+      the scan above was read-only.
+    </p>
+    <form method="post" action="{% url 'ui:settings_imports' %}">
+      {% csrf_token %}
+      <button type="submit">Process the import folder</button>
+    </form>
+  </section>
+
+  <section class="rail-card">
+    <h2>Re-sync metadata</h2>
+    <p class="rail-note">
+      Reads the index for documents whose metadata is behind the re-sync interval, and
+      pushes their ids onto the refresh queues:
+      {% for name, count in resync.queued.items %}
+        {{ name }} {{ count|default_if_none:"unknown" }}{% if not forloop.last %},{% else %}.{% endif %}
+      {% endfor %}
+      already waiting. Queueing costs one pass over the index; the refresh itself happens
+      in the worker at its usual pace. No file on disk is touched, and nothing is removed:
+      ids are added to queues, nothing else.
+    </p>
+    <form method="post" action="{% url 'ui:settings_resync' %}">
+      {% csrf_token %}
+      <button type="submit">Re-sync metadata</button>
+    </form>
+  </section>
+
+  <section class="rail-card">
+    <h2>Write a backup</h2>
+    <p class="rail-note">
+      Dumps every index to one pack:
+      <code>{{ backup.folder }}{{ backup.next_name }}</code> -- the name carries a
+      timestamp, so it is always a <strong>new file</strong>. An existing pack is never
+      overwritten (the packer refuses), and a manual backup never triggers rotation, so
+      nothing is deleted. The export reads the whole index; expect it to take a while on
+      a large archive. There {{ backup.count|pluralize:"is one pack,are packs" }} already
+      in that folder.
+    </p>
+    <form method="post" action="{% url 'ui:settings_backup' %}">
+      {% csrf_token %}
+      <button type="submit">Write a backup</button>
+    </form>
+  </section>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What these cannot do</h2>
+    <p class="rail-note">
+      They cannot delete, move or overwrite anything in the archive. The import action
+      creates a job record and nothing more; the re-sync action adds ids to queues; the
+      backup writes a file with a name that did not exist before. That is the whole
+      surface.
+    </p>
+    <p class="rail-note">
+      Every action is a form POST -- a link could be fired by a prefetcher or a pasted
+      URL -- staff-only, and it consults the read-only seatbelt first: with
+      TA_UI_READ_ONLY set, each one answers 503 with a sentence and changes nothing.
+    </p>
+  </section>
+{% endblock %}

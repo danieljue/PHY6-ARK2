@@ -68,11 +68,14 @@ CEILINGS = {
     # measured 2,378 bytes and 1 read, then 2,894 after the "Needs a transcript" column:
     # one number and one link per channel, from the sub-aggregation the page already fetched
     # (still 1 read). The growth is a column of facts, not a second query.
-    "library": {"gzip": 3_050, "reads": 1},
+    # measured 3,098 after the nav gained Channels, Playlists, Settings and sign-out
+    "library": {"gzip": 3_200, "reads": 1},
     # measured 2,633 bytes and 1 read
-    "continue": {"gzip": 2_850, "reads": 1},
+    # measured 2,883 (same nav growth)
+    "continue": {"gzip": 3_000, "reads": 1},
     # measured 2,409 bytes and 2 reads
-    "asr": {"gzip": 2_600, "reads": 2},
+    # measured 2,733 (same nav growth, on the smallest page -- +133 is proportionally big)
+    "asr": {"gzip": 2_850, "reads": 2},
     # measured 3,541 bytes before the watch rebuild and 3,771 after it; the gap is the
     # facts strip (a definition list of video facts plus its links), which is content
     # the page is supposed to carry, not bloat. Since the transcript is windowed the page
@@ -96,7 +99,11 @@ CEILINGS = {
 #: which no single page's ceiling would ever catch. Measured at 16,355 bytes with six
 #: screens, 21,075 with eight: /v2/curate/ (2,084) and /v2/posture/ (2,053) are new
 #: content, not creep, and both are read-only screens an operator asks for by name.
-TOTAL_GZIP_BUDGET = 22_000
+# Raised from 22,000 when the nav grew: Channels, Playlists, a real Settings link
+# (it used to be the bare string /settings) and a POST sign-out form that every page
+# carries. That is ~100 bytes a page on eight pages, measured, not assumed. The
+# budget still exists to catch a page that doubles; it is not a target to spend.
+TOTAL_GZIP_BUDGET = 24_000
 
 PAGES = tuple(CEILINGS)
 
@@ -499,10 +506,20 @@ def test_a_page_stays_under_its_own_gzip_ceiling(rendered, page):
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_no_page_carries_a_script(rendered, page):
-    """The whole point of this interface: the response is the page, no code runs after it."""
+def test_only_the_watch_page_carries_a_script(rendered, page):
+    """The response is the page; the single exception is the progress heartbeat.
+
+    Playback needs no code -- the player is the browser's. What the SPA did that a document
+    cannot is record where playback got to, so the watch page loads exactly one script for
+    that and nothing else. Every other screen must still ship none.
+    """
     body, _ = rendered(page)
     text = body.decode()
+
+    if page == "video":
+        assert text.count("<script") == 1
+        assert "ui/enhance.js" in text
+        return
 
     assert "<script" not in text, (
         f"the {page} page carries a <script> tag. This shell is server-rendered and "

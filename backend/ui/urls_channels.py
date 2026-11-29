@@ -13,8 +13,8 @@ the policy audit, so POST is permitted the moment it is implemented -- no policy
 """
 
 from django.urls import path
-from ui.views_todo import TodoView
+from ui.views_channels import ChannelsView
 
 urlpatterns = [
-    path("", TodoView.as_view(section="Channels"), name="channels"),
+    path("", ChannelsView.as_view(), name="channels"),
 ]

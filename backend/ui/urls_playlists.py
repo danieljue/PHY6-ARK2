@@ -8,14 +8,14 @@ nothing else. Do not edit `ui/urls.py`, `ui/src/policy.py`, `ui/templates/ui/bas
 `ui/views.py` or `ui/src/catalog.py`: those belong to the shell and are shared by every
 package. Route names are pinned by the nav and by `test_policy.py`; keep them.
 
-Replace the placeholder with the real view. Every write route below was already declared in
-the policy audit, so POST is permitted the moment it is implemented -- no policy edit needed.
+Both routes are read-only GETs, by decision (V2-MECE-PLAN): the shell browses playlists, it
+does not create, rename, reorder or delete them.
 """
 
 from django.urls import path
-from ui.views_todo import TodoView
+from ui.views_playlists import PlaylistView, PlaylistsView
 
 urlpatterns = [
-    path("", TodoView.as_view(section="Playlists"), name="playlists"),
-    path("<str:playlist_id>/", TodoView.as_view(section="One playlist"), name="playlist"),
+    path("", PlaylistsView.as_view(), name="playlists"),
+    path("<str:playlist_id>/", PlaylistView.as_view(), name="playlist"),
 ]

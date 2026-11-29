@@ -8,14 +8,15 @@ nothing else. Do not edit `ui/urls.py`, `ui/src/policy.py`, `ui/templates/ui/bas
 `ui/views.py` or `ui/src/catalog.py`: those belong to the shell and are shared by every
 package. Route names are pinned by the nav and by `test_policy.py`; keep them.
 
-Replace the placeholder with the real view. Every write route below was already declared in
-the policy audit, so POST is permitted the moment it is implemented -- no policy edit needed.
+Both routes answer POST, which the policy audit already allows (`ui:settings_app` and
+`ui:settings_user` are in `ALLOWED_NON_SAFE`): the writes go through `ui.src.seatbelt`
+first and rewrite existing keys in existing documents, removing nothing.
 """
 
 from django.urls import path
-from ui.views_todo import TodoWritableView
+from ui.views_settings_app import AppSettingsView, UserSettingsView
 
 urlpatterns = [
-    path("", TodoWritableView.as_view(section="Application settings"), name="settings_app"),
-    path("user/", TodoWritableView.as_view(section="Your settings"), name="settings_user"),
+    path("", AppSettingsView.as_view(), name="settings_app"),
+    path("user/", UserSettingsView.as_view(), name="settings_user"),
 ]

@@ -1,0 +1,133 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Application settings{% endblock %}
+
+{% block main %}
+  {% if failure %}
+    {% comment %}
+      An unreadable source is a refusal, not a page of defaults: the 503 names the
+      read that broke, and no field below pretends the document answered.
+    {% endcomment %}
+    <div class="page-head">
+      <h1>The application settings could not be read</h1>
+      <p class="page-sub">Nothing here is shown as a default when a read did not answer.</p>
+    </div>
+    <p class="notice bad">{{ failure }}</p>
+  {% else %}
+    <div class="page-head">
+      <h1>Application settings</h1>
+      <p class="page-sub">
+        What the archive does when it downloads, how subscriptions are scanned, and
+        which app-wide switches are on. These are the keys the API reads and writes
+        in <code>ta_config/_doc/appsettings</code> -- this page writes that same
+        document, not a copy.
+      </p>
+    </div>
+
+    {% if saved %}
+      <p class="notice">
+        Settings saved. Every part of the app that reads the config document reads it
+        fresh, so the change takes effect on the next download, scan or request that
+        looks.
+      </p>
+    {% endif %}
+
+    {% if refusals %}
+      <div class="notice bad">
+        <p>Nothing was saved. The form sent values the document cannot hold:</p>
+        <ul>
+          {% for refusal in refusals %}
+            <li>{{ refusal }}</li>
+          {% endfor %}
+        </ul>
+        <p>Fix the named values and save again.</p>
+      </div>
+    {% endif %}
+
+    <h2 class="page-sub">Settings that take effect on the next read</h2>
+    {% comment %}
+      No key below is new: all of them already live in the config document and are
+      read at the moment they matter -- the download keys when the downloader builds
+      its yt-dlp options, the subscription sizes when a scan runs, the switches
+      where the code branches. The page is the new thing, not the keys.
+    {% endcomment %}
+    <form method="post" action="{% url 'ui:settings_app' %}">
+      {% csrf_token %}
+      {% for item in rows %}
+        <fieldset>
+          <legend>{{ item.section }}</legend>
+          {% if item.kind == "checkbox" %}
+            <p class="statline">
+              <label>
+                <input name="{{ item.key }}" type="checkbox"
+                       {% if item.value %}checked{% endif %}>
+                {{ item.key }}
+              </label>
+            </p>
+          {% elif item.kind == "number" %}
+            <p class="statline">
+              <label for="id_{{ item.key }}">{{ item.key }}</label>
+              <input id="id_{{ item.key }}" name="{{ item.key }}" type="number"
+                     value="{{ item.text }}">
+            </p>
+          {% else %}
+            <p class="statline">
+              <label for="id_{{ item.key }}">{{ item.key }}</label>
+              <input id="id_{{ item.key }}" name="{{ item.key }}" type="text"
+                     value="{{ item.text }}">
+            </p>
+          {% endif %}
+          <p class="statline">
+            Lives at {{ item.origin }}.
+            {% if item.kind == "checkbox" %}
+              Currently {% if item.value %}on{% else %}off{% endif %}.
+            {% else %}
+              Current value: <code>{{ item.text }}{% if item.text == "" %}(empty){% endif %}</code>.
+            {% endif %}
+            {{ item.effect }}
+          </p>
+        </fieldset>
+      {% endfor %}
+      <p class="statline">
+        Saving rewrites the sections above through the same path the settings API
+        uses; every other key in the document is carried over untouched.
+      </p>
+      <p>
+        <button type="submit">Save settings</button>
+      </p>
+    </form>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  {% if failure %}
+    <section class="rail-card">
+      <h2>One read refused</h2>
+      <p class="rail-note bad">
+        The page answers 503 and names the read that failed. The values it would have
+        shown are unknown, not defaults.
+      </p>
+      <p class="rail-note"><a href="{% url 'ui:settings_app' %}">Reload this page →</a></p>
+    </section>
+  {% else %}
+    <section class="rail-card">
+      <h2>One document, no copy</h2>
+      <p class="rail-note">
+        The API and this page read and write the same
+        <code>ta_config/_doc/appsettings</code>. A value saved here is the value the
+        API serves and the downloader reads; there is no second place a setting can
+        disagree from.
+      </p>
+    </section>
+
+    <section class="rail-card">
+      <h2>What this page does not change</h2>
+      <p class="rail-note">
+        Keys the code does not read at the moment they matter -- environment
+        variables, the transcription tool's own configuration -- belong on the
+        <a href="{% url 'ui:asr_settings' %}">transcript settings</a> page, which
+        names them and refuses to turn them.
+      </p>
+    </section>
+  {% endif %}
+{% endblock %}

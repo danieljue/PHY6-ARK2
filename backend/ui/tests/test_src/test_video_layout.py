@@ -294,7 +294,8 @@ def test_every_cue_still_carries_its_own_citation_link(client, staff, watch):
 def test_the_page_carries_no_script_and_no_leaked_comment(client, staff, watch):
     body = _body(client, staff)
 
-    assert "<script" not in body
+    # One script, and it does not drive the player: it reports playback position.
+    assert body.count("<script") == 1 and "ui/enhance.js" in body
     assert "{#" not in body and "{% comment" not in body
     assert "onclick=" not in body
 

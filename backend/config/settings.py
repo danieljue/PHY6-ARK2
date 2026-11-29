@@ -219,8 +219,8 @@ STATIC_ROOT = str(BASE_DIR.joinpath("staticfiles"))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-LOGIN_URL = "/login/"
-LOGOUT_REDIRECT_URL = "/login/"
+LOGIN_URL = "/v2/auth/"
+LOGOUT_REDIRECT_URL = "/v2/auth/"
 
 # Transport/cookie hardening is opt-in, because the in-tree deployment serves plain
 # HTTP: turning SECURE_* on unconditionally would mark every cookie Secure over a

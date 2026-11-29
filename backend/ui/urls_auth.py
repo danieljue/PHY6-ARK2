@@ -13,9 +13,9 @@ the policy audit, so POST is permitted the moment it is implemented -- no policy
 """
 
 from django.urls import path
-from ui.views_todo import TodoActionView, TodoWritableView
+from ui.views_auth import LoginView, LogoutView
 
 urlpatterns = [
-    path("", TodoWritableView.as_view(section="Login"), name="login"),
-    path("logout/", TodoActionView.as_view(section="Sign out"), name="logout"),
+    path("", LoginView.as_view(), name="login"),
+    path("logout/", LogoutView.as_view(), name="logout"),
 ]

@@ -344,7 +344,7 @@ def test_an_anonymous_reader_is_sent_to_login_with_this_page(client):
     response = client.get(reverse("ui:continue"))
 
     assert response.status_code == 302
-    assert response["Location"] == "/login?next=/v2/continue/"
+    assert response["Location"] == "/v2/auth/?next=/v2/continue/"
 
 
 def test_the_type_filter_reaches_the_query(client, staff, pile):

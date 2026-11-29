@@ -274,7 +274,8 @@ def test_a_video_without_a_transcript_still_renders(client, staff, no_transcript
 def test_the_windowed_page_carries_no_code(client, staff, long_transcript):
     body = _video(client, staff, query="?from=121&size=40").content.decode()
 
-    assert "<script" not in body
+    # One script, and it does not drive the player: it reports playback position.
+    assert body.count("<script") == 1 and "ui/enhance.js" in body
     assert "onclick" not in body and "onchange" not in body and "hx-" not in body
 
 

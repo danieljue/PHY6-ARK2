@@ -1,0 +1,68 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Stats dashboard{% endblock %}
+
+{% block main %}
+  {% comment %}
+    Every row is one named read. A read that refused is named in its own row and the
+    page answers 503; a number that could not be read prints unknown, never 0, because
+    "0 videos" is a claim about the archive and a failed read has not made it.
+  {% endcomment %}
+  <div class="page-head">
+    <h1>Stats dashboard</h1>
+    <p class="page-sub">
+      What the archive holds, read live at page load. Each row names the source it came
+      from, so a number that looks wrong can be chased to the thing that said it.
+    </p>
+  </div>
+
+  {% if failures %}
+    <p class="notice bad">
+      Some reads refused; their rows print unknown rather than a made-up number.
+    </p>
+  {% endif %}
+
+  <table class="rows">
+    <thead>
+      <tr>
+        <th>What</th>
+        <th class="col-len">Value</th>
+        <th>Where it came from</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ row.label }}</td>
+          <td class="col-len"><strong>{{ row.text }}</strong></td>
+          <td>
+            <span class="statline">{{ row.source }}</span>
+            {% if row.failure %}<span class="notice bad">{{ row.failure }}</span>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <p class="statline">
+    All reads live at page load ({{ read_at }}), except the last successful download,
+    which carries its own age: it is a fact about the archive, so it ages with the
+    archive, not with this page. Reload for fresher numbers.
+  </p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Why unknown, never 0</h2>
+    <p>A failed read and an empty archive are different facts. An operator who reads
+      "0 videos" while the cluster is down spends the night looking for the wrong
+      fault; the <a href="{% url 'ui:status' %}">status console</a> follows the same
+      rule.</p>
+  </section>
+  <section class="rail-card">
+    <h2>The archive volume</h2>
+    <p>Used and free come from the operating system's report of
+      <code>{{ archive_root }}</code> -- the mount the media files sit on, not the
+      index. Index size is the store size Elasticsearch reports.</p>
+  </section>
+{% endblock %}

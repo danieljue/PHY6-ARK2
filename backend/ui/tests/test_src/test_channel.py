@@ -85,6 +85,13 @@ def archive(monkeypatch):
     monkeypatch.setattr(catalog, "channel", fake_channel)
 
 
+def main_of(body: str) -> str:
+    """The page's own markup, without the nav the base template puts around it."""
+    start = body.find("<main")
+    end = body.find("</main>")
+    return body[start:end] if start != -1 and end != -1 else body
+
+
 def _channel_body(client, user, archive, address=""):
     client.force_login(user)
     return client.get(
@@ -122,8 +129,11 @@ def test_the_page_offers_no_channel_level_queue_button(client, staff, archive):
     queue a whole channel in one click would promise a per-video report it cannot give.
     """
     body = _channel_body(client, staff, archive)
+    page = main_of(body)
 
-    assert body.count("<form") == 2  # one per video without words, nothing at the top
+    # Scoped to the page's own markup: the shell's nav carries a sign-out form on every
+    # page, and counting it here would make the number say nothing about this screen.
+    assert page.count("<form") == 2  # one per video without words, nothing at the top
     assert "Queue the" not in body  # no button claims a batch it cannot do
 
 
@@ -133,10 +143,13 @@ def test_read_only_mode_replaces_the_forms_with_a_sentence(
     """The real flag, set the way an operator sets it: in the environment."""
     monkeypatch.setenv("TA_UI_READ_ONLY", "1")
     body = _channel_body(client, staff, archive)
+    page = main_of(body)
 
     assert "TA_UI_READ_ONLY" in body
-    assert f'action="{WORDS_URL}"' not in body
-    assert "csrfmiddlewaretoken" not in body
+    assert f'action="{WORDS_URL}"' not in page
+    # No form is left on the page. The csrf middleware token that remains belongs to the
+    # nav's sign-out form, which has to keep working when the archive is read-only.
+    assert "<form" not in page
 
 
 def test_a_reader_sees_who_can_act_not_a_button_that_refuses(client, plain, archive):

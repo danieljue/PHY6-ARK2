@@ -327,7 +327,12 @@ def test_the_preview_writes_nothing_and_its_only_form_is_the_gated_apply(
     stub_index["answered"] = canned()
     client.force_login(staff)
 
-    body = text(client.get(reverse("ui:curate") + "?days=30&watched=false"))
+    whole = text(client.get(reverse("ui:curate") + "?days=30&watched=false"))
+    # The page's own markup only: the shell's nav adds a sign-out form to every page, and
+    # including it here would make "the only form is the gated apply" untrue for a reason
+    # that has nothing to do with this screen.
+    start, end = whole.find("<main"), whole.find("</main>")
+    body = whole[start:end] if start != -1 and end != -1 else whole
 
     assert "Nothing has been changed" in body
     assert "<script" not in body

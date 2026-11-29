@@ -13,9 +13,9 @@ the policy audit, so POST is permitted the moment it is implemented -- no policy
 """
 
 from django.urls import path
-from ui.views_todo import TodoView, TodoWritableView
+from ui.views_settings_ops import DashboardView, ScheduleView
 
 urlpatterns = [
-    path("dashboard/", TodoView.as_view(section="Dashboard"), name="settings_dashboard"),
-    path("schedule/", TodoWritableView.as_view(section="Scheduling"), name="settings_schedule"),
+    path("dashboard/", DashboardView.as_view(), name="settings_dashboard"),
+    path("schedule/", ScheduleView.as_view(), name="settings_schedule"),
 ]

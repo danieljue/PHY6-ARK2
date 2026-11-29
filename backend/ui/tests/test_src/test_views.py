@@ -233,4 +233,4 @@ def test_anonymous_visitors_are_sent_to_the_login(client):
     response = client.get(reverse("ui:queue"))
 
     assert response.status_code == 302
-    assert response.url.startswith("/login")
+    assert response.url.startswith("/v2/auth/")

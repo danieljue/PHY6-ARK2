@@ -1,0 +1,104 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}{{ listing.name }}{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb">
+      <a href="{% url 'ui:playlists' %}">Playlists</a>
+      {% if listing.channel_id %}
+        · <a href="{% url 'ui:channel' listing.channel_id %}">{{ listing.channel_name|default:"channel unknown" }}</a>
+      {% else %}{{ listing.channel_name|default:"" }}{% endif %}
+    </p>
+    <h1>{{ listing.name }}</h1>
+    <p class="meta">
+      <span><strong>{{ listing.total }}</strong> videos</span>
+      <span>refreshed {{ listing.last_refresh|epochdate|default:"unknown" }}</span>
+    </p>
+  </div>
+
+  {% if listing.rows %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-len">#</th>
+          <th>Title</th>
+          <th>Channel</th>
+          <th class="col-len">In archive</th>
+          <th>Open at a second</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in listing.rows %}
+          <tr>
+            <td class="col-len">{{ row.position }}</td>
+            <td class="col-title">
+              {% comment %}
+                The order is the document's own: this row's # is its `idx`, the same
+                number the classic UI and the API use, so the list here is the list the
+                playlist stores -- sliced for paging, never re-sorted.
+              {% endcomment %}
+              {% if row.downloaded %}
+                <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title }}</a>
+              {% else %}
+                {{ row.title }}
+                <span class="badge ignore">not downloaded</span>
+              {% endif %}
+            </td>
+            <td>{{ row.uploader|default:"—" }}</td>
+            <td class="col-len">
+              {% if row.downloaded %}yes{% else %}no{% endif %}
+            </td>
+            <td>
+              {% comment %}
+                The cited-second form (story A3): a small GET form, no script, whose
+                address opens the video page at ?t=<seconds>. The video page owns the
+                seek point -- the window there is chosen to contain the cue at that
+                second -- so this page only has to hand the number over. Disabled rows
+                have no video page to open, so they offer nothing rather than a link
+                that cannot resolve.
+              {% endcomment %}
+              {% if row.downloaded %}
+                <form class="jump" method="get" action="{% url 'ui:video' row.youtube_id %}">
+                  <label class="visually-hidden" for="t-{{ row.youtube_id }}">Second to open</label>
+                  <input type="number" id="t-{{ row.youtube_id }}" name="t" min="0" placeholder="second" />
+                  <button type="submit">open at</button>
+                </form>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <p class="pager">
+      {% if listing.page > 1 %}<a href="?{{ prev_qs }}">← previous</a>{% endif %}
+      <span>page {{ listing.page }} of {{ listing.pages }}</span>
+      {% if listing.page < listing.pages %}<a href="?{{ next_qs }}">next →</a>{% endif %}
+    </p>
+  {% else %}
+    <p class="notice">This playlist has no videos, or this page is past the end of the list.</p>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What this page reads</h2>
+    <p class="rail-note">
+      The playlist's stored entries, in the order it holds them, sliced into pages of
+      {{ page_size }}. "not downloaded" means the entry is on YouTube's list but is not in
+      the archive -- the playlist remembers more than this archive kept.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Elsewhere</h2>
+    <ul class="links">
+      {% if listing.channel_id %}
+        <li><a href="{% url 'ui:channel' listing.channel_id %}">More from {{ listing.channel_name|default:"this channel" }}</a></li>
+      {% endif %}
+      <li><a href="{% url 'ui:playlists' %}">All playlists</a></li>
+    </ul>
+  </section>
+{% endblock %}

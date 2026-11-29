@@ -137,7 +137,8 @@ def test_a_failed_stat_still_renders_the_page_and_says_unknown(
 def test_the_page_still_carries_no_script(client, staff, tmp_path, monkeypatch):
     body = _get(client, staff, monkeypatch, tmp_path).content.decode()
 
-    assert "<script" not in body
+    # One script, and it does not drive the player: it reports playback position.
+    assert body.count("<script") == 1 and "ui/enhance.js" in body
 
 
 def test_the_page_still_carries_the_transcript_window_and_the_exports(

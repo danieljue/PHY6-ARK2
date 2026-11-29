@@ -308,4 +308,4 @@ def test_a_failed_index_read_is_a_503(client, staff, monkeypatch):
 def test_an_anonymous_visitor_is_redirected_to_login(client, archive):
     response = client.get(url())
     assert response.status_code == 302
-    assert response.url.startswith("/login")
+    assert response.url.startswith("/v2/auth/")
