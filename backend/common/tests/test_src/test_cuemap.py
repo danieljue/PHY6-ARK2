@@ -11,7 +11,7 @@ import pytest
 from common.src import cuemap
 from common.src.cuemap import build_chunks, cue_for_match, parse_vtt, to_hms, to_ms
 
-#: Verbatim from /youtube/UCrfKGpvbEQXcbe68dzXgJuA/FUkM1cmSurU.en.vtt
+#: Verbatim from /youtube/UCyyyyyyyyyyyyyyyyyyyyyy/FUkM1cmSurU.en.vtt
 SAMPLE_VTT = """WEBVTT
 Kind: captions
 Language: en

@@ -5,8 +5,10 @@ missing supplement, and writes the doc back unchanged otherwise. Never
 deletes media, docs, or index data.
 
 Run inside the ta container:
-    python manage.py shell -c "exec(open('/tmp/backfill.py').read()); run(mode='subs')"
-    python manage.py shell -c "exec(open('/tmp/backfill.py').read()); run(mode='comments')"
+    python manage.py shell -c "exec(open('/tmp/backfill.py').read()); run(mode='subs', channel_id='UC...')"
+    python manage.py shell -c "exec(open('/tmp/backfill.py').read()); run(mode='comments', channel_id='UC...')"
+
+channel_id is required (or pass ids=[...]): there is deliberately no default channel.
 """
 
 import logging
@@ -108,8 +110,18 @@ def add_comments(youtube_id):
     return f"ok ({total} comments)"
 
 
-def run(mode="subs", channel_id="UC8uf_zVTV63l1-uRSx6XbnQ", limit=0, sleep=5, ids=None):
-    """backfill loop"""
+def run(mode="subs", channel_id=None, limit=0, sleep=5, ids=None):
+    """backfill loop
+
+    channel_id has no default on purpose: this script used to default to one specific
+    channel, which both published which channel we were working on and made a bare run
+    quietly operate on real archive data. Pass a channel id, or pass ids= explicitly.
+    """
+    if not channel_id and not ids:
+        raise SystemExit(
+            "backfill_supplements: give a channel id (or ids=); there is deliberately no "
+            "default channel"
+        )
     state = load_state()
     do_subs = mode in ("subs", "both")
     do_comments = mode in ("comments", "both")

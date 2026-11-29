@@ -6,7 +6,11 @@ import prettier from 'eslint-config-prettier';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist'] },
+  // `dist` alone only matches the directory name at the top level; the build output has to be
+  // excluded as a tree or `eslint .` walks into it and rewrites the bundles. That is what kept
+  // failing the publish gate with "files were modified by this hook" while nothing tracked had
+  // actually changed -- the modified files were untracked build artifacts.
+  { ignores: ['dist/**', '**/dist/**', 'node_modules/**'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ['**/*.{ts,tsx}'],

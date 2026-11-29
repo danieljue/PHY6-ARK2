@@ -43,7 +43,7 @@ def test_the_quarantined_name_is_invisible_to_the_scanner(tmp_path):
 
 def test_it_stays_in_its_own_folder(tmp_path):
     """No move: the file is where it was, so a NAS mount cannot half-copy it."""
-    channel = tmp_path / "UCtTFL9-jcv3AhgKv-GkUrEg"
+    channel = tmp_path / "UCxxxxxxxxxxxxxxxxxxxxxx"
     channel.mkdir()
     media = channel / "xyz.mp4"
     media.write_bytes(b"y")

@@ -164,7 +164,7 @@ class TestQueueStats:
                     ]
                 },
                 "by_channel": {
-                    "buckets": [{"key": "UC8uf_zVTV63l1-uRSx6XbnQ", "doc_count": 900}]
+                    "buckets": [{"key": "UCzzzzzzzzzzzzzzzzzzzzzz", "doc_count": 900}]
                 },
                 "by_type": {
                     "buckets": [
@@ -180,7 +180,7 @@ class TestQueueStats:
     def test_channel_buckets_keep_the_id(self):
         """ta_download stores channel_name as unaggregatable text; the id is the bucket"""
         shaped = queuestats.shape_stats(self._response())
-        assert shaped["top_channels"][0]["channel_id"] == "UC8uf_zVTV63l1-uRSx6XbnQ"
+        assert shaped["top_channels"][0]["channel_id"] == "UCzzzzzzzzzzzzzzzzzzzzzz"
         assert shaped["by_type"]["streams"] == 7905
 
     def test_counts_survive_large_numbers(self):

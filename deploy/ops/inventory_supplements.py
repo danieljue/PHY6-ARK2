@@ -65,5 +65,10 @@ def report(channel_id, show_list=False):
 if __name__ == "__main__":
     import sys
 
-    channel = sys.argv[1] if len(sys.argv) > 1 else "UC8uf_zVTV63l1-uRSx6XbnQ"
+    if len(sys.argv) < 2 or sys.argv[1].startswith("-"):
+        raise SystemExit(
+            "inventory_supplements: usage: inventory_supplements.py <channel_id> [--list] "
+            "-- there is deliberately no default channel"
+        )
+    channel = sys.argv[1]
     report(channel, show_list="--list" in sys.argv)
