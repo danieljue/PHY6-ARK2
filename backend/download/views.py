@@ -2,6 +2,7 @@
 
 import logging
 
+from celery import chain
 from common.serializers import (
     AsyncTaskResponseSerializer,
     ErrorResponseSerializer,
@@ -33,6 +34,7 @@ from download.src.priority import (
 )
 from download.src.queue_interact import PendingInteract
 from download.src.queue_query import QUEUE_SORTS, queue_search_clause
+from download.tasks import bump_to_front
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.response import Response
 from task.tasks import download_pending, extrac_dl
@@ -128,11 +130,28 @@ class DownloadApiListView(ApiBaseView):
         pending = [i["youtube_id"] for i in to_add if i["status"] == "pending"]
         url_str = " ".join(pending)
         logger.info(f"url_str: {url_str}")
-        task = extrac_dl.delay(url_str, auto_start=auto_start, flat=flat, force=force)
+
+        if auto_start and pending:
+            # A click is one gesture: queue the video, then move it to the front
+            # and start a run even with the automatic switch off. The bump has
+            # to run AFTER the extract step - before it, the ids are not in the
+            # queue yet and there is nothing to stamp.
+            workflow = chain(
+                extrac_dl.si(url_str, auto_start=auto_start, flat=flat, force=force),
+                bump_to_front.si(pending),
+            )
+            task_id = workflow.apply_async().id
+            logger.info(f"{url_str}: queued with a priority bump, task {task_id}")
+        else:
+            # the contract older extension builds and the UI already rely on:
+            # queue the ids, start a run only if the automatic switch allows it
+            task_id = extrac_dl.delay(
+                url_str, auto_start=auto_start, flat=flat, force=force
+            ).id
 
         message = {
             "message": "add to queue task started",
-            "task_id": task.id,
+            "task_id": task_id,
         }
         response_serializer = AsyncTaskResponseSerializer(message)
 
