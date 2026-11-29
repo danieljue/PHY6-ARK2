@@ -85,6 +85,25 @@ if [ "$CHECK_ONLY" = 0 ]; then
                 estate_hits=$((estate_hits + 1))
             fi
         done < "$estate"
+        # The loops above check the TREE and the DIFFS. Neither sees a commit MESSAGE, so
+        # prose alone could publish an estate name -- and did, before this check existed.
+        # Only commits not yet on the upstream are judged: text already pushed stays as it
+        # is, because rewriting a public repo to fix a sentence is worse than the sentence.
+        # A hit here is cheap to fix while the commit is still local: amend the message.
+        new_range='@{u}..HEAD'
+        if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+            new_msgs=$(git log --format='%h %B' "$new_range" 2>/dev/null || true)
+            if [ -n "$new_msgs" ]; then
+                while IFS= read -r pat || [ -n "$pat" ]; do
+                    case $pat in ''|'#'*) continue ;; esac
+                    msg_hits=$(printf '%s\n' "$new_msgs" | grep -icE "$pat" || true)
+                    if [ "${msg_hits:-0}" != 0 ]; then
+                        say "   ESTATE ${msg_hits} line(s) in unpublished commit messages"
+                        estate_hits=$((estate_hits + 1))
+                    fi
+                done < "$estate"
+            fi
+        fi
         [ "$estate_hits" = 0 ] || \
             die "$estate_hits estate pattern(s) matched -- scrub before publishing (list: $estate)"
         ok "no estate identifiers in tree or history"
