@@ -32,6 +32,7 @@
       <dd>
         live {{ row.live }} · baseline {{ row.baseline }} ({{ row.taken }})
         <div class="row-note">{{ row.comparison }}</div>
+        {% if row.href %}<div class="row-note"><a href="{{ row.href }}">Where this archive is listed</a></div>{% endif %}
       </dd>
     {% endfor %}
   </dl>
@@ -47,6 +48,11 @@
     Only the drift is stated here. The page reads; it does not emit a removal, and it
     never will: what to do about a live field the template does not know is a decision
     for a person with a backup.
+    A field is a link only when a screen in this shell actually searches it: the caption
+    text on a subtitle index goes to the words screen, a field the find screen's `q`
+    runs over goes to find pre-filled with the field name. Every other field -- a flag,
+    a cue array, a sort-only key -- is named without a link, because sending the reader
+    to a screen that does not use the field is worse than no link at all.
   {% endcomment %}
   <table class="rows">
     <thead>
@@ -62,7 +68,10 @@
           <td class="col-title"><code>{{ row.index }}</code>{% if row.note %}<div class="row-note">{{ row.note }}</div>{% endif %}</td>
           <td>
             {% if row.live_only %}
-              {% for field in row.live_only %}<span class="badge">{{ field }}</span> {% endfor %}
+              {% for field in row.live_only %}
+                {% if field.href %}<a class="badge" href="{{ field.href }}">{{ field.field }}</a>
+                {% else %}<span class="badge">{{ field.field }}</span>{% endif %}
+              {% endfor %}
             {% elif not row.note %}none{% endif %}
             {% if row.fenced %}
               <div class="row-note">fenced, not drift: {% for field in row.fenced %}<code>{{ field }}</code> {% endfor %}</div>
@@ -70,7 +79,10 @@
           </td>
           <td>
             {% if row.template_only %}
-              {% for field in row.template_only %}<span class="badge">{{ field }}</span> {% endfor %}
+              {% for field in row.template_only %}
+                {% if field.href %}<a class="badge" href="{{ field.href }}">{{ field.field }}</a>
+                {% else %}<span class="badge">{{ field.field }}</span>{% endif %}
+              {% endfor %}
             {% elif not row.note %}none{% endif %}
           </td>
         </tr>
@@ -84,10 +96,15 @@
     <dt>Cluster health</dt>
     <dd>
       {% if health %}{{ health.status }} — {{ health.word }}{% else %}unknown{% endif %}
+      {% comment %}
+        The status page is where shard state is watched day to day, so the health word
+        and every alias line hand the reader over to it rather than reprinting it.
+      {% endcomment %}
+      <div class="row-note"><a href="{% url 'ui:status' %}">Shard and queue state on the status page</a></div>
     </dd>
     {% for row in aliases %}
       <dt>Write alias for <code>{{ row.index }}</code></dt>
-      <dd>{{ row.alias_note }}</dd>
+      <dd>{{ row.alias_note }} <a href="{% url 'ui:status' %}">shard and queue state</a></dd>
     {% endfor %}
   </dl>
   <p class="statline">

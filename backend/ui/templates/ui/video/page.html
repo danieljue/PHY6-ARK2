@@ -137,7 +137,35 @@
       {% else %}
         {{ summary.cues }} cues · {{ summary.words }} words · {{ summary.spoken|spoken }} of speech.
       {% endif %}
+      {% comment %}
+        The page ships one window of cues, not the whole transcript: a real caption file
+        runs past a thousand cues and the whole thing made the page tens of kilobytes. The
+        statline says exactly where the window sits, and earlier/later walk it as plain
+        links -- no JavaScript anywhere.
+      {% endcomment %}
+      {% if window.last %}
+        cues {{ window.first }}-{{ window.last }} of {{ window.total }}.
+      {% endif %}
+      {% if chose_by_t %}
+        This window was chosen because it contains {{ at_stamp }}.
+      {% endif %}
     </p>
+
+    {% if nav.earlier or nav.later %}
+      <p class="statline">
+        {% comment %}
+          Neither link carries the ?t= it arrived with. ?t= wins over ?from= when both are
+          present, so a link that kept it would land back on the window it came from and
+          look like a dead control. Paging is navigation; the seek point is not carried.
+        {% endcomment %}
+        {% if nav.earlier %}
+          <a href="?from={{ nav.earlier }}&size={{ nav.size }}{% if query %}&q={{ query|urlencode }}{% endif %}">earlier</a>
+        {% endif %}
+        {% if nav.later %}
+          <a href="?from={{ nav.later }}&size={{ nav.size }}{% if query %}&q={{ query|urlencode }}{% endif %}">later</a>
+        {% endif %}
+      </p>
+    {% endif %}
 
     <ol class="transcript">
       {% for cue in cues %}

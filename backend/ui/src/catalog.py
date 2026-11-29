@@ -58,6 +58,20 @@ CHANNEL_ROW_FIELDS = [
 ]
 
 
+def thousands(n) -> str:
+    """An integer as a person reads it: 238456 -> '238,456'.
+
+    Pure on purpose: no locale, no byte-vs-binary assumption, no thousand-separator
+    guessing -- one formatter, so every screen in the shell prints the same number the
+    same way. `None` is the literal word 'unknown' and only that: a count that could not
+    be read is not zero, and `0` is a real count, printed as '0'. A negative keeps its
+    sign: -1234 -> '-1,234'.
+    """
+    if n is None:
+        return "unknown"
+    return f"{n:,}"
+
+
 class Refused(Exception):
     """The request cannot be honoured, and the page should say why (story C2)."""
 

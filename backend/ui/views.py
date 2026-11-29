@@ -261,7 +261,8 @@ class VideoView(ShellView):
         except catalog.Refused as refusal:
             return _refused(request, str(refusal), 400)
 
-        # `?q=` and `?t=` are the whole interactive surface (stories A1, A3).
+        # `?q=`, `?t=`, `?from=` and `?size=` are the whole interactive surface (stories
+        # A1, A3, and the transcript window).
         query = (request.GET.get("q") or "").strip()
         at = _int_param(request.GET.get("t"), None, 0, 86_400)
         if at is None and request.GET.get("t"):
@@ -274,13 +275,16 @@ class VideoView(ShellView):
         cues = transcripts.parse(loaded["text"]) if loaded["text"] else []
         shown = transcripts.search(cues, query) if query else cues
 
-        # The cue the reader asked for, and the one the page marks as "you are here".
-        current = None
-        if at is not None:
-            for cue in cues:
-                if cue.start <= at < max(cue.end, cue.start + 1):
-                    current = cue
-                    break
+        size = transcripts.clamp_size(request.GET.get("size"))
+
+        # The window: `?t=` wins over `?from=` when both are present, because a deep link
+        # from the words screen names one second and the page must contain that cue -- a
+        # window that leaves it out would break every citation in the archive. When `?t=`
+        # picks the window, the page says so in the statline below.
+        window, chose_by_t = transcripts.window_bounds(
+            shown, size, transcripts.parse_first(request.GET.get("from")), at
+        )
+        t_index = transcripts.cue_index_at(shown, at) if at is not None else None
 
         rows = [
             {
@@ -289,10 +293,23 @@ class VideoView(ShellView):
                 "end": transcripts.timestamp(cue.end),
                 "text": cue.text,
                 "html": transcripts.highlight(cue.text, query) if query else None,
-                "current": bool(current is not None and cue.start == current.start),
+                "current": bool(t_index is not None and i == t_index),
             }
-            for cue in shown
+            # start at `window`: the current cue is named by its index in the whole list.
+            for i, cue in enumerate(shown[window : window + size], start=window)
         ]
+
+        # The earlier/later links are absent, not inert, at the ends of the transcript.
+        nav = {
+            "size": size,
+            "earlier": window if window > 0 else None,
+            "later": window + size + 1 if window + size < len(shown) else None,
+        }
+        window_shown = {
+            "first": window + 1,
+            "last": min(len(shown), window + size),
+            "total": f"{len(shown):,}",
+        }
 
         # Only ask the queue about a video that has no words: one read instead of two on
         # the 205k pages where the answer is already known.
@@ -311,7 +328,9 @@ class VideoView(ShellView):
                 "query": query,
                 "at": at,
                 "at_stamp": transcripts.timestamp(at) if at is not None else None,
-                "current": current,
+                "nav": nav,
+                "window": window_shown,
+                "chose_by_t": chose_by_t,
                 "transcript_error": loaded["error"],
                 "has_track": bool(doc["subtitles"]),
                 "playable": media_ok,

@@ -75,7 +75,12 @@ CEILINGS = {
     "asr": {"gzip": 2_600, "reads": 2},
     # measured 3,541 bytes before the watch rebuild and 3,771 after it; the gap is the
     # facts strip (a definition list of video facts plus its links), which is content
-    # the page is supposed to carry, not bloat.
+    # the page is supposed to carry, not bloat. Since the transcript is windowed this
+    # number no longer grows with the length of the caption file: a 1,200-cue transcript
+    # measures 2,520 bytes in test_video_transcript_window.py, and the live page that used
+    # to be 31,972 bytes carries one window. The ceiling stays where it was -- it is a
+    # limit, not a target -- but it now describes a page whose size does not depend on
+    # whether the video is four minutes or four hours.
     "video": {"gzip": 3_950, "reads": 1},
 }
 

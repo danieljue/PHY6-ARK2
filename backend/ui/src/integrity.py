@@ -31,9 +31,11 @@ import json
 import logging
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 from common.src.es_connect import INDEX_MISSING_ERROR, ElasticWrap
 from common.src.helper import get_mapping
+from ui.src.catalog import thousands
 from ui.src.status import UNKNOWN, count_of
 
 logger = logging.getLogger(__name__)
@@ -65,6 +67,61 @@ BASELINE_NOTICE_ABSENT = (
 BASELINE_NOTICE_MALFORMED = (
     "the baseline file could not be read, so every comparison is unknown"
 )
+
+#: Which screen in this shell actually shows each counted index. `ta_video` is the
+#: archive the library page lists by channel; `ta_download` is the queue. The rest are
+#: left without a link on purpose:
+#: * `ta_subtitle` -- the only screen over that index is words, which searches caption
+#:   text and refuses an empty `q`; a bare document count has no phrase to search, so
+#:   the link would land on a 400. No link is more honest than a broken one.
+#: * `ta_comment`, `phy6_embed` -- no screen in this shell lists comments or embedding
+#:   documents, so there is nowhere honest to send the reader.
+COUNT_SCREENS = {
+    "ta_video": "ui:library",
+    "ta_download": "ui:queue",
+}
+
+#: The fields the find screen's search box (`q`) actually runs over: `find.TERM_FIELDS`
+#: with the boost weights taken off. A drift row naming one of these can send the reader
+#: to find pre-filled; a field find only *sorts* on (`player.duration`, `media_size`,
+#: `stats.view_count`) is not searchable text and gets no link.
+FIND_TEXT_FIELDS = frozenset({"title", "description", "tags", "channel.channel_name"})
+
+#: The caption text the words screen searches: `common.src.deepsearch` runs `q` over this
+#: field and nothing else, so a drift row naming it links to words pre-filled.
+TRANSCRIPT_FIELD = "subtitle_line"
+
+
+def screen_of(index: str) -> str | None:
+    """The reversed address of the screen that shows this counted index, or None."""
+    name = COUNT_SCREENS.get(index)
+    if not name:
+        return None
+    from django.urls import reverse
+
+    return reverse(name)
+
+
+def field_screen(index: str, field: str) -> str | None:
+    """The screen that actually uses this field, pre-filled, or None.
+
+    A mapping-drift row names a field; the link is only drawn when a screen in this
+    shell genuinely searches that field: the caption text goes to the words screen, and
+    anything the find screen's `q` runs over goes to find. Anything else -- a boolean
+    flag, a cue array, a sort-only key -- has no screen that uses it, and sending the
+    reader somewhere irrelevant would be worse than leaving the field unlinked.
+    """
+    from django.urls import reverse
+
+    if index_base(index) == "subtitle" and field == TRANSCRIPT_FIELD:
+        # Not the words screen. That screen searches what was *said*; "subtitle_line" is a
+        # field name, not a phrase, so the search would return nothing and read as "this
+        # archive has no captions" -- the opposite of what a drift on ta_subtitle means.
+        # No screen lists cues by field, so this row stays unlinked and says so.
+        return None
+    if field in FIND_TEXT_FIELDS:
+        return reverse("ui:find") + "?" + urlencode({"q": field})
+    return None
 
 
 # --- the four reads ------------------------------------------------------------------
@@ -199,31 +256,39 @@ def _comparison(live, added, baseline, taken: str) -> str:
     A difference equal to the number added since the baseline date is explained by that
     number. Anything else -- including a difference on an index with no date field this
     page can count on -- is `unexplained`, and says both numbers rather than a rate.
+    Every number is printed through `thousands`, so a count reads as 238,456 and a count
+    that could not be read reads as unknown.
     """
     if live is None or baseline is None:
         return UNKNOWN
     if live == baseline:
-        return f"matches the baseline of {baseline} taken {taken}"
+        return f"matches the baseline of {thousands(baseline)} taken {taken}"
     delta = live - baseline
     if added is None:
         return (
-            f"unexplained: {live} live against a baseline of {baseline} taken {taken}"
+            f"unexplained: {thousands(live)} live against a baseline of "
+            f"{thousands(baseline)} taken {taken}"
         )
     if delta == added:
         word = "more" if delta >= 0 else "fewer"
         return (
-            f"{live} against a baseline of {baseline} taken {taken}; explained: "
-            f"{added} documents {word} were added since the baseline date"
+            f"{thousands(live)} against a baseline of {thousands(baseline)} taken "
+            f"{taken}; explained: {thousands(added)} documents {word} were added "
+            "since the baseline date"
         )
     return (
-        f"unexplained: {live} against a baseline of {baseline} taken {taken}, and the "
-        f"{added} added since the baseline date do not account for a difference of "
-        f"{live - baseline}"
+        f"unexplained: {thousands(live)} against a baseline of {thousands(baseline)} "
+        f"taken {taken}, and the {thousands(added)} added since the baseline date do "
+        f"not account for a difference of {thousands(live - baseline)}"
     )
 
 
 def count_rows(live_counts: dict, added_counts: dict, baseline: dict | None):
-    """One row per counted index: the live number, the baseline, and the explanation."""
+    """One row per counted index: the live number, the baseline, and the explanation.
+
+    Each row carries the address of the screen that shows that index, or None when the
+    shell has no honest destination for it (see COUNT_SCREENS).
+    """
     taken = (baseline or {}).get("taken") or UNKNOWN
     recorded = (baseline or {}).get("counts") or {}
     rows = []
@@ -234,13 +299,14 @@ def count_rows(live_counts: dict, added_counts: dict, baseline: dict | None):
             {
                 "index": index,
                 "label": label,
-                "live": UNKNOWN if live is None else str(live),
+                "live": thousands(live),
                 "baseline": (
-                    UNKNOWN if index not in recorded else str(recorded[index])
+                    UNKNOWN if index not in recorded else thousands(recorded[index])
                 ),
                 "taken": taken,
                 "comparison": _comparison(live, added, recorded.get(index), taken),
                 "date_field": date_field,
+                "href": screen_of(index),
             }
         )
     return rows
@@ -286,6 +352,10 @@ def drift_rows(live_mappings: dict) -> list[dict]:
     The fence is applied before the dangerous list is drawn, so a field the fork writes
     outside the template is named as fenced, never as drift. Nothing here emits a
     removal: the page states what a reindex would drop, and stops there.
+
+    Each field is shaped as `{"field": name, "href": ...}`, where `href` is the screen
+    that genuinely uses that field (see `field_screen`) or None: most drift fields have
+    no screen that shows them, and the row still names the field without a link.
     """
     templates = template_fields()
     fence = protected_fields()
@@ -316,13 +386,20 @@ def drift_rows(live_mappings: dict) -> list[dict]:
         rows.append(
             {
                 "index": index,
-                "live_only": sorted(difference - fence),
-                "template_only": sorted(template - fields),
+                "live_only": _field_rows(index, difference - fence),
+                "template_only": _field_rows(index, template - fields),
                 "fenced": sorted(difference & fence),
                 "note": "",
             }
         )
     return rows
+
+
+def _field_rows(index: str, fields) -> list[dict]:
+    """Named fields with the screen that uses each one, or None beside it."""
+    return [
+        {"field": field, "href": field_screen(index, field)} for field in sorted(fields)
+    ]
 
 
 # --- section 3: shards and aliases ---------------------------------------------------

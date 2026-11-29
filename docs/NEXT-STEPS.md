@@ -101,6 +101,30 @@ hand-written URLconf that went stale the moment a nav link was added (it now mou
 `ui/urls.py`). Queue and library ceilings were raised with the measured number and the reason in
 the comment: 2,337→2,900 and 2,378→3,050.
 
+## Shipped in wave 4a — three packages, one integrator (2026-11-29)
+
+The first arc from `.handover/HANDOFF-NEXT-ARC.md` §7, split by **file ownership** rather than by
+feature so no two packages could collide at import time.
+
+| package | deliverable | verified how |
+|---|---|---|
+| W4.1 transcript window | `?from=&size=` on the player (default 60, clamp 20–300); statline `cues 121-180 of 1,214`; earlier/later are plain links, absent at the ends; `?t=` still wins and says which window it chose | 1,200-cue page **2,520 B** gzipped (was 31,972 live); 19 tests incl. a walk from window 1 that reaches all 1,200 cues |
+| W4.2 numbers and links | `catalog.thousands()`; every count on `/v2/integrity/` grouped; drift and health rows link to the screen that uses that field | 12 tests; the href test parses every link out of the page and GETs it |
+| W4.5 `sleep_subtitles` live | the real options dict reads the configured value (clamp 0–30, default 3, coercion reported); the settings row is an input, not an inert note | 76 tests; `test_the_pause_changes_nothing_else_in_the_options` diffs the whole obs dict |
+
+### Three corrections made during integration (all mine, all in the integrator's files)
+
+1. **The nav links carried `?t=`.** Since `?t=` outranks `?from=`, the "later" link on a page
+   reached from a word citation returned to the window it came from — a control that looks live and
+   does nothing. Paging is navigation; the citation second is not carried. A regression test now
+   follows the link from a deep-linked page and asserts the window actually moves.
+2. **`subtitle_line` drift linked to `?q=subtitle_line`.** The words screen searches what was
+   *said*; a field name is not a phrase, so that search returns nothing and reads as "this archive
+   has no captions". The row is unlinked, with the reason in the code.
+3. **A multi-line `{# … #}` printed itself onto the page.** Django's `{# #}` is single-line only;
+   the "no template comment leaks onto the page" budget test caught it before it shipped, which is
+   the whole point of that test.
+
 ## P0 — Wire the caption search that already exists into the shell
 
 **Done in wave 2** (`c0020545`) — live at `/v2/words/`, 207,099 of 238,456 videos reachable,

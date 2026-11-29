@@ -156,3 +156,95 @@ def summarise(cues: list[Cue]) -> dict:
         "last": cues[-1].end,
         "words": words,
     }
+
+
+#: The player's transcript window. Real caption files run past a thousand cues, and a page
+#: that ships all of them costs the reader tens of kilobytes before the first word is
+#: readable; the window is what the player renders, while the .vtt/.srt/.txt exporters keep
+#: the whole file. 60 cues is roughly a screenful and a half; 20 is the least a reader can
+#: scroll, 300 the most a slow connection should be asked to carry.
+DEFAULT_WINDOW = 60
+MIN_WINDOW = 20
+MAX_WINDOW = 300
+
+
+def window_bounds(cues: list[Cue], size: int, first: int | None, at: float | None):
+    """Decide the window: a `(start, chose_by_t)` pair.
+
+    `at` -- a seek second from a `?t=` deep link -- wins over `first` whenever it names a
+    cue, because the words screen cites seconds and the page must contain the cue it
+    names; the returned flag is for the statline that says which window was chosen. When
+    no cue contains `at` (the second is in the gap before the first cue, or the query
+    filtered it out), the `?from=` value decides as usual.
+    """
+    t_index = cue_index_at(cues, at) if at is not None else None
+    if t_index is not None:
+        return window_for_cue(len(cues), size, t_index), True
+    return window_start(len(cues), size, first), False
+
+
+def clamp_size(raw: str | None) -> int:
+    """`?size=` as a window width: junk becomes the default, range is clamped.
+
+    Clamping rather than refusing is the rule here, and it is deliberate: a mistyped URL
+    must cost the reader a width, not the transcript. A non-numeric or missing size is the
+    default, and anything below `MIN_WINDOW` or above `MAX_WINDOW` sits on the bound --
+    anything else would either hand back an empty page or a 500, and both are worse than
+    an unexpected width.
+    """
+    if raw in (None, ""):
+        return DEFAULT_WINDOW
+    try:
+        size = int(raw)
+    except ValueError:
+        return DEFAULT_WINDOW
+    return max(MIN_WINDOW, min(MAX_WINDOW, size))
+
+
+def parse_first(raw: str | None) -> int | None:
+    """`?from=` (a 1-based cue number) as a 0-based index, or None when it is not one.
+
+    None means "no opinion": the window then starts at the first cue. Junk is treated the
+    same way, because a reader who mistyped `form=8` still wants the transcript, not an
+    error page.
+    """
+    if raw in (None, ""):
+        return None
+    try:
+        return int(raw) - 1
+    except ValueError:
+        return None
+
+
+def window_start(count: int, size: int, first: int | None) -> int:
+    """The 0-based first cue of a window, clamped so the window is never empty.
+
+    `count` is the number of cues the window is cut from. A `first` past the end lands on
+    the last window that still has cues, and one before the start lands on the first --
+    a clamped page that says where it is beats a 500 or a blank column.
+    """
+    if first is None:
+        return 0
+    return max(0, min(first, max(0, count - size)))
+
+
+def cue_index_at(cues: list[Cue], at: float) -> int | None:
+    """Index of the cue that contains `at`, or None when no cue does.
+
+    The same rule the player already used for marking "you are here"; a cue whose end
+    equals its start is stretched to one second so the moment is still findable.
+    """
+    for index, cue in enumerate(cues):
+        if cue.start <= at < max(cue.end, cue.start + 1):
+            return index
+    return None
+
+
+def window_for_cue(count: int, size: int, index: int) -> int:
+    """The 0-based window start of the aligned window that contains cue `index`.
+
+    Alignment to the size grid is what makes the earlier/later links deterministic: the
+    windows are the same on every page, so following them walks the whole transcript in
+    order with no gap and no overlap.
+    """
+    return (max(0, min(index, count - 1)) // size) * size
