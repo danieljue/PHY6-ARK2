@@ -1,14 +1,17 @@
 :root {
-  --main-bg: #eeeeee;
-  --highlight-bg: #d9e0d9;
+  /* The light theme keeps the same two accent hues as the dark one -- magenta and cyan -- at
+     ink strength, so a screenshot is recognisably the same product whichever theme it was
+     taken in. The paper stays cool rather than warm: the hero's light is cold. */
+  --main-bg: #f2f3f8;
+  --highlight-bg: #e4e6f0;
   --highlight-error: #990202;
   --highlight-error-light: #c44343;
-  --highlight-bg-transparent: #00293baf;
-  --main-font: #00202f;
-  --accent-font-dark: #259485;
-  --accent-font-light: #35b399;
-  --img-filter: invert(50%) sepia(9%) saturate(2940%) hue-rotate(122deg) brightness(94%)
-    contrast(90%);
+  --highlight-bg-transparent: #14172a14;
+  --main-font: #0b0d17;
+  --accent-font-dark: #c2185b;
+  --accent-font-light: #0f7f95;
+  --img-filter: invert(46%) sepia(96%) saturate(3800%) hue-rotate(286deg) brightness(103%)
+    contrast(104%);
   --img-filter-error: invert(16%) sepia(60%) saturate(3717%) hue-rotate(349deg) brightness(86%)
     contrast(120%);
   /* See dark.css: the logo variables pointed into the React app's public directory. */

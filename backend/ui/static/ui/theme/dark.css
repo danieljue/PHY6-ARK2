@@ -1,16 +1,21 @@
 :root {
-  --main-bg: #00202f;
-  --highlight-bg: #00293b;
-  --highlight-error: #990202;
-  --highlight-error-light: #c44343;
-  --highlight-bg-transparent: #00293baf;
-  --main-font: #eeeeee;
-  --accent-font-dark: #259485;
-  --accent-font-light: #97d4c8;
-  --img-filter: invert(50%) sepia(9%) saturate(2940%) hue-rotate(122deg) brightness(94%)
-    contrast(90%);
-  --img-filter-error: invert(16%) sepia(60%) saturate(3717%) hue-rotate(349deg) brightness(86%)
-    contrast(120%);
+  /* Cyberpunk, sampled from the hero rather than guessed: the image's saturated pixels cluster
+     at hue 310 (neon magenta), 280-300 (violet), 220-230 (electric blue) and 30 (amber). The
+     background stays colder and darker than the old teal-navy so those accents read as light
+     sources on a night scene. */
+  --main-bg: #0b0d17;
+  --highlight-bg: #14172a;
+  --highlight-error: #7a0f2b;
+  --highlight-error-light: #ff4d6d;
+  --highlight-bg-transparent: #14172ac2;
+  --main-font: #e6e8f2;
+  --accent-font-dark: #ff4fd8;
+  --accent-font-light: #58e8ff;
+  /* Icons are tinted, not redrawn: magenta for the normal state, alarm red for errors. */
+  --img-filter: invert(46%) sepia(96%) saturate(3800%) hue-rotate(286deg) brightness(103%)
+    contrast(104%);
+  --img-filter-error: invert(38%) sepia(72%) saturate(5200%) hue-rotate(332deg) brightness(101%)
+    contrast(106%);
   /* --banner/--logo pointed at /img/ark2-mark-*.svg, which is served out of the React app's
      public directory: it would 404 the moment that directory goes. The shell's mark is the
      section sign in the header now (base.html), so the variables had no consumer left. */
