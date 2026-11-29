@@ -521,7 +521,7 @@ roll_worker_tier() {
     T2=$(date +%s)
     OUTCOME=worker_recreate_failed
     REASON="compose recreate of $CT_WORKER failed"
-    if ! docker compose -f "$COMPOSE" up -d --force-recreate --no-deps ta-worker >/tmp/phy6-worker-up.log 2>&1; then
+    if ! docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" up -d --force-recreate --no-deps ta-worker >/tmp/phy6-worker-up.log 2>&1; then
         if [ "$SOFT" = soft ]; then
             warn "compose recreate of $CT_WORKER failed - web tier is fine, downloads are not"
             printf '   logs: /tmp/phy6-worker-up.log\n        \n'
@@ -603,7 +603,7 @@ if [ "$MODE" = rollback ]; then
     # Same bind-mount trap in reverse: rolling the backend back while the host
     # dir keeps the newer SPA serves a UI that talks to an older API.
     sync_frontend_from_image "$TAG" || warn "SPA not mirrored - the UI may still be the newer bundle"
-    docker compose -f "$COMPOSE" up -d --force-recreate --no-deps ta >/tmp/phy6-rb-up.log 2>&1 \
+    docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" up -d --force-recreate --no-deps ta >/tmp/phy6-rb-up.log 2>&1 \
         || die "recreate failed - see /tmp/phy6-rb-up.log"
     STATUS=unknown
     i=0
@@ -793,7 +793,7 @@ if [ -f "$TRACKED_COMPOSE" ]; then
         cp -a "$TRACKED_COMPOSE" "$COMPOSE" || die "cannot install the tracked compose file"
         ok "installed tracked compose (previous kept as $(basename "$COMPOSE_BAK"))"
     fi
-    if ! docker compose -f "$COMPOSE" config -q 2>/tmp/phy6-compose-err; then
+    if ! docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" config -q 2>/tmp/phy6-compose-err; then
         bad "the compose file does not parse:"
         sed 's/^/        /' /tmp/phy6-compose-err >&2
         if [ -n "${COMPOSE_BAK:-}" ]; then
@@ -904,7 +904,7 @@ if [ "$SKIP_PREFLIGHT" = 1 ]; then
 else
     say "preflight $AFTER_SHA (one-off container, live app untouched)"
     PF=/tmp/phy6-preflight.log
-    if ! docker compose -f "$COMPOSE" run --rm --no-deps --entrypoint python ta \
+    if ! docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" run --rm --no-deps --entrypoint python ta \
             manage.py check >"$PF" 2>&1 </dev/null; then
         bad "manage.py check FAILED - this image would not boot"
         tail -20 "$PF" | noise | sed 's/^/        /' >&2
@@ -913,7 +913,7 @@ else
     ok "manage.py check clean"
 
     PLAN=/tmp/phy6-migrate-plan.log
-    if ! docker compose -f "$COMPOSE" run --rm --no-deps --entrypoint python ta \
+    if ! docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" run --rm --no-deps --entrypoint python ta \
             manage.py migrate --plan >"$PLAN" 2>&1 </dev/null; then
         bad "migrate --plan could not run - refusing to guess"
         tail -20 "$PLAN" | noise | sed 's/^/        /' >&2
@@ -995,7 +995,7 @@ fi
 say "recreating $CT"
 T2=$(date +%s)
 OUTCOME_OVERRIDE=recreate_failed
-docker compose -f "$COMPOSE" up -d --force-recreate --no-deps ta >/tmp/phy6-redeploy-up.log 2>&1 \
+docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" up -d --force-recreate --no-deps ta >/tmp/phy6-redeploy-up.log 2>&1 \
     || die "compose recreate failed - see /tmp/phy6-redeploy-up.log"
 unset OUTCOME_OVERRIDE
 
@@ -1036,7 +1036,7 @@ if [ "$STATUS" != healthy ]; then
         # with frontend code it does not have. Mirror the old image's assets first, the
         # same way --rollback does.
         sync_frontend_from_image "$LIVE_ID" || warn "SPA not restored to $LIVE_ID - the UI may be the newer bundle"
-        docker compose -f "$COMPOSE" up -d --force-recreate --no-deps ta >/tmp/phy6-redeploy-rb.log 2>&1 \
+        docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" up -d --force-recreate --no-deps ta >/tmp/phy6-redeploy-rb.log 2>&1 \
             || die "rollback recreate failed - see /tmp/phy6-redeploy-rb.log"
         i=0
         while [ "$i" -lt "$HEALTH_TIMEOUT" ]; do

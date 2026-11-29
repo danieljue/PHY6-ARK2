@@ -127,9 +127,14 @@ services:
     # Extend via REDIS_ARGS (the image's supported hook) rather than overriding
     # `command:`, which would drop --protected-mode no and the module loads.
     environment:
-      - "REDIS_ARGS=--stop-writes-on-bgsave-error no --maxmemory-policy noeviction --maxmemory 512mb"
+      - "REDIS_ARGS=--stop-writes-on-bgsave-error no --maxmemory-policy noeviction --maxmemory 512mb --requirepass ${REDIS_PASSWORD}"
+      - "REDIS_PASSWORD=${REDIS_PASSWORD}"
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      # Authenticated: with requirepass set, a bare `redis-cli ping` answers NOAUTH and the
+      # container would sit unhealthy forever, which is how a broker password turns into a
+      # stack outage. `$$` escapes to a literal `$` so the shell inside the container reads
+      # the variable rather than compose interpolating it here.
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -156,7 +161,10 @@ services:
     environment:
       # 127.0.0.1 because every service lives in gluetun's namespace.
       - "ES_URL=http://127.0.0.1:9200"
-      - "REDIS_CON=redis://127.0.0.1:6379"
+      - "REDIS_CON=redis://:${REDIS_PASSWORD}@127.0.0.1:6379"
+      # Session/signing key. Unset, Django falls back to a key derived from the admin
+      # password, which makes a password guess a session-forgery primitive.
+      - "TA_SECRET_KEY=${TA_SECRET_KEY}"
       - "TA_HOST=${TA_HOST}"
       - "TA_USERNAME=${TA_USERNAME}"
       - "TA_PASSWORD=${TA_PASSWORD}"
@@ -229,7 +237,10 @@ services:
       - ${TA_CACHE:-/srv/archive/data/cache}:/cache
     environment:
       - "ES_URL=http://127.0.0.1:9200"
-      - "REDIS_CON=redis://127.0.0.1:6379"
+      - "REDIS_CON=redis://:${REDIS_PASSWORD}@127.0.0.1:6379"
+      # Session/signing key. Unset, Django falls back to a key derived from the admin
+      # password, which makes a password guess a session-forgery primitive.
+      - "TA_SECRET_KEY=${TA_SECRET_KEY}"
       - "TA_HOST=${TA_HOST}"
       - "TA_USERNAME=${TA_USERNAME}"
       - "TA_PASSWORD=${TA_PASSWORD}"
