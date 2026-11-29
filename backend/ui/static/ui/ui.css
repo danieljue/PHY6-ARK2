@@ -80,6 +80,20 @@ select:focus-visible {
   border-bottom-color: var(--accent-font-light, #e8e8e8);
 }
 
+/* The way back to the React app. Boxed so it reads as a door rather than another tab of
+   this app -- and it is the one control in the header that leaves the server-rendered
+   shell entirely. */
+.shell-nav a.ui-switch {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--accent-font-light, #e8e8e8);
+  border-radius: 4px;
+  text-decoration: none;
+}
+
+.shell-nav a.ui-switch:hover {
+  background: var(--highlight-bg);
+}
+
 .shell-session {
   margin-left: auto;
   opacity: 0.7;

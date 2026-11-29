@@ -33,6 +33,13 @@ const Navigation = () => {
           </div>
         </div>
         <div className="nav-icons">
+          <a
+            className="nav-switch"
+            href="/v2/"
+            title="The server-rendered interface: same archive, no page scripts"
+          >
+            New UI
+          </a>
           <Link to={Routes.Search}>
             <img src={iconSearch} alt="search-icon" title="Search" />
           </Link>

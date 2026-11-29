@@ -18,7 +18,7 @@
         <a href="{% url 'ui:queue' %}" {% if request.resolver_match.url_name == 'queue' %}class="on"{% endif %}>Queue</a>
         <a href="/channels">Library</a>
         <a href="/settings">Settings</a>
-        <a href="/" title="The original interface">Classic UI</a>
+        <a class="ui-switch" href="/" title="The original React interface">Old UI</a>
       </nav>
       <div class="shell-session">
         {% if request.user.is_authenticated %}<span>{{ request.user.username }}</span>{% endif %}

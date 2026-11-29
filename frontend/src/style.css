@@ -401,6 +401,24 @@ button:disabled:hover {
   filter: var(--img-filter);
 }
 
+/* The way across to the other interface. A plain <a>, not a <Link>: /v2/ is a different
+   application served by the backend, so this is a page load rather than a route. */
+.nav-switch {
+  display: inline-block;
+  margin-right: 10px;
+  padding: 6px 10px;
+  font-size: 0.85em;
+  white-space: nowrap;
+  color: var(--accent-font-dark);
+  text-decoration: none;
+  border: 1px solid var(--accent-font-dark);
+  border-radius: 4px;
+}
+
+.nav-switch:hover {
+  background: var(--highlight-bg);
+}
+
 #castbutton {
   float: right;
   width: 40px;
