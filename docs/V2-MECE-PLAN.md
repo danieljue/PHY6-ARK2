@@ -53,7 +53,7 @@ serves today.
 Each package runs the gate on its own files and reports the numbers:
 
 ```sh
-PHY6_SSH_HOST=truenas bash deploy/ops/gate.sh <its test file(s)>
+PHY6_SSH_HOST=<nas-host> bash deploy/ops/gate.sh <its test file(s)>
 ```
 
 Green means: tests pass, black 0, flake8 0. A package that cannot get green says so in its
