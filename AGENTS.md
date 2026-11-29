@@ -8,6 +8,14 @@ not this project's version. Bumping `TA_VERSION` also renames the migration-skip
 next start will run migrations that were being skipped. It runs in production: it is the archiver behind ARK2 at `:8000`, holding a
 curated offline library. Treat every change as a change to a live system.
 
+## If you are here to install this, not to change it
+
+This file is for developing in the tree. Installing it on a machine — Docker on Linux or Windows,
+a NAS, a homelab — has its own contract: [`docs/AGENT-INSTALL.md`](docs/AGENT-INSTALL.md). It is
+written to be *used* by an agent on someone else's behalf rather than executed as a script:
+discover first, ask only what the machine cannot answer, never guess a secret, and prove the result
+with a real request instead of a container status.
+
 Read in this order before touching code:
 
 1. **This file** - how the repo is laid out and the rules that are not negotiable.
