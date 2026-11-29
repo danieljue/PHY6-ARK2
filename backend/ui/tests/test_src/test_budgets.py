@@ -67,8 +67,12 @@ CEILINGS = {
     # labels plus the one shared script tag (ui/enhance.js) the behaviour needs. The
     # chips' per-option URLs are gone, so the growth is the script link, not options.
     "queue": {"gzip": 3_100, "reads": 3},
-    # measured 3,057 bytes and 1 read
-    "find": {"gzip": 3_300, "reads": 1},
+    # measured 3,057 bytes and 1 read, and 3,276 by the time the nav and row actions had
+    # settled. The shell then gained two things that ride on every page -- a favicon link and
+    # the house mark (the section sign) in the header -- measured at 3,342 together, so 66
+    # bytes of it is the header, not this page. The ceiling moves by that much rather than
+    # pretending the header is free.
+    "find": {"gzip": 3_350, "reads": 1},
     # measured 2,378 bytes and 1 read, then 2,894 after the "Needs a transcript" column:
     # one number and one link per channel, from the sub-aggregation the page already fetched
     # (still 1 read). The growth is a column of facts, not a second query.
