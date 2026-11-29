@@ -14,24 +14,45 @@ from django.views import View
 from ui import urls as ui_urls
 from ui.src import policy
 
+SAFE = {"GET", "HEAD", "OPTIONS"}
+POST_ONLY = {"POST", "OPTIONS"}
+
+#: Every route the shell answers, and exactly what it answers to. This is a closed set on
+#: purpose: a new route has to be added here, which means someone has to think about it.
+EXPECTED_ROUTES = {
+    "ui:home": SAFE,
+    "ui:queue": SAFE,
+    "ui:queue_auto": POST_ONLY,
+    "ui:video": SAFE,
+    "ui:video_transcribe": POST_ONLY,
+    "ui:channel": SAFE,
+    "ui:find": SAFE,
+    "ui:library": SAFE,
+    "ui:asr": SAFE,
+    "ui:continue": SAFE,
+    "ui:gate_ignore_preview": SAFE,
+    "ui:gate_delete_preview": SAFE,
+    "ui:gate_ignore": POST_ONLY,
+    "ui:gate_delete": POST_ONLY,
+}
+
 
 def test_the_shell_answers_only_what_the_policy_names():
-    """One state change exists in P1, and it is the scheduler switch."""
-    found = dict(ui_urls.URL_METHODS)
+    """`URL_METHODS` is a list of (route, sorted list of methods); compare as sets."""
+    assert {
+        route: set(methods) for route, methods in ui_urls.URL_METHODS
+    } == EXPECTED_ROUTES
 
-    assert set(found) == {
-        "ui:home",
-        "ui:queue",
-        "ui:queue_auto",
-        "ui:video",
-        "ui:video_transcribe",
-        "ui:channel",
-    }
-    for route, methods in found.items():
-        if route in ("ui:queue_auto", "ui:video_transcribe"):
-            assert set(methods) == {"POST", "OPTIONS"}, route
-            continue
-        assert set(methods) <= {"GET", "HEAD", "OPTIONS"}, route
+
+def test_every_non_safe_route_is_named_in_one_of_the_two_lists():
+    """The audit's own invariant, stated independently of it: nothing answers a verb that
+    neither the additive allow-list nor the gated list names."""
+    for route, methods in ui_urls.URL_METHODS:
+        extra = set(methods) - SAFE
+        if extra:
+            assert (
+                route in policy.ALLOWED_NON_SAFE or route in policy.GATED_NON_SAFE
+            ), route
 
 
 def test_the_allow_list_names_exactly_two_routes():
@@ -42,6 +63,38 @@ def test_the_allow_list_names_exactly_two_routes():
         "ui:queue_auto": frozenset({"POST"}),
         "ui:video_transcribe": frozenset({"POST"}),
     }
+
+
+def test_the_destructive_routes_are_gated_and_not_merely_allowed():
+    """The distinction the gate exists to preserve: `ignore` changes a queue row and
+    `delete` removes a video, and both are two-step. If either ever appeared in
+    ALLOWED_NON_SAFE instead, it would become a one-click POST -- which is the accident this
+    whole mechanism is about."""
+    assert policy.GATED_NON_SAFE == {
+        "ui:gate_ignore": frozenset({"POST"}),
+        "ui:gate_delete": frozenset({"POST"}),
+    }
+    assert not set(policy.GATED_NON_SAFE) & set(policy.ALLOWED_NON_SAFE)
+
+
+def test_a_gated_route_whose_view_never_imports_the_gate_is_refused(monkeypatch):
+    """`GATED_NON_SAFE` is a claim about a view, so it has to be checked against the view.
+    A module that does not even hold the gate cannot be calling it."""
+
+    class LooksGated(View):
+        http_method_names = ["post", "options"]
+
+        def post(self, request):
+            return HttpResponse("x")
+
+    monkeypatch.setitem(policy.GATED_NON_SAFE, "ui:pretend", frozenset({"POST"}))
+
+    with pytest.raises(policy.PolicyViolation) as refusal:
+        policy.audit(
+            [path("pretend/", LooksGated.as_view(), name="pretend")], namespaced="ui"
+        )
+
+    assert "GATED_NON_SAFE" in str(refusal.value)
 
 
 def test_a_route_that_deletes_fails_the_load():

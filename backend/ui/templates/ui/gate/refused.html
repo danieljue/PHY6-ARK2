@@ -1,0 +1,50 @@
+{% extends "ui/base.html" %}
+
+{% comment %}
+  The gate said no. The sentence in the notice is the exception's own text, not a rewrite:
+  it distinguishes "no token at all" from "expired" from "issued for a different effect",
+  and those three are different things an operator needs to be able to tell apart. A refusal
+  is audited by `ui/src/destructive.py` before this page is rendered, so there is nothing to
+  log here.
+{% endcomment %}
+
+{% block title %}Not confirmed{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <h1>That action was not confirmed</h1>
+    <p class="page-sub"><code>{{ action }}</code> for <code>{{ video_id }}</code></p>
+  </div>
+
+  <p class="notice bad">{{ message }}</p>
+
+  <p>Nothing was changed. No row moved and no file was touched.</p>
+
+  <p>
+    <a href="{{ retry_url }}">Preview the effect again</a>
+    &mdash; a fresh confirmation is valid for a few minutes and for one target.
+  </p>
+  <p><a href="{{ back_url }}">{{ back_words|default:"Back to the queue" }}</a></p>
+
+  <p class="row-note">{{ effect }}</p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What was required</h2>
+    <p class="rail-note">
+      A token minted by a preview of this exact effect, for this exact video, within the last
+      ten minutes. The request either did not carry one, carried one that had expired, or
+      carried one issued for something else.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Refusals are recorded</h2>
+    <p class="rail-note">
+      Every attempt writes one line, including this one: the action, the target, who asked
+      and what the gate said. A refused removal is evidence, and it is the line nobody keeps
+      when the mechanism is a bare delete endpoint.
+    </p>
+  </section>
+{% endblock %}

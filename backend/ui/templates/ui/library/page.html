@@ -1,0 +1,141 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Channels{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
+    <h1>Channels</h1>
+    {% comment %}
+      Story B1/B3: the same three numbers as the rail, said once above the list. Every one of
+      them counts what the archive kept -- the page never implies it knows what a channel
+      publishes, because it does not ask YouTube.
+    {% endcomment %}
+    <p class="page-sub">
+      {{ totals.channel_count }} channels · {{ totals.video_count }} videos kept ·
+      {{ totals.without_count }} videos with no transcript
+    </p>
+  </div>
+
+  <p class="tabs">
+    <a href="?{{ all_qs }}" class="{% if not params.needs %}on{% endif %}">Every channel</a>
+    <a href="?{{ needs_qs }}" class="{% if params.needs %}on{% endif %}">Needs a transcript</a>
+  </p>
+
+  <form class="filters" method="get" action="{% url 'ui:library' %}">
+    {% if params.needs %}<input type="hidden" name="needs" value="1" />{% endif %}
+    <label>
+      <span>Order</span>
+      <select name="sort">
+        {% for value, label in sorts %}
+          <option value="{{ value }}" {% if params.sort == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Apply</button>
+  </form>
+
+  {% if page.rows %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Channel</th>
+          <th class="col-len">Videos</th>
+          <th class="col-len">Transcript</th>
+          <th class="col-len">Without</th>
+          <th class="col-len">State</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in page.rows %}
+          <tr>
+            <td class="col-title">
+              <a href="{% url 'ui:channel' row.channel_id %}">{{ row.name }}</a>
+              {% if row.newest %}
+                <div class="row-note">newest download {{ row.newest|epochdate }}</div>
+              {% endif %}
+            </td>
+            <td class="col-len">{{ row.videos_text }}</td>
+            <td class="col-len">{{ row.with_text }}</td>
+            <td class="col-len">{{ row.without_text }}</td>
+            <td class="col-len">
+              {% if row.needs_work %}<span class="badge ignore">needs transcription</span>
+              {% elif row.needs_work is None %}<span class="row-note">count unknown</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <nav class="pager">
+      {% if page.page > 1 %}
+        <a href="?{{ prev_qs }}">← previous</a>
+      {% else %}<span class="off">← previous</span>{% endif %}
+      <span>page {{ page.page }} of {{ page.pages }} · {{ page.total }} channels</span>
+      {% if page.page < page.pages %}
+        <a href="?{{ next_qs }}">next →</a>
+      {% else %}<span class="off">next →</span>{% endif %}
+    </nav>
+  {% elif beyond %}
+    <p class="notice">
+      Page {{ params.page }} is past the last channel. <a href="?{{ all_qs }}">Back to the first page</a>.
+    </p>
+  {% elif params.needs %}
+    <p class="notice">
+      No channel in the archive has a video without a transcript, so there is no backlog
+      to work through.
+    </p>
+  {% else %}
+    <p class="notice">
+      No channel has a video in the archive. That is a fact about this archive, not about
+      YouTube: nothing has been downloaded from any channel yet.
+    </p>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What is here</h2>
+    <dl class="counts">
+      <dt>channels</dt><dd>{{ totals.channel_count }}</dd>
+      <dt>videos kept</dt><dd>{{ totals.video_count }}</dd>
+      <dt>videos without a transcript</dt><dd>{{ totals.without_count }}</dd>
+    </dl>
+    <p class="rail-note">
+      These count what this archive kept, not what a channel publishes today. A channel with
+      no archived video cannot appear here at all, because the archive has never seen it.
+    </p>
+  </section>
+
+  {% if params.needs %}
+    <section class="rail-card">
+      <h2>Filtered after ordering</h2>
+      <p class="rail-note">
+        This page hides channels that do not need the GPUs; the count above still counts
+        them all. The order is by how many videos have no words, so the top of the list is
+        where the transcription backlog is.
+      </p>
+    </section>
+  {% endif %}
+
+  {% if windowed and totals.truncated %}
+    <section class="rail-card">
+      <h2>One window, not the whole list</h2>
+      <p class="rail-note">
+        One query returns at most {{ window }} channels. This archive holds more than that
+        in this order, so a channel outside the first {{ window }} is not on these pages.
+      </p>
+    </section>
+  {% endif %}
+
+  <section class="rail-card">
+    <h2>How the count is made</h2>
+    <p class="rail-note">
+      The channel total is a distinct count over the index: exact up to 40,000 channels and
+      an estimate above that, which is why it says approximately. The two video counts are
+      exact totals of what is in the index.
+    </p>
+  </section>
+{% endblock %}

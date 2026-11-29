@@ -1,0 +1,147 @@
+{% extends "ui/base.html" %}
+
+{% comment %}
+  One page for both removals. The effect is a sentence from ui/src/gate.py, not a label in
+  this file: a test asserts the words shown here are the words the effect does. Everything
+  below the sentence is the exact target, because "are you sure?" is not a question anybody
+  can answer -- "are you sure about dQw4w9WgXcQ, the Holley carburettor video by Sloppy
+  Mechanics" is.
+
+  No script, so nothing has to load before the button means what it says.
+{% endcomment %}
+
+{% block title %}{% if kind == 'delete' %}Remove{% else %}Stop downloading{% endif %} {{ row.video_id }}{% endblock %}
+
+{% block main %}
+  <p class="crumb"><a href="{{ back_url }}">{{ back_words }}</a> / nothing has happened yet</p>
+
+  <div class="page-head">
+    <h1>
+      {% if kind == 'delete' %}Remove this video from the archive
+      {% else %}Stop downloading this video{% endif %}
+    </h1>
+    <p class="page-sub">{{ row.title }}</p>
+  </div>
+
+  <p class="notice">
+    Nothing has been changed. This page is the effect, stated before it happens; the button
+    below performs it once.
+  </p>
+
+  <section>
+    <h2 class="row-note">What this does</h2>
+    <p class="effect-words">{{ effect }}</p>
+  </section>
+
+  <section>
+    <h2 class="row-note">Exactly what it applies to</h2>
+    <table class="rows">
+      <tbody>
+        <tr>
+          <th scope="row">Video id</th>
+          <td><code>{{ row.video_id }}</code></td>
+        </tr>
+        <tr>
+          <th scope="row">Title</th>
+          <td>{{ row.title }}</td>
+        </tr>
+        <tr>
+          <th scope="row">Channel</th>
+          <td>{{ row.channel_name }}{% if row.channel_id %} <span class="row-note">({{ row.channel_id }})</span>{% endif %}</td>
+        </tr>
+        <tr>
+          <th scope="row">State now</th>
+          <td>{{ row.status }}</td>
+        </tr>
+        {% if kind == 'delete' %}
+          <tr>
+            <th scope="row">Media file</th>
+            <td>
+              {% if row.path_error %}
+                <span class="row-note">refused: {{ row.path_error }}</span>
+              {% elif row.path %}
+                <code>{{ row.path }}</code>
+                {% if row.present %}
+                  <span class="row-note">on disk now</span>
+                {% else %}
+                  <span class="row-note">not on disk now &mdash; the index names it, the file is missing</span>
+                {% endif %}
+              {% else %}
+                <span class="row-note">this document names no media file</span>
+              {% endif %}
+            </td>
+          </tr>
+          <tr>
+            <th scope="row">Kept as</th>
+            <td>
+              {% if row.quarantine_path %}
+                <code>{{ row.quarantine_path }}</code>
+              {% else %}
+                <span class="row-note">&mdash;</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </section>
+
+  {% comment %}
+    The token is minted on the server for this id and this action, and it expires. It is a
+    hidden field rather than a URL parameter so it never lands in a bookmark, a referrer or
+    a server log; a form POST also carries Django's CSRF token, which is the other half of
+    "this request came from this page".
+  {% endcomment %}
+  <form method="post" action="{{ post_url }}">
+    {% csrf_token %}
+    <input type="hidden" name="{{ field_name }}" value="{{ token }}" />
+    <button type="submit" class="switch">
+      {% if kind == 'delete' %}Remove it from the archive{% else %}Mark it ignore{% endif %}
+    </button>
+  </form>
+
+  <p class="row-note">
+    This confirmation is valid for {{ ttl_minutes }} minutes and for this video only. If it
+    expires, reload this page for a new one.
+  </p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Why a second page</h2>
+    <p class="rail-note">
+      A single click cannot do this. The button sends a token that this page minted, signed
+      for this exact video and this exact effect, and the archive refuses the request without
+      it. One video id changed anywhere between here and the button means the token no longer
+      matches, and the request is refused and written down.
+    </p>
+  </section>
+
+  {% if kind == 'delete' %}
+    <section class="rail-card">
+      <h2>What is kept</h2>
+      <p class="rail-note">
+        The media file is renamed, not deleted: the bytes stay in the same folder until a
+        purge. The caption and thumbnail files are left alone, so a restore plus a rescan
+        can rebuild this entry without contacting YouTube.
+      </p>
+    </section>
+  {% else %}
+    <section class="rail-card">
+      <h2>What is not touched</h2>
+      <p class="rail-note">
+        The queue row stays; only its state changes. Nothing already downloaded is affected,
+        and this video is not in the archive, so no file is involved at all.
+      </p>
+    </section>
+  {% endif %}
+
+  <section class="rail-card">
+    <h2>The old interface</h2>
+    <p class="rail-note">
+      This is the same effect the classic UI performs, called through the same code: the
+      download queue's <code>PendingInteract</code> for ignore, the video delete path for a
+      removal. The shell adds the confirmation, not a second way to lose bytes.
+    </p>
+  </section>
+{% endblock %}

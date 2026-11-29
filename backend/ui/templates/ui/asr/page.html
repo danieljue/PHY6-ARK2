@@ -1,0 +1,219 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Transcription queue{% endblock %}
+
+{% block main %}
+  {% if failure %}
+    {% comment %}
+      An unreadable index is a refusal, not an empty queue: the page says which read broke
+      and shows no zeros at all, so "the cluster is down" cannot be mistaken for "all done".
+    {% endcomment %}
+    <div class="page-head">
+      <h1>The transcription queue could not be read</h1>
+      <p class="page-sub">Nothing here is shown as zero when the index did not answer.</p>
+    </div>
+    <p class="notice bad">{{ failure }}</p>
+    <p class="statline">
+      This is the index refusing, not an empty queue. Reload once the cluster is back.
+      The <a href="{% url 'ui:queue' %}">download queue</a> is a different index and still
+      works.
+    </p>
+  {% else %}
+    <div class="page-head">
+      <h1>Transcription queue</h1>
+      <p class="page-sub">
+        What somebody asked the GPUs for, where each request stands, and how much of the
+        archive still has no words.
+      </p>
+    </div>
+
+    {% comment %}
+      Two counts in one cell is how a soft number gets read as a hard one (story C3), so
+      queue depth and work left are named in full and never share a row.
+    {% endcomment %}
+    <h2 class="page-sub">Queue depth, and work left</h2>
+    <dl class="counts">
+      <dt>Queue depth — rows in <code>ta_asr_queue</code>, every status</dt>
+      <dd>{{ queue.total|default_if_none:"unknown" }}</dd>
+      <dt>Waiting — rows in status <em>requested</em></dt>
+      <dd>{{ counts.requested }}</dd>
+      <dt>Work left — videos in <code>ta_video</code> with no transcript, asked for or not</dt>
+      <dd>{{ work.count|default_if_none:"unknown" }}</dd>
+    </dl>
+    <p class="statline">
+      They move for different reasons: a request changes the first, a transcript appearing
+      changes the second. Work left is the bigger question for the archive; queue depth is
+      the bigger question for tonight.
+    </p>
+
+    <h2 class="page-sub">Rows by status</h2>
+    {% if queue.empty %}
+      <p class="notice">The queue is empty: nobody has asked for a transcript.</p>
+    {% endif %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-status">Status</th>
+          <th class="col-len">Rows</th>
+          <th>What it means</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows_by_status %}
+          <tr>
+            <td class="col-status"><span class="badge">{{ row.key }}</span></td>
+            <td class="col-len">{{ row.count }}</td>
+            <td>
+              {% if row.known %}{{ row.note }}{% else %}a status this page does not
+              recognise — printed as the index reports it, not folded into another row{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h2 class="page-sub">How long the front of the queue has waited</h2>
+    {% if not oldest_requested.present %}
+      <p class="statline">Nothing is waiting: no row is in status <em>requested</em>.</p>
+    {% elif oldest_requested.known %}
+      <p class="statline">
+        Oldest waiting request: <strong>{{ oldest_requested.age }}</strong> ago
+        ({{ oldest_requested.when }}{% if oldest_requested.video_id %}, video
+        <code>{{ oldest_requested.video_id }}</code>{% endif %}).
+      </p>
+    {% else %}
+      <p class="statline">
+        The oldest waiting row carries a timestamp this page cannot read, so its age is
+        unknown — not zero.
+      </p>
+    {% endif %}
+
+    {% if oldest_claim.present %}
+      {% if oldest_claim.known %}
+        <p class="statline">
+          Oldest claim: <strong>{{ oldest_claim.age }}</strong> ago
+          ({{ oldest_claim.when }}{% if oldest_claim.claimed_by %}, claimed by
+          {{ oldest_claim.claimed_by }}{% endif %}{% if oldest_claim.video_id %}, video
+          <code>{{ oldest_claim.video_id }}</code>{% endif %}).
+        </p>
+      {% else %}
+        <p class="statline">
+          The oldest claim has no readable timestamp, so its age is unknown — not zero.
+        </p>
+      {% endif %}
+    {% else %}
+      <p class="statline">Nothing is claimed right now: no worker is holding a job.</p>
+    {% endif %}
+
+    {% for claim in stale_claims %}
+      <p class="notice bad">
+        <strong>Wedged worker:</strong> <code>{{ claim.video_id }}</code> was claimed
+        {{ claim.age }} ago{% if claim.claimed_by %} by {{ claim.claimed_by }}{% endif %} and
+        never finished. A claim older than 30 minutes is a worker that stopped, not a job
+        that is slow.
+      </p>
+    {% endfor %}
+
+    {% if queue.claims_unread %}
+      <p class="notice">
+        {{ queue.claims_unread }} claimed row{{ queue.claims_unread|pluralize }} with no
+        readable timestamp: it is neither stale nor fine, so it is counted here on its own.
+      </p>
+    {% endif %}
+
+    <h2 class="page-sub">The newest requests</h2>
+    {% if queue.rows %}
+      <table class="rows">
+        <thead>
+          <tr>
+            <th class="col-status">Status</th>
+            <th>Video</th>
+            <th class="col-added">Requested</th>
+            <th class="col-len">How long ago</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in queue.rows %}
+            <tr>
+              <td class="col-status"><span class="badge">{{ row.status }}</span></td>
+              <td class="col-title">
+                {% if row.has_id %}
+                  <a href="{% url 'ui:video' row.video_id %}">{{ row.title|default:"(no title)" }}</a>
+                  <div class="row-note"><code>{{ row.video_id }}</code></div>
+                {% else %}
+                  {{ row.title|default:"(unknown video)" }}
+                {% endif %}
+              </td>
+              <td class="col-added">{{ row.when }}</td>
+              <td class="col-len">{{ row.ago }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if queue.rows_unparsed %}
+        <p class="notice">
+          {{ queue.rows_unparsed }} of these rows carr{{ queue.rows_unparsed|pluralize:"y,ies" }}
+          a timestamp that could not be read; that cell says "unknown" instead of a guessed
+          age.
+        </p>
+      {% endif %}
+    {% elif queue.empty %}
+      <p class="notice">
+        No requests to list. The work left figure above still stands: those videos have no
+        words and no request.
+      </p>
+    {% else %}
+      <p class="notice">The queue index answered but returned no rows to show.</p>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  {% if failure %}
+    <section class="rail-card">
+      <h2>One read refused</h2>
+      <p class="rail-note bad">
+        The page answers 503 because an index read failed. The counts it would have shown are
+        unknown, not zero.
+      </p>
+      <p class="rail-note"><a href="{% url 'ui:asr' %}">Reload this page →</a></p>
+    </section>
+  {% else %}
+    <section class="rail-card">
+      <h2>The two counts</h2>
+      <dl class="counts">
+        <dt>Queue depth</dt>
+        <dd>{{ queue.total|default_if_none:"unknown" }}</dd>
+        <dt>Work left</dt>
+        <dd>{{ work.count|default_if_none:"unknown" }}</dd>
+      </dl>
+      <p class="rail-note">
+        Queue depth is what somebody asked for. Work left is what has no transcript at all,
+        asked for or not. A deep queue with little work left means people keep asking again
+        for videos that were already finished or refused; a shallow queue with a lot of work
+        left means most of the archive has never been asked about.
+      </p>
+    </section>
+
+    <section class="rail-card">
+      <h2>No speed figure here</h2>
+      <p class="rail-note">
+        This page cannot say how fast the queue drains. Nothing in this application watches
+        the machines that transcribe, so any figure on this screen would be a guess built out
+        of a row count. The GPU tool's own logs are what would answer it; this page reads two
+        indices and stops.
+      </p>
+    </section>
+
+    <section class="rail-card">
+      <h2>Where this comes from</h2>
+      <p class="rail-note">
+        Read fresh on every load: the status counts, the oldest waiting stamp and the oldest
+        claim come from <code>ta_asr_queue</code>; work left comes from <code>ta_video</code>.
+        A read that fails answers 503 and names itself, because a broken index must never
+        read as zero.
+      </p>
+      <p class="rail-note"><a href="{% url 'ui:queue' %}">The download queue →</a></p>
+    </section>
+  {% endif %}
+{% endblock %}

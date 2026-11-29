@@ -4,7 +4,7 @@ The audit at the bottom is not decoration. It runs when the app loads its URLcon
 route that grows a destructive verb fails the application rather than the operator.
 """
 
-from django.urls import path
+from django.urls import include, path
 from ui import views
 from ui.src import policy
 
@@ -21,6 +21,13 @@ urlpatterns = [
         name="video_transcribe",
     ),
     path("channel/<str:channel_id>/", views.ChannelView.as_view(), name="channel"),
+    # One screen per package, each in its own module: the split exists so that two people
+    # (or two agents) adding two screens cannot touch the same file.
+    path("find/", include("ui.urls_find")),
+    path("library/", include("ui.urls_library")),
+    path("asr/", include("ui.urls_asr")),
+    path("continue/", include("ui.urls_continue")),
+    path("act/", include("ui.urls_gate")),
 ]
 
 # Import-time, not test-time: the process refuses to start with a policy it cannot state.

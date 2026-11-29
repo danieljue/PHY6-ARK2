@@ -1,0 +1,439 @@
+"""The search screen (story B2): "are there other videos on this subject?"
+
+Two layers are tested separately, on purpose. `parse_params`/`body` are pure, so the query
+can be read and asserted without a cluster; the view is tested with `ui.src.find.search`
+monkeypatched, because what a page *says* about a count is the thing that has been wrong
+before, and a fake cluster would only re-assert Elasticsearch's own behaviour.
+
+The facts this file pins, one per test:
+`gte` is a floor and the page must say "at least"; zero hits and an unreachable index must
+not look alike; a size in the address is not a page size; every word typed has to match;
+and a bad parameter is a 400 that names it.
+"""
+
+import pytest
+from django.urls import reverse
+from ui.src import catalog, find
+
+
+@pytest.fixture(autouse=True)
+def _start_time(monkeypatch):
+    """StartTimeMiddleware stamps settings.TA_START, which only exists when redis answered at
+    import time; without it every response is a 500 and the test measures the harness.
+    """
+    from django.conf import settings
+
+    monkeypatch.setattr(settings, "TA_START", "0", raising=False)
+
+
+@pytest.fixture
+def staff(django_user_model):
+    user = django_user_model.objects.create_user(name="op", password="x")
+    user.is_staff = True
+    user.save(update_fields=["is_staff"])
+    return user
+
+
+def text(response) -> str:
+    """The rendered page with the single-quote entities undone, so a message that names
+    `'0'` can be checked as the string a reader sees."""
+    return response.content.decode().replace("&#x27;", "'")
+
+
+def hit(video_id="aaa", title="Degreeing a cam", subtitles=None, **overrides):
+    doc = {
+        "youtube_id": video_id,
+        "title": title,
+        "vid_type": "videos",
+        "subtitles": subtitles if subtitles is not None else [{"name": "en"}],
+        "player": {"duration": 100, "duration_str": "1m 40s"},
+        "date_downloaded": 1715376165,
+        "channel": {"channel_id": "UC123", "channel_name": "Sloppy Mechanics"},
+        "stats": {"view_count": 249414},
+    }
+    doc.update(overrides)
+    return {"_id": video_id, "_source": doc}
+
+
+def page_of(rows=None, total=2, relation="eq", page=1, pages=1, next_possible=False):
+    return {
+        "rows": rows if rows is not None else find.rows([hit()]),
+        "total": total,
+        "relation": relation,
+        "page": page,
+        "size": find.PAGE_SIZE,
+        "pages": pages,
+        "last_page": find.MAX_PAGE if pages is None else min(pages, find.MAX_PAGE),
+        "next_possible": next_possible,
+    }
+
+
+@pytest.fixture
+def searched(monkeypatch):
+    """A search that records what the view asked and answers with a fixed page."""
+    calls = {"params": [], "answer": page_of()}
+
+    def fake_search(params):
+        calls["params"].append(params)
+        answer = calls["answer"]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(find, "search", fake_search)
+    return calls
+
+
+def url(**params) -> str:
+    string = "&".join(f"{key}={value}" for key, value in params.items())
+    return reverse("ui:find") + (f"?{string}" if string else "")
+
+
+# --- the address is the request, and a bad value is refused by name -------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "query,named",
+    [
+        ("sort=whatever", "whatever"),
+        ("has=maybe", "maybe"),
+        ("type=podcast", "podcast"),
+        ("page=lunch", "lunch"),
+        ("page=0", "'0'"),
+        ("page=201", "201"),
+        ("q=" + ("x" * 201), "201"),
+    ],
+)
+def test_every_bad_parameter_is_a_400_that_names_it(client, staff, query, named):
+    client.force_login(staff)
+
+    response = client.get(reverse("ui:find") + "?" + query)
+
+    assert response.status_code == 400
+    assert named in text(response)
+
+
+def test_a_parameter_outside_its_list_is_refused_not_replaced(monkeypatch):
+    """The default is not a hiding place: `sort=nonsense` must not render `relevance`."""
+    with pytest.raises(ValueError) as refusal:
+        find.parse_params({"sort": "nonsense"})
+
+    assert "nonsense" in str(refusal.value)
+    assert "relevance" in str(refusal.value)  # says what is available
+
+
+def test_a_page_size_in_the_address_is_ignored(client, staff, searched, monkeypatch):
+    """50 is fixed in code: comparing two addresses must mean comparing two same-sized pages."""
+    client.force_login(staff)
+
+    response = client.get(reverse("ui:find") + "?q=cam&size=500")
+
+    assert response.status_code == 200
+    asked = searched["params"][-1]
+    assert "size" not in asked
+    assert find.body(asked)["size"] == find.PAGE_SIZE == 50
+
+
+# --- the query (pure) ----------------------------------------------------------------
+
+
+def test_has_none_is_a_must_not_on_the_transcript_field():
+    params = find.parse_params({"has": "none"})
+
+    query = find.body(params)["query"]["bool"]
+
+    assert {"exists": {"field": "subtitles.name"}} in query["must_not"]
+    assert "must" not in query  # nothing to be present: this search is only the absence
+
+
+def test_has_transcript_is_the_positive_counterpart():
+    params = find.parse_params({"has": "transcript"})
+
+    query = find.body(params)["query"]["bool"]
+
+    assert {"exists": {"field": "subtitles.name"}} in query["must"]
+    assert "must_not" not in query
+
+
+def test_multi_word_search_requires_every_word_on_the_four_fields():
+    params = find.parse_params({"q": "cam   timing"})
+
+    clause = find.body(params)["query"]["bool"]["must"][0]["multi_match"]
+
+    assert clause["operator"] == "and"
+    assert clause["type"] == "best_fields"
+    assert clause["query"] == "cam timing"
+    assert clause["fields"] == [
+        "title^3",
+        "description",
+        "tags",
+        "channel.channel_name^2",
+    ]
+
+
+def test_a_vid_type_filter_is_a_term_and_the_empty_values_are_left_out():
+    shorts = find.body(find.parse_params({"type": "shorts"}))["query"]["bool"]["must"]
+
+    assert {"term": {"vid_type": "shorts"}} in shorts
+    assert find.body(find.parse_params({}))["query"] == {"match_all": {}}
+
+
+def test_paging_and_counting_are_explicit_in_the_body():
+    body = find.body(find.parse_params({"q": "cam", "page": "3"}))
+
+    assert body["from"] == 100 and body["size"] == 50
+    # True, not a number: the index counts every hit past its window, so the page prints a
+    # count rather than an approximation.
+    assert body["track_total_hits"] is True
+    assert body["sort"][0] == {"_score": {"order": "desc"}}
+
+
+def test_newest_means_newest_downloaded_because_that_is_the_date_the_row_shows():
+    sort = find.body(find.parse_params({"sort": "newest", "q": "cam"}))["sort"]
+
+    assert sort[0] == {"date_downloaded": {"order": "desc", "missing": "_last"}}
+
+
+def test_a_search_with_an_ampersand_survives_being_put_back_in_a_link():
+    params = find.parse_params({"q": "cam & timing"})
+
+    assert find.query_string(params) == "q=cam+%26+timing"
+
+
+def test_the_index_not_answering_raises_instead_of_returning_no_rows(monkeypatch):
+    class _Failed:
+        def __init__(self, path):
+            self.path = path
+
+        def post(self, data=False, **kwargs):
+            return {"error": "boom"}, 503
+
+    monkeypatch.setattr(find, "ElasticWrap", _Failed)
+
+    with pytest.raises(catalog.Unavailable) as refusal:
+        find.search(find.parse_params({"q": "cam"}))
+
+    assert "503" in str(refusal.value)
+
+
+def test_the_count_carries_its_relation(monkeypatch):
+    class _Answered:
+        def __init__(self, path):
+            self.path = path
+
+        def post(self, data=False, **kwargs):
+            return {
+                "hits": {
+                    "total": {"value": 10000, "relation": "gte"},
+                    "hits": [hit()],
+                }
+            }, 200
+
+    monkeypatch.setattr(find, "ElasticWrap", _Answered)
+
+    answer = find.search(find.parse_params({"q": "cam"}))
+
+    assert answer["total"] == 10000
+    assert answer["relation"] == "gte"
+    assert answer["pages"] is None  # a floor cannot produce a page count
+    assert answer["rows"][0]["youtube_id"] == "aaa"
+    assert answer["rows"][0]["has_transcript"] is True
+
+
+def test_no_next_link_past_the_indexs_result_window(monkeypatch):
+    """Page 201 is `from=10000`, which Elasticsearch refuses. The page must know its own
+    last page, so the deepest pager never offers a link whose only answer is a 400."""
+
+    class _Answered:
+        def __init__(self, path):
+            self.path = path
+
+        def post(self, data=False, **kwargs):
+            return {
+                "hits": {
+                    "total": {"value": 20000, "relation": "eq"},
+                    "hits": [hit()],
+                }
+            }, 200
+
+    monkeypatch.setattr(find, "ElasticWrap", _Answered)
+
+    answer = find.search(find.parse_params({"q": "cam", "page": "200"}))
+
+    assert answer["pages"] == 400  # the count is real: 20,000 rows at 50 a page
+    assert answer["last_page"] == find.MAX_PAGE == 200
+    assert answer["next_possible"] is False
+
+
+# --- what the page says --------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_a_gte_total_is_rendered_as_at_least(client, staff, searched):
+    client.force_login(staff)
+    searched["answer"] = page_of(
+        total=10000, relation="gte", page=2, pages=None, next_possible=True
+    )
+
+    body = text(client.get(url(q="cam", page=2)))
+
+    assert "at least 10000" in body
+    assert "page 2 of" not in body  # a floor is not a total
+
+
+@pytest.mark.django_db
+def test_an_exact_total_is_rendered_as_a_number(client, staff, searched):
+    client.force_login(staff)
+    searched["answer"] = page_of(total=120, page=2, pages=3, next_possible=True)
+
+    body = text(client.get(url(q="cam", page=2)))
+
+    assert "120 videos" in body
+    assert "page 2 of 3" in body
+    assert "at least" not in body
+
+
+@pytest.mark.django_db
+def test_zero_hits_says_so_and_offers_the_next_step(client, staff, searched):
+    client.force_login(staff)
+    searched["answer"] = page_of(rows=[], total=0, pages=1)
+
+    body = text(client.get(url(q="cam", has="transcript")))
+
+    assert "Nothing in the archive matched" in body
+    assert "cam" in body  # the terms are echoed back
+    assert "without the transcript or type filter" in body  # the next useful action
+    assert "<table" not in body
+
+
+@pytest.mark.django_db
+def test_an_index_that_does_not_answer_is_a_503_not_an_empty_table(
+    client, staff, searched
+):
+    client.force_login(staff)
+    searched["answer"] = catalog.Unavailable(
+        "the index did not answer for this search (status 503)"
+    )
+
+    response = client.get(url(q="cam"))
+
+    assert response.status_code == 503
+    body = text(response)
+    assert "did not answer" in body
+    assert "<table" not in body  # an empty table reads as "nothing matched"
+    assert "Nothing in the archive matched" not in body
+
+
+@pytest.mark.django_db
+def test_an_empty_box_explains_what_can_be_searched_and_does_not_query(
+    client, staff, monkeypatch
+):
+    def must_not_run(params):
+        raise AssertionError("an empty search must not reach the index")
+
+    monkeypatch.setattr(find, "search", must_not_run)
+    client.force_login(staff)
+
+    response = client.get(reverse("ui:find"))
+    body = text(response)
+
+    assert response.status_code == 200
+    assert "Type a word or two" in body
+    assert "descriptions" in body and "channel names" in body
+    assert "What this searches" in body  # the rail is there too
+    assert "<table" not in body  # not a blank result table
+
+
+@pytest.mark.django_db
+def test_a_row_links_to_the_video_and_the_channel_and_shows_its_dates(
+    client, staff, searched
+):
+    client.force_login(staff)
+    searched["answer"] = page_of(
+        rows=find.rows(
+            [
+                hit(),
+                hit(
+                    video_id="bbb",
+                    title="A short with no words",
+                    subtitles=[],
+                    player={"duration": None},
+                ),
+            ]
+        ),
+        total=2,
+    )
+
+    body = text(client.get(url(q="cam")))
+
+    assert "Degreeing a cam" in body
+    assert reverse("ui:video", kwargs={"video_id": "aaa"}) in body
+    assert reverse("ui:channel", kwargs={"channel_id": "UC123"}) in body
+    assert "1m 40s" in body  # the duration filter, not raw seconds
+    assert "2024-05-10" in body  # epochdate: date_downloaded is an epoch int
+    assert "no transcript" in body  # the badge on the row that has none
+    assert '<span class="badge ignore">no transcript</span>' in body
+
+
+@pytest.mark.django_db
+def test_paging_links_carry_the_search_to_the_next_page(client, staff, searched):
+    client.force_login(staff)
+    searched["answer"] = page_of(total=120, page=2, pages=3, next_possible=True)
+
+    body = text(client.get(url(q="cam", sort="views", has="transcript", page=2)))
+
+    assert "q=cam" in body
+    assert "sort=views" in body
+    assert "has=transcript" in body
+    assert "page=3" in body  # next
+    # Page 1 is the default, so the previous link leaves it out rather than saying it:
+    # find/?q=cam&sort=views&has=transcript is page 1.
+    assert "page=1" not in body
+    assert 'class="off"' not in body  # both ends are live at page 2 of 3
+
+
+@pytest.mark.django_db
+def test_the_page_says_where_the_index_stops_instead_of_a_dead_next_link(
+    client, staff, searched
+):
+    client.force_login(staff)
+    searched["answer"] = page_of(total=20000, page=200, pages=400, next_possible=False)
+
+    body = text(client.get(url(q="cam", page=200)))
+
+    assert 'class="off">next' in body  # no link that would only produce a 400
+    assert "will not open a page past" in body
+    assert "page 200 of 400" in body  # the count is still stated in full
+
+
+@pytest.mark.django_db
+def test_the_view_asks_for_the_filters_in_the_address(client, staff, searched):
+    client.force_login(staff)
+
+    client.get(url(q="cam timing", sort="views", has="none", type="shorts"))
+
+    asked = searched["params"][-1]
+    assert asked["q"] == "cam timing"
+    assert asked["sort"] == "views"
+    assert asked["has"] == "none"
+    assert asked["type"] == "shorts"
+
+
+@pytest.mark.django_db
+def test_no_template_comment_or_script_leaks_onto_the_page(client, staff, searched):
+    client.force_login(staff)
+
+    body = text(client.get(url(q="cam")))
+
+    assert "{%" not in body
+    assert "{#" not in body
+    assert "<script" not in body
+
+
+@pytest.mark.django_db
+def test_anonymous_visitors_are_sent_to_the_login(client):
+    response = client.get(reverse("ui:find"))
+
+    assert response.status_code == 302
+    assert response.url.startswith("/login?next=")

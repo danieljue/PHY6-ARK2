@@ -1,0 +1,160 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Unfinished{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
+    <h1>Unfinished</h1>
+    <p class="page-sub">
+      {% if listing.total %}{{ count_text }}. {% endif %}A video is here because the archive
+      does not record it as watched. The index keeps a flag, not a playhead, so this page
+      cannot say where in a video you stopped.
+    </p>
+  </div>
+
+  <p class="tabs">
+    {% for value, label in type_choices %}
+      <a href="{% url 'ui:continue' %}{% if value != 'any' %}?type={{ value }}{% endif %}"
+         class="{% if params.type == value %}on{% endif %}">{{ label }}</a>
+    {% endfor %}
+  </p>
+
+  {% comment %}
+    Story C3-1 for this screen. Every branch below is a different fact, and none of them is
+    "you finished everything" unless the archive itself says all of its documents are
+    marked watched. An archive that never wrote the flag gets its own sentence, because it
+    and a finished archive render the same empty table.
+  {% endcomment %}
+  {% if kind == 'flag_unknown' %}
+    <p class="notice bad">
+      Nothing is listed, and the archive did not say whether it has ever recorded the
+      watched flag. That is unknown, not evidence that the pile is empty.
+    </p>
+  {% elif kind == 'archive_empty' %}
+    <p class="notice">
+      The video index holds no videos yet, so there is nothing here to be unfinished.
+    </p>
+  {% elif kind == 'never_set' %}
+    <p class="notice">
+      Nothing is listed — and this page will not call that finished. The archive holds
+      {{ usage.total }} videos and has not recorded the watched flag on any of them, so it
+      cannot tell unfinished from finished: the archive may simply not have set it.
+    </p>
+  {% elif kind == 'all_watched' %}
+    <p class="notice">
+      Nothing is left unfinished: the archive records every one of its
+      {{ usage.total }} videos as watched. That is the flag's word, not a check of the
+      files — nothing here was played to find out.
+    </p>
+  {% elif kind == 'none_of_type' %}
+    <p class="notice">
+      No {{ params.type }} in the archive are unmarked.
+      <a href="{% url 'ui:continue' %}">See the whole pile</a> — other types still have
+      videos the archive does not record as watched.
+    </p>
+  {% elif kind == 'past_end' %}
+    <p class="notice">
+      Page {{ listing.page }} is past the end of this list.
+      {% if listing.pages %}There are {{ listing.pages }} pages.{% endif %}
+      <a href="{% url 'ui:continue' %}{% if first_qs %}?{{ first_qs }}{% endif %}">Back to the
+      first page</a>.
+    </p>
+  {% endif %}
+
+  {% if listing.rows %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th class="col-channel">Channel</th>
+          <th class="col-len">Length</th>
+          <th class="col-added">Archived</th>
+          <th class="col-status">Words</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in listing.rows %}
+          <tr>
+            <td class="col-title">
+              <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title }}</a>
+              {% if row.vid_type == 'shorts' %}<span class="badge">short</span>{% endif %}
+            </td>
+            <td class="col-channel">
+              {% if row.channel_id %}
+                <a href="{% url 'ui:channel' row.channel_id %}">{{ row.channel_name|default:row.channel_id }}</a>
+              {% else %}{{ row.channel_name|default:"—" }}{% endif %}
+            </td>
+            <td class="col-len">
+              {% if row.duration_str %}{{ row.duration_str }}{% else %}{{ row.duration|duration }}{% endif %}
+            </td>
+            <td class="col-added">{{ row.date_downloaded|epochdate|default:"—" }}</td>
+            <td class="col-status">
+              {% if row.has_transcript %}
+                <span class="badge" title="a caption track is in the index">words</span>
+              {% else %}
+                <span class="badge ignore" title="no caption track in the index">no transcript</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <nav class="pager">
+      {% if listing.page > 1 %}
+        <a href="?{{ prev_qs }}">← previous</a>
+      {% else %}<span class="off">← previous</span>{% endif %}
+      <span>
+        {% if listing.pages %}
+          page {{ listing.page }} of {{ listing.pages }}
+        {% else %}
+          page {{ listing.page }} — the index gave a floor, not a total, so there is no page
+          count
+        {% endif %}
+        · {{ listing.rows|length }} on this page
+      </span>
+      {% if listing.next_possible %}
+        <a href="?{{ next_qs }}">next →</a>
+      {% else %}<span class="off">next →</span>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What this flag is</h2>
+    <p class="rail-note">
+      <code>player.watched</code> is one boolean in the video index. It is set by a person
+      toggling watched in the classic UI, which posts to <code>/api/watched/</code>, or by
+      the player's progress report (<code>/api/video/&lt;id&gt;/progress/</code>) once the
+      position it carries passes the archive's finished threshold. A freshly downloaded
+      video starts with the flag false, so most of this pile was simply never played.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>What it is not</h2>
+    <p class="rail-note">
+      Not a playhead. The index stores true or false, and the date it was set when it was
+      set — there is no position field, so this page does not know where in a video you
+      stopped and cannot offer a resume point. The classic UI's continue list is built from
+      per-user playback positions kept in Redis, which expire; those are not in the archive
+      and are not what this page reads.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>No words</h2>
+    <p class="rail-note">
+      {% if no_transcript_text %}
+        {{ no_transcript_text }} of these have no caption track; each carries the
+        <em>no transcript</em> badge in the list.
+      {% else %}
+        The index did not say how many of these have no caption track — unknown, not zero.
+      {% endif %}
+      Open a channel from the Channel column to see that channel's missing words.
+    </p>
+  </section>
+{% endblock %}

@@ -310,3 +310,45 @@ says what was hoped.
   CSRF cookie (the jar had been filled from a page with no form), and a "row not written" was
   a `POST` to a `_doc/` path used as if it were a `GET`. Both are in the runbook: fill the jar
   from the page that carries the form, and read Elasticsearch documents with `GET`.
+
+---
+
+## 13. The five-package partition (2026-11-29)
+
+The remaining screens were built as five disjoint packages in parallel, because they have one
+owner per file and therefore cannot collide. The partition is MECE over the shell's remaining
+work: every route in this section belongs to exactly one package, and no file is written by
+two.
+
+| Package | Route | Answers | Owns |
+|---|---|---|---|
+| `find` | `/v2/find/` | B2 — "are there other videos on this subject?" | `views_find.py`, `src/find.py`, `urls_find.py`, `ui/find/`, `test_find.py` |
+| `library` | `/v2/library/` | B1/B3 — which channels are here, and which eat the GPUs | `views_library.py`, `src/library.py`, `urls_library.py`, `ui/library/`, `test_library.py` |
+| `asr` | `/v2/asr/` | C1/C3 — the 23:00 check on the transcription queue | `views_asr.py`, `src/asrstatus.py`, `urls_asr.py`, `ui/asr/`, `test_asr.py` |
+| `continue` | `/v2/continue/` | A6 — the half-finished pile | `views_continue.py`, `src/watchstate.py`, `urls_continue.py`, `ui/continue/`, `test_continue.py` |
+| `gate` | `/v2/act/…` | B5 — the first real removals, two-step and audited | `views_gate.py`, `src/gate.py`, `urls_gate.py`, `ui/gate/`, `test_gate.py`, **and `src/policy.py`** |
+
+Two structural decisions made the partition possible, and both are load-bearing:
+
+**One URL module per screen, included from `ui/urls.py`.** Before this, every route lived in
+one file, so five packages would have fought over one list. `ui/urls.py` now includes five
+modules that each start empty, and each package fills its own.
+
+**The audit had to learn to see includes.** `policy.audit` walked `urlpatterns` and read
+`pattern.callback`, which an `include()` does not have — so after the split it would have
+crashed, and had it instead skipped what it could not read, it would have reported a clean
+sheet for routes it never examined. That is strictly worse than no audit, because it is a
+false assurance. `policy._routes` now recurses into resolvers, and the domain of the check is
+the same as before the split.
+
+**Shared files, deliberately single-owner:** `urls.py`, `views.py`, `base.html` and `ui.css`
+belong to the integration step (this document's author), not to any package — which is why a
+package that needed a new CSS class was told to write `static/ui/<pkg>.css` and have it
+concatenated rather than edit the shared stylesheet.
+
+Each package was also given the same four honesty rules, because they are the ones that have
+already been violated once in this project: an unknown number reads "unknown" and never 0; a
+broken index must never paint like an empty result; an ES total with relation `gte` reads "at
+least N"; and no package may invent a capability it did not find — the `gate` package was told
+in as many words that an honest refusal to delete is a better deliverable than a fabricated
+delete path.

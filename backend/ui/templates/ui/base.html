@@ -15,8 +15,19 @@
     <header class="shell-header">
       <a class="shell-brand" href="{% url 'ui:queue' %}">PHY6 <span>ARK2</span></a>
       <nav class="shell-nav">
+        {% comment %}
+          One link per screen the shell actually has. "Library" used to point at the React
+          app's /channels, which meant the nav's second item left the shell -- a door in the
+          middle of a list of rooms. Everything here is now a room, and the only way out is
+          the one labelled as such.
+        {% endcomment %}
         <a href="{% url 'ui:queue' %}" {% if request.resolver_match.url_name == 'queue' %}class="on"{% endif %}>Queue</a>
-        <a href="/channels">Library</a>
+        <a href="{% url 'ui:find' %}" {% if request.resolver_match.url_name == 'find' %}class="on"{% endif %}>Find</a>
+        <a href="{% url 'ui:library' %}" {% if request.resolver_match.url_name == 'library' %}class="on"{% endif %}>Library</a>
+        <a href="{% url 'ui:continue' %}" {% if request.resolver_match.url_name == 'continue' %}class="on"{% endif %}>Continue</a>
+        {% if request.user.is_staff %}
+          <a href="{% url 'ui:asr' %}" {% if request.resolver_match.url_name == 'asr' %}class="on"{% endif %}>Transcribing</a>
+        {% endif %}
         <a href="/settings">Settings</a>
         <a class="ui-switch" href="/" title="The original React interface">Old UI</a>
       </nav>

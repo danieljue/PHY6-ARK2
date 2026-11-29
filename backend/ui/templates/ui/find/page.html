@@ -1,0 +1,200 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Search{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
+    <h1>Find in the archive</h1>
+    <p class="page-sub">
+      Other videos about a subject. The words are searched in titles, descriptions, tags
+      and channel names — everything it can return is already downloaded here.
+    </p>
+  </div>
+
+  <form class="filters" method="get" action="{% url 'ui:find' %}">
+    <label>
+      <span>Words</span>
+      <input type="search" name="q" value="{{ params.q }}" placeholder="cam timing, holley jet" />
+    </label>
+    <label>
+      <span>Sort</span>
+      <select name="sort">
+        {% for value, label in sort_choices %}
+          <option value="{{ value }}"{% if params.sort == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      <span>Transcript</span>
+      <select name="has">
+        {% for value, label in has_choices %}
+          <option value="{{ value }}"{% if params.has == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>
+      <span>Type</span>
+      <select name="type">
+        {% for value, label in type_choices %}
+          <option value="{{ value }}"{% if params.type == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Find</button>
+    {% if searching %}<a class="clear" href="{% url 'ui:find' %}">Clear</a>{% endif %}
+  </form>
+
+  {% if error_message %}
+    {% comment %}
+      Story C3-1, the same rule as the queue: an index that does not answer is not a result
+      of zero. No table is rendered at all, because a table with no rows reads as "nothing
+      matched" no matter what sentence sits above it.
+    {% endcomment %}
+    <p class="notice bad">{{ error_message }}</p>
+    <p class="statline">
+      The search did not run, so this page has no count. Nothing above was answered by the
+      index.
+    </p>
+
+  {% elif not searching %}
+    {% comment %}
+      An empty box is the first visit, not a failed search. Running a bare match-all here
+      would dress the fifty most recent downloads up as "results" for a question nobody
+      asked, so the page explains what it can do and leaves the rail in place.
+    {% endcomment %}
+    <p class="notice">
+      Type a word or two above. Every word has to appear in a title, a description, a tag
+      or a channel name of a video this archive kept.
+    </p>
+    <p class="statline">
+      The filters narrow by what the archive can see for itself: whether a caption track
+      was kept (<em>with a transcript</em>), and how the video was published
+      (<em>videos</em>, <em>shorts</em>, <em>streams</em>). It counts what it kept, not what
+      a channel publishes today.
+    </p>
+    <p class="statline">
+      Sorting by <em>newest downloaded</em> or <em>oldest downloaded</em> uses the date the
+      file arrived here, which is the date the table shows.
+    </p>
+
+  {% elif not result.total %}
+    <p class="notice">
+      Nothing in the archive matched
+      {% if params.q %}“{{ params.q }}”{% else %}that filter{% endif %}.
+      Zero rows were returned by the index — the search itself ran.
+    </p>
+    {% if params.has != 'any' or params.type != 'any' %}
+      <p class="statline">
+        {% if params.q %}
+          <a href="?{{ no_filter_qs }}">Search “{{ params.q }}” without the transcript or type filter</a>
+        {% else %}
+          <a href="{% url 'ui:find' %}">Clear the filters</a>
+        {% endif %}
+        — or <a href="{% url 'ui:queue' %}">look at what is waiting to download</a>.
+      </p>
+    {% else %}
+      <p class="statline">
+        Every word has to appear, so fewer or different words usually help. A video that is
+        not here yet may be in <a href="{% url 'ui:queue' %}">the download queue</a>.
+      </p>
+    {% endif %}
+
+  {% else %}
+    <p class="statline">
+      {% if result.relation == 'gte' %}at least {% endif %}{{ result.total }} video{{ result.total|pluralize }}
+      {% if params.q %}matched “{{ params.q }}”{% else %}matched the filter{% endif %}
+      {% if params.has == 'transcript' %} · with a transcript{% elif params.has == 'none' %} · without a transcript{% endif %}
+      {% if params.type != 'any' %} · {{ params.type }}{% endif %}
+      · {{ result.rows|length }} on this page
+    </p>
+
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-status">Words</th>
+          <th>Title</th>
+          <th class="col-channel">Channel</th>
+          <th class="col-len">Length</th>
+          <th class="col-added">Added</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in result.rows %}
+          <tr>
+            <td class="col-status">
+              {% if row.has_transcript %}
+                <span class="badge">words</span>
+              {% else %}
+                <span class="badge ignore">no transcript</span>
+              {% endif %}
+            </td>
+            <td class="col-title">
+              {% if row.youtube_id %}
+                <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title }}</a>
+              {% else %}{{ row.title }}{% endif %}
+              {% if row.vid_type != 'videos' %}<div class="row-note">{{ row.vid_type }}</div>{% endif %}
+            </td>
+            <td class="col-channel">
+              {% if row.channel_id %}
+                <a href="{% url 'ui:channel' row.channel_id %}">{{ row.channel_name|default:row.channel_id }}</a>
+              {% else %}{{ row.channel_name|default:"—" }}{% endif %}
+            </td>
+            <td class="col-len">{{ row.duration|duration }}</td>
+            <td class="col-added">{{ row.date_downloaded|epochdate|default:"—" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <nav class="pager">
+      {% if result.page > 1 %}
+        <a href="?{{ prev_qs }}">← previous</a>
+      {% else %}<span class="off">← previous</span>{% endif %}
+      <span>
+        {% if result.relation == 'eq' %}
+          page {{ result.page }} of {{ result.pages }}
+        {% else %}
+          page {{ result.page }} — the index gave a floor, not a total, so there is no page count
+        {% endif %}
+      </span>
+      {% if result.next_possible %}
+        <a href="?{{ next_qs }}">next →</a>
+      {% else %}<span class="off">next →</span>{% endif %}
+    </nav>
+    {% if result.pages and result.pages > result.last_page %}
+      <p class="row-note">
+        Each page is {{ page_size }} rows and the index will not open a page past
+        {{ result.last_page }}; a narrower search is the way to the rest of the
+        {{ result.total }}.
+      </p>
+    {% endif %}
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What this searches</h2>
+    <p class="rail-note">
+      Titles, descriptions, tags and channel names of every video the archive kept. A match
+      in a title is weighted highest, then a channel name, then a description or a tag.
+    </p>
+    <p class="rail-note">
+      Every word typed has to appear for a video to be listed — two words narrow the list,
+      they do not widen it.
+    </p>
+    <p class="rail-note">
+      It searches this archive, not YouTube. A count here is what was downloaded, and the
+      archive cannot see what a channel published today.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Elsewhere</h2>
+    <ul class="links">
+      <li><a href="{% url 'ui:queue' %}">The download queue</a></li>
+      <li><a href="/channels">Channels in the classic UI</a></li>
+    </ul>
+  </section>
+{% endblock %}
