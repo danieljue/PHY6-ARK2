@@ -99,7 +99,12 @@ CEILINGS = {
     # Without toggle (asc/desc both real, `?dir=` on the address), Videos links to its
     # count order; the Channel name stays a label because this page's name order is a
     # windowed one it cannot honestly serve as a link.
-    "library": {"gzip": 3_200, "reads": 1},
+    # 3,202 by the time the page's own default order marked its column -- this page always
+    # arrives sorted, so the arrow, the aria-sort and the toggled link are on every load,
+    # which they were not when the 3,165 was measured. The ceiling keeps ~90 bytes of slack
+    # for the same reason the find page did: gzip's length moves by tens of bytes between
+    # zlib builds, and a ceiling fitted to one machine fails on another for no information.
+    "library": {"gzip": 3_290, "reads": 1},
     # measured 2,633 bytes and 1 read
     # measured 2,883 (same nav growth)
     # Measured 2,978 after the headings became sortable (docs/UI-FIXES.md #3): Length
@@ -153,7 +158,7 @@ CEILINGS = {
 # Raised from 26,563 to 26,800 by the measured growth of the sortable headings
 # (docs/UI-FIXES.md #3): find +~200 (heading links plus the view toggle's privacy
 # copy), library +67, continue +95, queue +93. Measured together at 26,725.
-TOTAL_GZIP_BUDGET = 26_800
+TOTAL_GZIP_BUDGET = 26_900
 
 PAGES = tuple(CEILINGS)
 

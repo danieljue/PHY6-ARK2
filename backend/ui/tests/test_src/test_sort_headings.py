@@ -212,3 +212,19 @@ def test_columns_without_a_server_side_order_stay_labels(client, staff, monkeypa
     assert ">Channel</th>" in head
     assert ">Words</th>" in head
     assert "sort=duration" in head  # Length is a link, find's own vocabulary
+
+
+def test_a_column_marks_itself_when_its_sort_value_is_not_its_dict_key():
+    """`videos` is the column id; `size` is the value the address carries.
+
+    The widget compared those two directly, so the library's Videos heading sorted the list
+    and then showed no arrow and no `aria-sort` -- the order changed and the page said it
+    had not. Caught by opening the deployed Channels screen, not by the gate: every unit test
+    happened to use a column whose id and sort value were the same string.
+    """
+    th = sorting.th_html(
+        "videos", sorting.LIBRARY_COLUMNS["videos"], {"key": "size", "dir": "desc"}, ""
+    )
+
+    assert 'aria-sort="descending"' in th
+    assert "▼" in th

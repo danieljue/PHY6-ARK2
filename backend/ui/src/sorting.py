@@ -112,9 +112,16 @@ def th_html(key: str, column: dict, now: dict | None, base_qs: str) -> str:
     cls = column.get("class") or ""
     links = column.get("links") or {}
 
-    active = now.get("dir") if now and now.get("key") == key else None
-    if active not in DIRS:
-        active = None
+    # A page identifies the sorted column in one of two ways, and both are legitimate:
+    # `legacy_current` maps a direction-baked address value back onto the column id
+    # (`newest` -> `added`), while `current` passes the value straight through (`size`,
+    # which is not the column id `videos`). Comparing only the first way was the bug: the
+    # library and channels headings reordered the list and then showed no arrow, because
+    # "size" is not "videos". Accept either name for the same column.
+    mine = {p.get("sort") for p in links.values() if isinstance(p, dict)}
+    active = None
+    if now and (now.get("key") == key or (mine and now.get("key") in mine)):
+        active = now.get("dir") if now.get("dir") in DIRS else None
 
     if not links:
         # Not sortable: a plain label, never a link that does nothing.
