@@ -1,0 +1,562 @@
+"""What a page of the shell costs: bytes over the wire, and reads against the index.
+
+The promise this interface makes is that a page is one response: no bundle, no hydration,
+no fetch after paint. That promise has a price, and the price is measurable in two
+currencies -- the gzip bytes a page carries, and the number of Elasticsearch requests it
+makes before it can render. Both are easy to spend quietly: one more rail note, one more
+`_count()` call, and every load of every screen pays for it forever.
+
+So each page is rendered through the Django test client, with `ElasticWrap.get`/`.post`
+replaced by a counter that answers from canned bodies. The views and the data modules run
+for real -- that is what makes the request count mean anything -- and the socket is gone,
+so no test here reaches Elasticsearch. The two disk questions the watch page asks (is the
+caption file there, is the media file there) are answered by fixtures, because /youtube
+does not exist on the machine running the suite.
+
+The ceilings live in one dict at the top. They are not round numbers chosen for comfort:
+each one is a little above what this code measured when the file was written, so the next
+page that grows fails here, in review, with its own name and byte count -- instead of
+arriving on a phone over a rural connection a release later.
+"""
+
+from __future__ import annotations
+
+import gzip
+import re
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from common.src.es_connect import ElasticWrap
+from django.conf import settings
+from django.urls import reverse
+
+pytestmark = pytest.mark.django_db
+
+VIDEO_ID = "dQw4w9WgXcQ"
+
+#: Gzip bytes per page, and the Elasticsearch reads each page is allowed to make.
+#:
+#: Each ceiling is set a little above what the current code measures (the measured bytes
+#: are in the commit that added this file). Raising one is a deliberate diff: it appears
+#: in review beside the template or query change that caused it, which is the only place
+#: the cost of that change is visible.
+#:
+#: `reads` is what the view actually needs, counted, not estimated:
+#:   * queue    -- three: one page of rows, one `size: 0` counts aggregation for the rail
+#:                 (both against `ta_download`), and one `GET ta_config/_doc/appsettings`,
+#:                 because `download.src.auto.auto_download_enabled` reads the whole config
+#:                 document to render one switch. That third read is the chattiest thing in
+#:                 the shell and is written down here rather than hidden; removing it is a
+#:                 product change (cache the switch or serve the flag from redis), not a
+#:                 test change.
+#:   * find     -- one search over `ta_video`; an empty box asks nothing at all;
+#:   * library  -- one aggregation over `ta_video`; the page is cut in Python, which is
+#:                 why the sort window is deeper rather than a second request;
+#:   * continue -- one search over `ta_video`; `flag_usage` is a second read only when the
+#:                 pile is empty (see `test_an_empty_continue_page_costs_exactly_two_reads`);
+#:   * asr      -- one queue search plus one work-left count, two different indexes, both
+#:                 shown on the page as different numbers;
+#:   * video    -- one document get; the transcript read and the media check are disk,
+#:                 and `asr_state` is not asked when the document already has words.
+CEILINGS = {
+    # measured 2,337 bytes and 3 reads
+    "queue": {"gzip": 2_550, "reads": 3},
+    # measured 3,057 bytes and 1 read
+    "find": {"gzip": 3_300, "reads": 1},
+    # measured 2,378 bytes and 1 read
+    "library": {"gzip": 2_600, "reads": 1},
+    # measured 2,633 bytes and 1 read
+    "continue": {"gzip": 2_850, "reads": 1},
+    # measured 2,409 bytes and 2 reads
+    "asr": {"gzip": 2_600, "reads": 2},
+    # measured 3,541 bytes and 1 read
+    "video": {"gzip": 3_850, "reads": 1},
+}
+
+#: Every page together, gzipped, as one number. Individual ceilings stop a page from
+#: doubling; this stops the interface from growing a megabyte one 8 kB screen at a time,
+#: which no single page's ceiling would ever catch. Measured at 16,355 bytes when the
+#: ceilings above were set.
+TOTAL_GZIP_BUDGET = 18_000
+
+PAGES = tuple(CEILINGS)
+
+CHANNELS = (
+    ("UC_sloppy", "Sloppy Mechanics"),
+    ("UC_lathe", "Turnwright Machine Works"),
+    ("UC_garage", "Two Car Garage"),
+)
+
+SUBJECTS = (
+    "Holley 4150 idle circuit, part {n}",
+    "Degreeing a cam without a wheel, take {n}",
+    "Rebuilding the lathe spindle, day {n}",
+    "Rust removal with electrolysis, pass {n}",
+    "Wiring the shop sub-panel, step {n}",
+    "TIG welding thin sheet, attempt {n}",
+)
+
+
+def _video_id(n: int) -> str:
+    return f"dQw4w9WgXc{n:02d}"
+
+
+def _title(n: int) -> str:
+    return SUBJECTS[n % len(SUBJECTS)].format(n=n)
+
+
+def _source(n: int, **extra) -> dict:
+    """One `ta_video` document as the pages read it: varied, and no more than they ask."""
+    channel_id, channel_name = CHANNELS[n % len(CHANNELS)]
+    doc = {
+        "youtube_id": _video_id(n),
+        "title": _title(n),
+        "description": f"Notes and measurements for {_title(n)}.",
+        "vid_type": "videos",
+        "published": f"2026-0{1 + n % 9}-1{n % 9}T14:00:00",
+        "date_downloaded": 1715376165 - n * 3600,
+        "media_url": f"{channel_id}/{_video_id(n)}.mp4",
+        "tags": ["shop", "engine", "lathe"],
+        "player": {
+            "duration": 600 + n * 37,
+            "duration_str": f"{10 + n // 6}m {n % 60:02d}s",
+            "watched": False,
+        },
+        "channel": {
+            "channel_id": channel_id,
+            "channel_name": channel_name,
+            "channel_subs": 240_000,
+        },
+        "stats": {"view_count": 249_414 - n, "like_count": 6_315 - n},
+    }
+    doc.update(extra)
+    return doc
+
+
+def _hits(count: int, **extra) -> list:
+    return [{"_id": _video_id(n), "_source": _source(n, **extra)} for n in range(count)]
+
+
+#: `download.src.queue_page.page_of_queue` -- 50 rows, one page of a large queue.
+QUEUE_PAGE = {
+    "hits": {"total": {"value": 2_412}, "hits": _hits(50, status="pending")},
+}
+
+#: `download.src.queue_page.queue_counts` -- the rail, counted and not fetched.
+QUEUE_COUNTS = {
+    "hits": {"total": {"value": 2_412}},
+    "aggregations": {
+        "by_status": {
+            "buckets": [
+                {"key": "pending", "doc_count": 2_301},
+                {"key": "ignore", "doc_count": 111},
+            ]
+        }
+    },
+}
+
+#: `ui.src.find.search` -- 50 results out of 3,412.
+FIND_RESPONSE = {
+    "hits": {"total": {"value": 3_412, "relation": "eq"}, "hits": _hits(50)},
+}
+
+
+def _bucket(n: int) -> dict:
+    channel_id, channel_name = CHANNELS[n % len(CHANNELS)]
+    videos = 900 - n * 7
+    with_words = videos - n
+    named = {"_source": {"channel": {"channel_name": channel_name}}}
+    return {
+        "key": f"{channel_id}_{n:02d}",
+        "doc_count": videos,
+        "with_transcript": {"doc_count": with_words},
+        "without_transcript": {"doc_count": videos - with_words},
+        "newest": {"value": (1715376165 - n * 3600) * 1000},
+        "name": {"hits": {"hits": [named]}},
+    }
+
+
+#: `ui.src.library.fetch` -- the one aggregation the channel index is built from.
+LIBRARY_RESPONSE = {
+    "hits": {"total": {"value": 238_425, "relation": "eq"}, "hits": []},
+    "aggregations": {
+        "channels": {
+            "sum_other_doc_count": 0,
+            "buckets": [_bucket(n) for n in range(50)],
+        },
+        "total_channels": {"value": 812},
+        "without_transcript": {"doc_count": 45_211},
+    },
+}
+
+#: `ui.src.watchstate.search` -- 50 unmarked videos out of 238,327.
+CONTINUE_RESPONSE = {
+    "hits": {"total": {"value": 238_327, "relation": "eq"}, "hits": _hits(50)},
+    "aggregations": {"no_transcript": {"doc_count": 45_211}},
+}
+
+#: `ui.src.watchstate.flag_usage` -- asked only when the pile came back empty.
+FLAG_USAGE = {
+    "hits": {"total": {"value": 238_425}},
+    "aggregations": {
+        "with_flag": {"doc_count": 238_373},
+        "marked_watched": {"doc_count": 98},
+    },
+}
+
+
+def _minutes_ago(minutes: int) -> str:
+    moment = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+    return moment.isoformat()
+
+
+def _millis(raw: str) -> int:
+    return int(datetime.fromisoformat(raw).timestamp() * 1000)
+
+
+def _asr_queue_response() -> dict:
+    """`ui.src.asrstatus.shape_queue`'s input: counts, two oldest stamps, newest rows."""
+    waiting = _minutes_ago(160)
+    claimed = _minutes_ago(95)
+    rows = [
+        {
+            "_id": _video_id(n),
+            "_source": {
+                "youtube_id": _video_id(n),
+                "title": _title(n),
+                "status": "requested" if n % 3 else "error",
+                "requested_at": _minutes_ago(160 - n * 7),
+            },
+        }
+        for n in range(8)
+    ]
+    claims = [
+        {
+            "_id": _video_id(2),
+            "_source": {
+                "youtube_id": _video_id(2),
+                "title": _title(2),
+                "status": "claimed",
+                "claimed_at": claimed,
+                "claimed_by": "gpu-2",
+            },
+        }
+    ]
+    return {
+        "hits": {"total": {"value": 41}, "hits": rows},
+        "aggregations": {
+            "by_status": {
+                "buckets": [
+                    {"key": "requested", "doc_count": 32},
+                    {"key": "claimed", "doc_count": 1},
+                    {"key": "error", "doc_count": 8},
+                ]
+            },
+            "oldest_waiting": {
+                "doc_count": 32,
+                "oldest": {"value": _millis(waiting)},
+                "row": {
+                    "hits": {
+                        "hits": [
+                            {
+                                "_source": {
+                                    "youtube_id": _video_id(9),
+                                    "title": _title(9),
+                                    "requested_at": waiting,
+                                }
+                            }
+                        ]
+                    }
+                },
+            },
+            "oldest_claimed": {
+                "doc_count": 1,
+                "oldest": {"value": _millis(claimed)},
+                "rows": {"hits": {"hits": claims}},
+            },
+        },
+    }
+
+
+#: `ui.src.asrstatus.work_body`'s answer: videos still without any words at all.
+ASR_WORK = {"hits": {"total": {"value": 45_211}, "hits": []}}
+
+#: `ui.src.catalog.video`'s answer: one document that has a caption track.
+VIDEO_DOC = {
+    "_source": _source(
+        3,
+        subtitles=[
+            {"lang": "en", "source": "asr", "media_url": "UC_lathe/dQw4w9WgXc03.en.vtt"}
+        ],
+    )
+}
+
+#: `appsettings.src.config.AppConfig` -- the queue page reads the whole config document on
+#: every load just to render the state of one switch (`downloads.auto_download`).
+APP_CONFIG = {"_source": {"downloads": {"auto_download": True}}}
+
+VTT = "WEBVTT\n\n" + "\n\n".join(
+    f"00:{n // 60:02d}:{n % 60:02d}.000 --> 00:{n // 60:02d}:{(n % 60) + 3:02d}.000\n"
+    f"{_title(n)}: this is cue {n}, and the measurement that follows it."
+    for n in range(120)
+)
+
+
+#: The path of a call without its host: `None/ta_video/_search` and
+#: `http://es:9200/ta_video/_search` both read as `ta_video/_search` in a failure message.
+_PATH = re.compile(r"(ta_[a-z_]+/.*)")
+
+
+def _index_path(url: str) -> str:
+    found = _PATH.search(url)
+    return found.group(1) if found else url
+
+
+class FakeIndex:
+    """Elasticsearch, replaced where it is called and counted where it is asked.
+
+    `get` and `post` are plain functions assigned to `ElasticWrap`, so the class keeps
+    answering on instances and every module's `ElasticWrap(...)` reaches this one place.
+    The call is recorded before the answer is returned: a page that asks twice is counted
+    twice, which is the point of the exercise.
+    """
+
+    def __init__(self):
+        self.calls = []
+        #: One test needs a different answer for the same path (an empty pile); it sets
+        #: this rather than replacing a method, so the count still happens in one place.
+        self.override = None
+
+    def get(self, wrap, data=False, timeout=10, print_error=True):
+        return self._answer(wrap.url, data)
+
+    def post(self, wrap, data=False, ndjson=False, timeout=60):
+        return self._answer(wrap.url, data)
+
+    def _answer(self, url: str, data) -> tuple:
+        body = data if isinstance(data, dict) else {}
+        self.calls.append(_index_path(url))
+        if self.override is not None:
+            return self.override(url, body)
+        if "/ta_download/_search/" in url:
+            return (QUEUE_COUNTS if "aggs" in body else QUEUE_PAGE), 200
+        if "/ta_asr_queue/_search" in url:
+            return _asr_queue_response(), 200
+        if "/ta_config/_doc/appsettings" in url:
+            return APP_CONFIG, 200
+        if "/ta_video/_doc/" in url:
+            return VIDEO_DOC, 200
+        if "/ta_video/_search" in url:
+            return _video_answer(body), 200
+        raise AssertionError(f"a page asked an index this test does not know: {url}")
+
+
+def _video_answer(body: dict) -> dict:
+    """Which `ta_video` question this body is, by the aggregation it carries."""
+    aggs = body.get("aggs") or {}
+    if "channels" in aggs:
+        return LIBRARY_RESPONSE
+    if "no_transcript" in aggs:
+        return CONTINUE_RESPONSE
+    if "with_flag" in aggs:
+        return FLAG_USAGE
+    if body.get("size") == 0 and "sort" not in body:
+        return ASR_WORK
+    return FIND_RESPONSE
+
+
+@pytest.fixture(autouse=True)
+def _start_time(monkeypatch):
+    """StartTimeMiddleware stamps settings.TA_START; without it every response is a 500."""
+    monkeypatch.setattr(settings, "TA_START", "0", raising=False)
+
+
+@pytest.fixture
+def staff(django_user_model):
+    """`create_user` takes only name and password here, so staff is set after."""
+    user = django_user_model.objects.create_user(name="op", password="***")
+    user.is_staff = True
+    user.save(update_fields=["is_staff"])
+    return user
+
+
+@pytest.fixture
+def index(monkeypatch):
+    """The counter in place of the cluster. Nothing in this file opens a socket.
+
+    Plain functions rather than bound methods: a bound method assigned to a class is not
+    re-bound when an instance calls it, so `wrap` would never arrive.
+    """
+    fake = FakeIndex()
+
+    def fake_get(wrap, data=False, timeout=10, print_error=True):
+        return fake.get(wrap, data)
+
+    def fake_post(wrap, data=False, ndjson=False, timeout=60):
+        return fake.post(wrap, data)
+
+    monkeypatch.setattr(ElasticWrap, "get", fake_get)
+    monkeypatch.setattr(ElasticWrap, "post", fake_post)
+    return fake
+
+
+@pytest.fixture
+def transcript(monkeypatch):
+    """The watch page's two disk questions, answered without touching /youtube.
+
+    `load_transcript` and `media_present` are not Elasticsearch reads: one opens a caption
+    file, the other stats the media file. The suite does not have either file, and the page
+    it would render without them (a missing-file notice) is not the page whose weight this
+    file is promising, so both are answered here.
+    """
+    from ui.src import catalog
+
+    monkeypatch.setattr(
+        catalog,
+        "load_transcript",
+        lambda doc, media_root="/youtube": {
+            "text": VTT,
+            "path": "/youtube/UC_lathe/x.en.vtt",
+            "error": None,
+        },
+    )
+    monkeypatch.setattr(
+        catalog, "media_present", lambda doc, media_root="/youtube": True
+    )
+
+
+def _address(page: str) -> str:
+    if page == "video":
+        return reverse("ui:video", kwargs={"video_id": VIDEO_ID})
+    if page == "find":
+        # A search, not the empty box: the empty box issues no read at all, so it would
+        # measure a page that is not the one people load.
+        return reverse("ui:find") + "?q=cam+timing"
+    return reverse(f"ui:{page}")
+
+
+def _fetch(client, index, page):
+    """Render one page and return the response together with the reads it made."""
+    index.calls.clear()
+    response = client.get(_address(page))
+    return response, list(index.calls)
+
+
+def _gz(payload: bytes) -> int:
+    """The bytes this response costs on the wire, at gzip's usual level."""
+    return len(gzip.compress(payload, compresslevel=9, mtime=0))
+
+
+@pytest.fixture
+def rendered(client, staff, index, transcript):
+    """Every page's body, measured once per test that needs them."""
+
+    def render(page):
+        client.force_login(staff)
+        response, calls = _fetch(client, index, page)
+        assert response.status_code == 200, (
+            f"the {page} page answered {response.status_code}, so its weight cannot be "
+            f"measured; the fixtures in this file owe it a renderable answer"
+        )
+        return response.content, calls
+
+    return render
+
+
+# --- the weight of one page ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_page_stays_under_its_own_gzip_ceiling(rendered, page):
+    body, _ = rendered(page)
+    measured = _gz(body)
+    ceiling = CEILINGS[page]["gzip"]
+
+    assert measured <= ceiling, (
+        f"the {page} page now gzips to {measured} bytes, over its {ceiling}-byte "
+        f"ceiling. If the weight is intended, raise CEILINGS['{page}']['gzip'] in a "
+        f"reviewed diff; if it is not, find what was added to the response."
+    )
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_no_page_carries_a_script(rendered, page):
+    """The whole point of this interface: the response is the page, no code runs after it."""
+    body, _ = rendered(page)
+    text = body.decode()
+
+    assert "<script" not in text, (
+        f"the {page} page carries a <script> tag. This shell is server-rendered and "
+        f"promises no client-side code; a script in the response breaks that promise "
+        f"and cannot be measured by the gzip ceiling alone."
+    )
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_no_template_comment_leaks_onto_the_page(rendered, page):
+    """Django reads `{# ... #}` on one line only; wrapped over two it renders as text."""
+    body, _ = rendered(page)
+    text = body.decode()
+
+    assert "{#" not in text and "{% comment" not in text, (
+        f"the {page} page is showing its own template comments. Django only strips a "
+        f"`{{# ... #}}` comment that fits on one line; check the templates this page "
+        f"extends and includes for a comment broken across lines."
+    )
+
+
+# --- the reads behind one page ------------------------------------------------------
+
+
+@pytest.mark.parametrize("page", PAGES)
+def test_a_page_makes_exactly_the_reads_it_needs(rendered, page):
+    _, calls = rendered(page)
+    expected = CEILINGS[page]["reads"]
+
+    assert len(calls) == expected, (
+        f"the {page} page asked Elasticsearch {len(calls)} time(s), and this file says "
+        f"it needs {expected}: {calls}. An extra read is a second round trip on every "
+        f"load; fold it into the query the page already makes, or change the count here "
+        f"with the reason written beside it."
+    )
+
+
+def test_an_empty_continue_page_costs_exactly_two_reads(client, staff, index):
+    """The empty pile asks `flag_usage` a second question, and only then.
+
+    That is the one place a page is allowed more than the number in `CEILINGS`: an empty
+    list cannot say whether the archive is finished or has never used the flag, and
+    choosing between those two sentences needs a second, different query.
+    """
+    client.force_login(staff)
+    index.calls.clear()
+    empty = dict(CONTINUE_RESPONSE, hits={"total": {"value": 0}, "hits": []})
+
+    def answer(url, body):
+        if "with_flag" in (body.get("aggs") or {}):
+            return FLAG_USAGE, 200
+        return empty, 200
+
+    index.override = answer
+    response = client.get(reverse("ui:continue"))
+
+    assert response.status_code == 200
+    assert len(index.calls) == 2, (
+        f"an empty continue page made {len(index.calls)} read(s) and it needs exactly "
+        f"two: the listing, then `flag_usage` to tell 'all watched' from 'never used'. "
+        f"Anything else means the page is asking the index a question it can answer "
+        f"from what it already has: {index.calls}."
+    )
+
+
+def test_the_shell_as_a_whole_fits_in_one_budget(rendered):
+    """Every screen's gzip, added up. No page can creep up without moving this number."""
+    sizes = {page: _gz(rendered(page)[0]) for page in PAGES}
+    total = sum(sizes.values())
+
+    assert total <= TOTAL_GZIP_BUDGET, (
+        f"the six shell pages now gzip to {total} bytes together, over the "
+        f"{TOTAL_GZIP_BUDGET}-byte budget: {sizes}. One screen at a time is how an "
+        f"interface becomes a megabyte; trim the heaviest page, or raise "
+        f"TOTAL_GZIP_BUDGET in a reviewed diff that says which page grew and why."
+    )
