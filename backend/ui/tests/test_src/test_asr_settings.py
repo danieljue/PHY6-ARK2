@@ -1,11 +1,14 @@
 """The transcript settings page (/v2/asr/settings/).
 
 The page makes three promises and these tests hold it to all of them. First, that it
-shows only knobs that take effect: the three caption keys are read per video by
-`video/src/subtitle.py` through a fresh `AppConfig()`, so the page writes them through
-`AppConfig().update_config` and says so -- and everything else is named, valued, and
-given the restart sentence without an input. Second, that a write is either honest or
-absent: a valid POST writes and redirects, a garbage value is a 400 naming the value
+shows only knobs that take effect: the caption keys are read per video by
+`video/src/subtitle.py` through a fresh `AppConfig()`, and the pause between
+subtitle fetches is read when `download/src/yt_dlp_base.py` builds its yt-dlp
+options, so the page writes all four through `AppConfig().update_config` and says
+so -- and everything else is named, valued, and given the restart sentence without
+an input. The pause tests assert on the options dict the real `YtWrap` builds, not
+on a stand-in for the clamp. Second, that a write is either honest or absent: a
+valid POST writes and redirects, a garbage value is a 400 naming the value
 with nothing written, and read-only mode answers the seatbelt's 503 with the writer
 untouched. Third, that the refusals are loud: a failed read is a 503 naming the read,
 never a page of zeros.
@@ -15,6 +18,7 @@ config read and the writer are replaced at this module's own names. No cluster, 
 Elasticsearch, no restart.
 """
 
+import logging
 import sys
 import types
 
@@ -204,10 +208,9 @@ def test_each_read_only_knob_is_named_with_the_restart_sentence(
     body = _content(Client(), staff)
     assert seatbelt.FLAG in body
     assert "(not set)" not in body
-    assert body.count("takes effect on the next restart") >= 4
+    assert body.count("takes effect on the next restart") >= 3
     assert "The transcription tool" in body
     assert "not readable from this application" in body
-    assert "downloads.sleep_subtitles" in body
     assert "STALE_CLAIM_SECONDS" in body
     assert "30 minutes" in body
 
@@ -216,7 +219,6 @@ def test_read_only_knobs_render_no_input(reads, config_stub, staff):
     body = _content(Client(), staff)
     for name in (
         seatbelt.FLAG,
-        "sleep_subtitles",
         "Transcription tool configuration",
         "Stale-claim threshold",
     ):
@@ -257,6 +259,101 @@ def test_the_template_speaks_in_django_comments_only():
     text = open("ui/templates/ui/asr/settings.html", encoding="utf-8").read()
     assert "{#" not in text
     assert "{% comment %}" in text
+
+
+# --- the pause the downloader actually reads ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        (-5, 0),
+        (999, 30),
+        ("7", 7),
+        (0, 0),
+        (30, 30),
+        (None, 3),
+        ("", 3),
+        ("abc", 3),
+    ],
+)
+def test_the_pause_clamps_and_defaults(raw, expected):
+    from download.src.yt_dlp_base import sleep_subtitles as pause
+
+    assert pause(raw) == expected
+
+
+def test_an_unparseable_pause_is_reported_as_such(caplog):
+    from download.src.yt_dlp_base import sleep_subtitles as pause
+
+    with caplog.at_level(logging.WARNING):
+        assert pause("abc") == 3
+    assert "'abc'" in caplog.text
+
+
+def _built_options(monkeypatch, pause_value):
+    """The options dict the real YtWrap builds, with only the Redis cookie read
+    stubbed out (no cluster)."""
+    from download.src import yt_dlp_base
+
+    class Redis:
+        def get_message_str(self, _key):
+            return ""
+
+    monkeypatch.setattr(yt_dlp_base, "RedisArchivist", Redis)
+    downloads = {"cookie_import": False}
+    if pause_value is not None:
+        downloads["sleep_subtitles"] = pause_value
+    wrap = yt_dlp_base.YtWrap({"quiet": True}, config={"downloads": downloads})
+    return wrap.obs
+
+
+def test_the_built_yt_dlp_options_carry_the_configured_pause(monkeypatch):
+    assert _built_options(monkeypatch, "9")["sleep_subtitles"] == 9
+
+
+def test_an_unset_pause_builds_the_default(monkeypatch):
+    assert _built_options(monkeypatch, None)["sleep_subtitles"] == 3
+
+
+def test_an_unreadable_pause_builds_the_default(monkeypatch):
+    assert _built_options(monkeypatch, "abc")["sleep_subtitles"] == 3
+
+
+def test_the_pause_changes_nothing_else_in_the_options(monkeypatch):
+    from download.src import yt_dlp_base
+
+    obs = _built_options(monkeypatch, "9")
+    expected = dict(
+        yt_dlp_base.YtWrap.OBS_BASE,
+        sleep_subtitles=9,
+        quiet=True,
+        cookiefile=obs["cookiefile"],
+        extractor_args={"youtubepot-bgutilhttp": {"disable": ["True"]}},
+    )
+    assert obs == expected
+
+
+# --- the pause on the page ---------------------------------------------------------
+
+
+def test_the_pause_is_a_real_input_with_its_origin(reads, config_stub, staff):
+    body = _content(Client(), staff)
+    assert '<input id="id_sleep_subtitles"' in body
+    assert 'name="sleep_subtitles"' in body
+    assert "downloads.sleep_subtitles" in body
+    assert "The pause in seconds between subtitle requests" in body
+
+
+def test_the_page_still_carries_no_inert_note(reads, config_stub, staff):
+    assert "inert" not in _content(Client(), staff).lower()
+
+
+def test_a_saved_garbage_pause_says_what_is_in_force(reads, config_stub, staff):
+    config_stub.config["downloads"]["sleep_subtitles"] = "abc"
+    body = _content(Client(), staff)
+    assert "not what the downloader is using" in body
+    assert "falls back to 3 seconds" in body
 
 
 # --- writes -----------------------------------------------------------------------
@@ -341,6 +438,37 @@ def test_a_garbage_index_value_is_a_400_and_writes_nothing(reads, config_stub, s
     assert response.status_code == 400
     assert "maybe" in response.content.decode()
     assert ConfigStub.recorded == []
+
+
+def test_a_garbage_sleep_value_is_a_400_and_writes_nothing(reads, config_stub, staff):
+    response = _post(
+        Client(),
+        staff,
+        {
+            "sleep_subtitles": "abc",
+            "subtitle": "en",
+            "subtitle_source": "user",
+            "subtitle_index": "on",
+        },
+    )
+    assert response.status_code == 400
+    assert "abc" in response.content.decode()
+    assert ConfigStub.recorded == []
+
+
+def test_an_out_of_range_sleep_value_is_a_400_and_writes_nothing(
+    reads, config_stub, staff
+):
+    response = _post(Client(), staff, {"sleep_subtitles": "99"})
+    assert response.status_code == 400
+    assert "99" in response.content.decode()
+    assert ConfigStub.recorded == []
+
+
+def test_a_number_sleep_value_is_stored(reads, config_stub, staff):
+    response = _post(Client(), staff, {"sleep_subtitles": "7"})
+    assert response.status_code == 302
+    assert ConfigStub.recorded == [{"downloads": {"sleep_subtitles": 7}}]
 
 
 def test_an_unknown_key_is_a_400_naming_it(reads, config_stub, staff):

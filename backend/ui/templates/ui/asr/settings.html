@@ -67,9 +67,10 @@
 
     <h2 class="page-sub">Settings that take effect on the next video processed</h2>
     {% comment %}
-      No key below is new: all three already live in the config document and are read
-      per video by video/src/subtitle.py through a fresh AppConfig(), which is why the
-      page can promise an effect without a restart. The page is the new thing, not the
+      No key below is new: all four already live in the config document. The caption
+      keys are read per video by video/src/subtitle.py and the pause is read when
+      download/src/yt_dlp_base.py builds its yt-dlp options, which is why the page
+      can promise an effect without a restart. The page is the new thing, not the
       keys.
     {% endcomment %}
     <form method="post" action="{% url 'ui:asr_settings' %}">
@@ -104,6 +105,18 @@
           <p class="statline">
             Lives at {{ item.origin }}. {{ item.effect }}
           </p>
+        {% elif item.kind == "number" %}
+          <p class="statline">
+            <label for="id_{{ item.key }}">Pause between subtitle requests</label>
+            <input id="id_{{ item.key }}" name="{{ item.key }}" type="number"
+                   min="0" max="30" step="1" value="{{ item.value }}">
+          </p>
+          <p class="statline">
+            Lives at {{ item.origin }}. {{ item.effect }}
+          </p>
+          {% if item.notice %}
+            <p class="notice bad">{{ item.notice }}</p>
+          {% endif %}
         {% else %}
           <p class="statline">
             <label>
@@ -120,7 +133,7 @@
       {% endfor %}
       <p class="statline">
         Saving writes the config document through the same path the settings API uses;
-        the values above replace the three keys, and nothing else in the document
+        the values above replace the four keys, and nothing else in the document
         moves.
       </p>
       <p>

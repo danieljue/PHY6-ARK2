@@ -20,6 +20,37 @@ from yt_dlp.networking.exceptions import RequestError
 
 logger = logging.getLogger(__name__)
 
+#: The pause between subtitle fetches, in seconds. This is the default when the
+#: configured value is unset or unreadable; anything the operator saved between 0
+#: and 30 wins.
+SLEEP_SUBTITLES_DEFAULT = 3
+SLEEP_SUBTITLES_MAX = 30
+
+
+def sleep_subtitles(value) -> int:
+    """The configured pause between subtitle fetches, as an int clamped to 0..30.
+
+    Unset or unreadable falls back to the default. A coercion away from the stored
+    value is logged, so an operator can tell that what runs is not what was saved.
+    """
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return SLEEP_SUBTITLES_DEFAULT
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        logger.warning(
+            f"sleep_subtitles: '{value}' is not a whole number; using "
+            f"{SLEEP_SUBTITLES_DEFAULT} seconds."
+        )
+        return SLEEP_SUBTITLES_DEFAULT
+    clamped = min(SLEEP_SUBTITLES_MAX, max(0, number))
+    if clamped != number:
+        logger.warning(
+            f"sleep_subtitles: {number} is outside 0..{SLEEP_SUBTITLES_MAX}; "
+            f"using {clamped} seconds."
+        )
+    return clamped
+
 
 class YtWrap:
     """wrap calls to yt"""
@@ -39,9 +70,11 @@ class YtWrap:
         # subtitle, comment pages, thumbnails) and yt-dlp fires them as fast as the
         # network allows. Two seconds between them changes the download by well under a
         # minute and turns a machine burst into something that looks like a slow line.
-        # These are the stock yt-dlp knobs, not a fork invention.
+        # These are the stock yt-dlp knobs, not a fork invention. The pause is the
+        # default; build_obs() overrides it with the configured downloads.
+        # sleep_subtitles, clamped to 0..30.
         "sleep_requests": 2,
-        "sleep_subtitles": 3,
+        "sleep_subtitles": SLEEP_SUBTITLES_DEFAULT,
         "cachedir": path.abspath(path.join(EnvironmentSettings.CACHE_DIR, "ytdlp")),
         "plugin_dirs": [],
     }
@@ -54,6 +87,12 @@ class YtWrap:
     def build_obs(self):
         """build yt-dlp obs"""
         self.obs = self.OBS_BASE.copy()
+        # A pause only: the configured value replaces the default, and a caller may
+        # still win with an explicit sleep_subtitles in the request dict.
+        downloads = (self.config if isinstance(self.config, dict) else {}).get(
+            "downloads"
+        ) or {}
+        self.obs["sleep_subtitles"] = sleep_subtitles(downloads.get("sleep_subtitles"))
         deep_merge(self.obs, self.obs_request)
         if self.config:
             self._add_cookie()

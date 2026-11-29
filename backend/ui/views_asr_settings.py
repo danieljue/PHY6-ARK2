@@ -11,9 +11,15 @@ keys were invented.
 
 Second, the knobs the page shows but refuses to turn: the read-only flag in the
 environment, the transcription tool's own startup configuration (it is a separate
-program), a saved-but-unread pacing key, and a module constant. Each names where it
-lives and says "this takes effect on the next restart"; none renders an input, because
-an input that silently does nothing is worse than a sentence.
+program), and a module constant. Each names where it lives and says "this takes
+effect on the next restart"; none renders an input, because an input that silently
+does nothing is worse than a sentence.
+
+The pause between subtitle fetches (`downloads.sleep_subtitles`) used to be on the
+refusal list because `download/src/yt_dlp_base.py` hardcoded it. It reads the
+configured value now, clamped to 0..30 with a default of 3, so it is a writable
+knob like the three above: when the saved value is not what the downloader is
+using, the row says so instead of quietly disagreeing with itself.
 
 Third, the queue's own numbers, read in-process with the same functions
 `ui/views_asr.py` uses, so the operator sees the effect of a change on the same screen.
@@ -33,6 +39,7 @@ from appsettings.src.config import AppConfig, AppConfigType
 from django.http import HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.utils import timezone
+from download.src.yt_dlp_base import sleep_subtitles
 from ui import views_asr
 from ui.src import asrstatus, seatbelt
 from ui.views import ShellView
@@ -43,9 +50,10 @@ logger = logging.getLogger(__name__)
 ACTION = "ui.asr_settings"
 
 #: The keys this page writes, all inside `downloads` in the config document. Each one
-#: is read at the moment it matters (`video/src/subtitle.py`, per video, through a
-#: fresh `AppConfig()`), so a change takes effect on the next video processed.
-WRITABLE_KEYS = ("subtitle", "subtitle_source", "subtitle_index")
+#: is read at the moment it matters (the caption keys in `video/src/subtitle.py`, the
+#: pause when `YtWrap.build_obs` builds its yt-dlp options), so a change takes effect
+#: on the next video processed.
+WRITABLE_KEYS = ("subtitle", "subtitle_source", "subtitle_index", "sleep_subtitles")
 
 #: POST keys that are not settings. `csrfmiddlewaretoken` is Django's own.
 NON_SETTING_KEYS = frozenset({"csrfmiddlewaretoken"})
@@ -68,36 +76,102 @@ def _coerce(key: str, raw) -> tuple[object, str | None]:
     """A POST value in, the value the config document should carry out.
 
     Returns (value, None) or (None, refusal). The refusal names the value the browser
-    sent, because "invalid input" helps nobody debug a settings form.
+    sent, because "invalid input" helps nobody debug a settings form. One validator per
+    key, in a table: the branching lives in four small functions instead of one that
+    flake8 counts at complexity 15 and a reader has to hold in their head at once.
     """
-    text = (raw or "").strip()
-    if key == "subtitle":
-        if not text:
-            return None, None
-        if not re.match(LANGUAGES, text):
-            return None, (
-                f"'{raw}' is not a list of caption language codes; use comma-separated "
-                "codes like en, de, or leave it empty to fetch none."
-            )
+    validate = _COERCERS.get(key)
+    if validate is None:
+        return None, f"'{key}' is not a setting this page writes."
+    return validate((raw or "").strip(), raw)
+
+
+def _coerce_languages(text: str, raw) -> tuple[object, str | None]:
+    if not text:
+        return None, None
+    if not re.match(LANGUAGES, text):
+        return None, (
+            f"'{raw}' is not a list of caption language codes; use comma-separated "
+            "codes like en, de, or leave it empty to fetch none."
+        )
+    return text, None
+
+
+def _coerce_source(text: str, raw) -> tuple[object, str | None]:
+    if not text:
+        return None, None
+    if text in ("user", "auto"):
         return text, None
-    if key == "subtitle_source":
-        if not text:
-            return None, None
-        if text in ("user", "auto"):
-            return text, None
-        return None, f"'{raw}' is not one of user or auto."
-    if key == "subtitle_index":
-        lowered = text.lower()
-        if lowered in _ON:
-            return True, None
-        if lowered in _OFF:
-            return False, None
-        return None, f"'{raw}' is not on or off."
-    return None, f"'{key}' is not a setting this page writes."
+    return None, f"'{raw}' is not one of user or auto."
+
+
+def _coerce_flag(text: str, raw) -> tuple[object, str | None]:
+    lowered = text.lower()
+    if lowered in _ON:
+        return True, None
+    if lowered in _OFF:
+        return False, None
+    return None, f"'{raw}' is not on or off."
+
+
+def _coerce_seconds(text: str, raw) -> tuple[object, str | None]:
+    if not text:
+        return None, None
+    try:
+        number = int(text)
+    except ValueError:
+        return None, f"'{raw}' is not a whole number of seconds."
+    if not 0 <= number <= 30:
+        return None, f"'{raw}' is outside 0..30 seconds."
+    return number, None
+
+
+_COERCERS = {
+    "subtitle": _coerce_languages,
+    "subtitle_source": _coerce_source,
+    "subtitle_index": _coerce_flag,
+    "sleep_subtitles": _coerce_seconds,
+}
+
+
+def _sleep_row(downloads: dict) -> dict:
+    """The pause between subtitle fetches, with the coercion said out loud.
+
+    The downloader clamps and defaults (`sleep_subtitles` in download/src), so a
+    saved value that is not a whole number in 0..30 is not what actually runs. The
+    row carries both, and a notice when they disagree.
+    """
+    stored = downloads.get("sleep_subtitles")
+    effective = sleep_subtitles(stored)
+    notice = None
+    if stored is not None:
+        try:
+            as_int = int(stored)
+        except (TypeError, ValueError):
+            as_int = None
+        if as_int is None or as_int != effective:
+            notice = (
+                f"The saved value '{stored}' is not what the downloader is using; it "
+                f"clamps or falls back to {effective} seconds."
+            )
+    return {
+        "key": "sleep_subtitles",
+        "kind": "number",
+        "value": "" if stored is None else stored,
+        "effective": effective,
+        "notice": notice,
+        "origin": (
+            "config document ta_config/_doc/appsettings, key "
+            "downloads.sleep_subtitles"
+        ),
+        "effect": "The pause in seconds between subtitle requests, read when the "
+        "downloader builds its yt-dlp options; 0 to 30, default 3.",
+        "new": False,
+    }
 
 
 def _writable_rows(downloads: dict) -> list[dict]:
-    """The three live knobs, each with its current value, where it lives, and the one
+    """The four live knobs, each with its current value, where it lives, and the one
     sentence about what changing it does."""
     return [
         {
@@ -135,13 +209,13 @@ def _writable_rows(downloads: dict) -> list[dict]:
             "out of search.",
             "new": False,
         },
+        _sleep_row(downloads),
     ]
 
 
 def _read_only_rows(downloads: dict) -> list[dict]:
     """The knobs this page shows and refuses to turn, each with its origin and its
     restart sentence."""
-    saved_sleep = downloads.get("sleep_subtitles")
     return [
         {
             "name": seatbelt.FLAG,
@@ -157,15 +231,6 @@ def _read_only_rows(downloads: dict) -> list[dict]:
             "note": "The program that drains ta_asr_queue is separate from this "
             "application; its knobs live in its own environment, and a change there "
             "takes effect on the next restart.",
-        },
-        {
-            "name": "downloads.sleep_subtitles",
-            "value": str(saved_sleep) if saved_sleep is not None else "unknown",
-            "origin": "config document ta_config/_doc/appsettings",
-            "note": "download/src/yt_dlp_base.py hardcodes sleep_subtitles: 3 in "
-            "OBS_BASE and never reads this saved value, so changing it would do "
-            "nothing; this takes effect on the next restart, and only after the code "
-            "reads it.",
         },
         {
             "name": "Stale-claim threshold",
