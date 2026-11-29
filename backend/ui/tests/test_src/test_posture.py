@@ -526,3 +526,33 @@ def test_a_broker_that_demands_auth_is_a_pass_not_an_unknown():
     row = posture.probe_redis(lambda: (_ for _ in ()).throw(TimeoutError("no route")))
     assert row["outcome"] == posture.UNKNOWN
     assert row["error"] == "TimeoutError"
+
+
+def test_the_media_row_works_whether_it_is_handed_a_path_or_a_function():
+    """The view resolves the path and passes a string; a test may pass the function.
+
+    Both shapes reached rows() in one afternoon, and the mismatch turned a measurable row
+    into "unknown" on a container where the directory was right there.
+    """
+    stat_calls = []
+
+    def fake_stat(path):
+        stat_calls.append(path)
+        return type("Stat", (), {"st_uid": 0})()
+
+    for hand_over in ("/youtube", lambda: "/youtube"):
+        rows = posture.rows(
+            geteuid=lambda: 0,
+            getenv=lambda name: "x" * 86,
+            redis_ping=lambda: False,
+            es_status=lambda: 401,
+            media_stat=fake_stat,
+            media_writable=lambda path: True,
+            media_path=hand_over,
+            ytdlp_version=lambda: "2026.11.23",
+        )
+        media = next(r for r in rows if r["fact"] == "Media directory")
+        assert media["outcome"] != posture.UNKNOWN, (hand_over, media)
+        assert "/youtube" in media["how"]
+
+    assert stat_calls == ["/youtube", "/youtube"]

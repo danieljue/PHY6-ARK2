@@ -297,10 +297,13 @@ def probe_ytdlp(import_version) -> dict:
 def _path_or_empty(media_path) -> str:
     """The configured media path, or an empty string when asking for it raised.
 
-    Resolved here, outside `probe_media`'s try, so it needs its own guard: a settings miss
-    must cost one row, not the page. An empty path makes `stat` raise, which the probe
-    already reports as an unknown naming the exception.
+    Accepts either a path or a zero-argument function that returns one: the view resolves
+    it before calling `rows`, and a caller (or a test) may hand over the function itself.
+    Both shapes arrived here during this package's short life, and a mismatch cost the row
+    its measurement rather than the page.
     """
+    if isinstance(media_path, str):
+        return media_path
     try:
         return str(media_path())
     except Exception:
