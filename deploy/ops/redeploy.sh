@@ -84,7 +84,9 @@ VERIFY=1
 SCHEMA_OK=0
 ALLOW_BUSY=0
 SKIP_PREFLIGHT=0
-KEEP_RETAIN=5        # dated rollback tags to keep
+KEEP_RETAIN=10        # dated rollback tags to keep. Was 5 until 2026-11-29, when a day of
+                      # speed work produced six deploys and 5 would have left anchors from
+                      # that day alone; 10 spans roughly two days at this cadence.
 BK_RETAIN=10         # db snapshots to keep
 HEALTH_TIMEOUT=240
 MODE=deploy          # deploy | status | history | rollback | gc | worker
