@@ -24,7 +24,47 @@ invariants hold for every item here, and an item that cannot hold them does not 
 
 Snapshot before any migration, rollback line in every deploy report, and one deploy at a time.
 
+## Shipped in wave 2 — four packages, one deploy (2026-11-29)
+
+`sha256:b01efb44…` at commit `6c4fecde`. Four disjoint packages ran in parallel, all GET-only, so
+nothing in this wave could write to the archive by construction rather than by care.
+
+| item | commit | what the live archive says |
+|---|---|---|
+| P0 — `/v2/words/` | `c0020545` | `q=valve+lash` → 200, **phrase match**, 20 moments, 40 links all `/v2/video/<id>/?t=<sec>`, **0** SPA-shaped `/video/` links, first hit `oLO51jYvpUI @ 1632s`; coverage printed live: "Phrase search reaches 207,099 of 238,456 videos" |
+| P3 — `/v2/status/` + seatbelt | `1fda9a1d` | 200, 0 scripts, health **yellow** with the sentence that explains yellow, beat intervals read from the beat's own rows ("every 20 minutes", "every 1 day"), read-only **off** |
+| P9a — exact + sorts | `36706657` | `?exact=1` names "exact phrase"; `?sort=duration` names the order; `/v2/library/?sort=biggest` lists **1.8 TB, 1.3 TB, 1.0 TB** — the largest channel is 1.8 TB of a 2.6 TB free budget |
+| P5 — budgets as tests | `b5e4c60d` | six pages, 16,355 gzip bytes total against an 18,000 budget; **the queue makes 3 Elasticsearch reads**, the third reading the whole `ta_config` document to render one switch |
+
+**The seatbelt, proved in the running container** rather than asserted: one POST, one real
+confirmation token, two runs differing only by `TA_UI_READ_ONLY`. Flag off → 302 and
+`effects_called=1` (the effect was a sentinel, so reaching it is proof the path was live and
+nothing was written). Flag on → **503** "This archive is in read-only mode (TA_UI_READ_ONLY); the
+action was not performed." and `effects_called=0`, with one audit line naming the flag and the
+user. After both: `ta_video` 238,456, `ta_download` 249,155, and the probed row still
+`pending` / `auto_start: True`.
+
+Backend suite: **1201 passed**, black and flake8 clean. That is 196 new tests in one wave, and
+the count is the only claim here that a stranger can re-run without the archive.
+
+**What wave 2 found about us, in order of what it costs:**
+
+1. The queue page reads the entire `ta_config` document to render one switch. Every queue
+   refresh pays for the whole settings document.
+2. `find` has no pagination beyond the ES 10,000-hit window and says so, but `?sort=duration` on
+   a broad query can still hit that ceiling before the interesting rows.
+3. Coverage is a whole-archive fact, so a channel-scoped word search prints a coverage sentence
+   it must disclaim.
+
+
+
 ## P0 — Wire the caption search that already exists into the shell
+
+**Done in wave 2** (`c0020545`) — live at `/v2/words/`, 207,099 of 238,456 videos reachable,
+the rest have no caption track and the page says so. What remains of P0 is not code: deciding
+whether `deepsearch.player_link` should keep emitting the SPA's URL space, or stop emitting a
+link at all now that two UIs exist. Both UIs build their own today, so the field is dead weight
+that a third consumer would copy by mistake.
 
 `GET /v2/words/?q=…` — search the captions themselves, archive-wide, and print results as
 **(video, second, the line that was said)**. This is the product thesis, and it is not a new
@@ -141,6 +181,12 @@ the item that stops the archive growing back.
 
 ## P3 — A read-only seatbelt
 
+**Done in wave 2** (`1fda9a1d`) — `/v2/status/` and `TA_UI_READ_ONLY`, proved in the running
+container: flag off reaches the effect, flag on answers 503 and never enters it, counts unmoved.
+The one thing P3 asked for and does not have is the **worker's** last heartbeat — the console
+reads task results and their ages, not the Celery worker's own liveness. That matters the day the
+worker dies while the beat keeps scheduling, so it stays open here.
+
 `TA_UI_READ_ONLY=1` in the environment: every route in `GATED_NON_SAFE` refuses with a 503 that
 names the flag, the shell still renders everything, and each refusal writes an audit line. Plus
 `GET /v2/status/` — ES health, the three index counts, the queue depth, the worker's last
@@ -177,6 +223,10 @@ fails rather than passing quietly.
 **Data risk.** Restores into a scratch index only. The drill must never write to `ta_video`.
 
 ## P5 — Budgets as tests
+
+**Done in wave 2** (`b5e4c60d`) — six pages, 16,355 gzip bytes against an 18,000 budget, zero
+scripts, exact Elasticsearch read counts pinned per page. Its first finding is filed above: the
+queue pays for the whole `ta_config` document to render one switch.
 
 The speed promise is currently a measurement, not a gate. Make it a test file:
 `ui/tests/test_src/test_budgets.py`.
@@ -291,15 +341,15 @@ attention, not indifference.
 
 ## Order, size and why
 
-| # | item | new code | why now |
-|---|------|----------|---------|
-| P0 | wire the caption search | 1 view, 1 template, one `link` fix in the API | the thesis, and it is thin: `/api/said/` already answers with seconds |
+| # | item | new code | why now | state |
+|---|------|----------|---------|-------|
+| P0 | wire the caption search | 1 view, 1 template, one `link` fix in the API | the thesis, and it is thin: `/api/said/` already answers with seconds | **shipped** `c0020545`; only the `player_link` decision left |
 | P1 | resume, both halves | small + one additive route | turns the biggest list in the archive (238,327) into something usable, and it is the only item that needs a JS-free write |
 | P2a | delete means delete-and-ignore | one action, two effects | stops the archive growing back; upstream's most-wanted open ask |
-| P3 | read-only seatbelt + status | small | cheap insurance before the first batch writes anything, and it makes a silent scheduler visible |
+| P3 | read-only seatbelt + status | small | cheap insurance before the first batch writes anything, and it makes a silent scheduler visible | **shipped** `1fda9a1d`; worker heartbeat still open |
 | P2 | batch curation | medium, highest risk | only after P3 exists |
-| P9a | the afternoon wins | a `sort=` param, an `exact=` flag, a robustness pass | each one is a years-old upstream request that costs hours here |
-| P5 | budgets as tests | small | locks in the speed that made this UI worth building |
+| P9a | the afternoon wins | a `sort=` param, an `exact=` flag, a robustness pass | each one is a years-old upstream request that costs hours here | **shipped** `36706657` with P0's wave |
+| P5 | budgets as tests | small | locks in the speed that made this UI worth building | **shipped** `b5e4c60d` |
 | P4 | provable backup | medium | the archive's real safety net; independent of the UI |
 | P6 | collections | medium | the reason the archive exists |
 | P7 | MCP parity | mechanical | after the routes settle |
