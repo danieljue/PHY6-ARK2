@@ -31,9 +31,9 @@ an older one.
 | `--highlight-bg-transparent` | `#14172ac2` | `#14172a14` | sticky rail, overlays |
 | `--main-font` | `#e6e8f2` | `#0b0d17` | body text |
 | `--accent-font-dark` | `#ff4fd8` | `#c2185b` | headings, links, the primary accent |
-| `--accent-font-light` | `#58e8ff` | `#0f7f95` | borders, focus rings, the secondary accent |
+| `--accent-font-light` | `#58e8ff` | `#0b6b80` | borders, focus rings, the secondary accent |
 | `--highlight-error` | `#7a0f2b` | `#990202` | destructive fill |
-| `--highlight-error-light` | `#ff4d6d` | `#c44343` | destructive border and text |
+| `--highlight-error-light` | `#ff4d6d` | `#b53232` | destructive border and text |
 
 ### Where the neon came from
 

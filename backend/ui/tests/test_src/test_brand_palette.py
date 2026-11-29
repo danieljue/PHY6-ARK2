@@ -135,3 +135,45 @@ def test_the_swatch_strip_shows_every_documented_colour(doc) -> None:
     assert (
         not missing
     ), f"the swatch strip is stale, missing: {missing}. Run tools/palette.py"
+
+
+def _luminance(hexcode: str) -> float:
+    """WCAG relative luminance; the alpha byte, where present, is ignored."""
+    r, g, b = (int(hexcode[i : i + 2], 16) / 255 for i in (1, 3, 5))
+
+    def channel(c: float) -> float:
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def _contrast(one: str, two: str) -> float:
+    first, second = _luminance(one), _luminance(two)
+    return (max(first, second) + 0.05) / (min(first, second) + 0.05)
+
+
+# (label, foreground token, background token, floor). 4.5 is WCAG AA for normal text; 3.0 is
+# the floor for a border or a large glyph, which is how the error colour is used.
+CONTRAST_FLOORS = (
+    ("body text on paper", "--main-font", "--main-bg", 4.5),
+    ("body text on panels", "--main-font", "--highlight-bg", 4.5),
+    ("primary accent on paper", "--accent-font-dark", "--main-bg", 4.5),
+    ("secondary accent on paper", "--accent-font-light", "--main-bg", 4.5),
+    ("error colour on paper", "--highlight-error-light", "--main-bg", 3.0),
+)
+
+
+@pytest.mark.parametrize("name", ["dark", "light"])
+def test_text_clears_its_contrast_floor(doc, name: str) -> None:
+    """Neon is easy to make and easy to make unreadable; the palette owes the reader a floor.
+
+    The light theme originally missed it twice by a hair (4.48 and 4.22 against 4.5) -- close
+    enough that nobody would notice by eye, which is why it is measured rather than judged.
+    """
+    documented = doc[1] if name == "dark" else doc[2]
+    short = [
+        f"{label}: {_contrast(documented[fg], documented[bg]):.2f} < {floor}"
+        for label, fg, bg, floor in CONTRAST_FLOORS
+        if _contrast(documented[fg], documented[bg]) < floor
+    ]
+    assert not short, f"{name} theme falls short: {short}"

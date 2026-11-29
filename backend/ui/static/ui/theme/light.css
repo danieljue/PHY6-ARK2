@@ -5,11 +5,11 @@
   --main-bg: #f2f3f8;
   --highlight-bg: #e4e6f0;
   --highlight-error: #990202;
-  --highlight-error-light: #c44343;
+  --highlight-error-light: #b53232;
   --highlight-bg-transparent: #14172a14;
   --main-font: #0b0d17;
   --accent-font-dark: #c2185b;
-  --accent-font-light: #0f7f95;
+  --accent-font-light: #0b6b80;
   --img-filter: invert(46%) sepia(96%) saturate(3800%) hue-rotate(286deg) brightness(103%)
     contrast(104%);
   --img-filter-error: invert(16%) sepia(60%) saturate(3717%) hue-rotate(349deg) brightness(86%)
