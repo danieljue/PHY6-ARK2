@@ -37,7 +37,8 @@ import time
 
 from common.src.es_connect import ElasticWrap
 from ui.src.catalog import VIDEO_INDEX, Unavailable
-from ui.src.find import human_size, rows as shape_rows
+from ui.src.find import human_size
+from ui.src.find import rows as shape_rows
 
 #: The sample table is 50 rows, fixed like every other list in the shell. The true total
 #: travels beside it in `hits.total`, so the cap is stated, not hidden.

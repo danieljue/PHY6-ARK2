@@ -11,7 +11,6 @@ import os
 
 import pytest
 from django.urls import reverse
-
 from ui.src import catalog
 from ui.views import VideoView
 
