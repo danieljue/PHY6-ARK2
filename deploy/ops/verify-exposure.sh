@@ -48,9 +48,12 @@ APP_PORT=8000          # the only port allowed to be published
 COMPOSES="${PHY6_STACK_GLOB:-<stack-dir>/compose-v060*.yaml}"   # where the live compose text lives
 
 say()  { printf '\n== %s\n' "$*"; }
+# Everything goes to stdout: this is a report, and its verdict is the exit code. Sending
+# warn/bad to stderr made the section order scramble the moment the output was captured
+# (`2>&1` through ssh), so a FAIL about one container appeared under another's heading.
 ok()   { printf '   ok   %s\n' "$*"; }
-warn() { printf '   WARN %s\n' "$*" >&2; }
-bad()  { printf '   FAIL %s\n' "$*" >&2; }
+warn() { printf '   WARN %s\n' "$*"; }
+bad()  { printf '   FAIL %s\n' "$*"; }
 die()  { bad "$*"; exit "${1:-1}"; }
 # die_rc <rc> <msg> — exit with the right code class
 die_rc() { bad "$2"; exit "$1"; }
@@ -218,7 +221,9 @@ for CTN in "$CT_WEB" "$CT_WORKER"; do
            GAP=1 ;;
     esac
     case $ADDS in
-        ""|"<nil>") ok "$CTN adds no capability back (CapAdd empty)" ;;
+        # `docker inspect` renders an empty list as [], not as nothing: matching only ""
+        # made the audit warn "CapAdd is non-empty: []" on the one posture it wants.
+        ""|"<nil>"|"[]") ok "$CTN adds no capability back (CapAdd empty)" ;;
         *) warn "$CTN CapAdd is non-empty: $ADDS (reported - each cap must have a justifying comment in $COMPOSES)" ;;
     esac
     case $RO in
