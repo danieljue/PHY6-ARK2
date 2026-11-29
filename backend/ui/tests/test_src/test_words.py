@@ -412,14 +412,72 @@ def test_the_deepest_page_is_still_allowed(client, staff, index):
     assert index["asked"][0]["offset"] == (words.MAX_PAGE - 1) * words.PAGE_SIZE
 
 
-def test_nothing_to_search_for_is_a_400_naming_q(client, staff, index):
+# --- the landing state ----------------------------------------------------------------
+
+
+def test_the_landing_page_explains_itself_without_a_query(client, staff, index):
+    """Arriving from the nav with no q is the page explaining itself, not a refusal.
+
+    The head carries the one sentence that separates it from Find, with a phrase a
+    person in this archive would actually type, and the coverage read already fetched
+    says what the search reaches -- with nothing asked of the caption index.
+    """
     client.force_login(staff)
 
     response = client.get(reverse("ui:words"))
     body = text(response)
 
-    assert response.status_code == 400
-    assert "q was empty" in body
+    assert response.status_code == 200
+    assert "Find looks at videos" in body
+    assert "knock sensor" in body
+    assert "Phrase search reaches 206,810 of 238,425 videos" in body
+    assert index["asked"] == []  # the landing searches nothing
+
+
+def test_the_landing_names_where_it_said_it(client, staff, index):
+    """The head says which index is behind the answers, in one line."""
+    client.force_login(staff)
+
+    body = text(client.get(reverse("ui:words")))
+
+    assert "Searching the captions across the whole archive" in body
+
+
+def test_the_landing_examples_are_links_that_actually_run(client, staff, index):
+    """Each offered phrase is a link into this page with a q, so following it is the
+    search itself -- not a stub that does nothing."""
+    client.force_login(staff)
+    body = text(client.get(reverse("ui:words")))
+
+    for example in words.EXAMPLES:
+        # `words.address` encodes, so "knock sensor" arrives as `q=knock+sensor`.
+        assert f'href="?{words.address({"q": example})}"' in body
+
+    index["answers"] = {"phrase": [fragment()]}
+    followed = client.get(url(q="knock sensor"))
+
+    assert followed.status_code == 200
+    assert rungs(index) == ["phrase"]  # the link landed on a real search
+
+
+def test_the_landing_covers_a_failed_coverage_read_too(
+    client, staff, index, monkeypatch
+):
+    """The landing's honesty does not depend on the coverage read answering: it says
+    unknown, it never prints a zero."""
+
+    def broken(**kwargs):
+        raise RuntimeError("coverage query failed with status 503")
+
+    monkeypatch.setattr(words.caption_coverage, "fetch_coverage", broken)
+    client.force_login(staff)
+
+    response = client.get(reverse("ui:words"))
+    body = text(response)
+
+    assert response.status_code == 200
+    assert "coverage count is unknown" in body
+    assert "0 of 0" not in body
 
 
 def test_a_scope_that_is_not_an_identifier_is_named(client, staff, index):

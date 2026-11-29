@@ -37,58 +37,103 @@ class WordsView(ShellView):
         except ValueError as refusal:
             return _refused(request, str(refusal), 400)
 
-        doc = None
-        if params["video"]:
-            try:
-                doc = catalog.video(params["video"])
-            except catalog.NotFound as refusal:
-                return _refused(request, str(refusal), 404)
-            except catalog.Unavailable as refusal:
-                logger.warning(f"[ui] words scope read failed: {refusal}")
-                return _refused(request, str(refusal), 503)
-            except catalog.Refused as refusal:
-                return _refused(request, str(refusal), 400)
+        # An empty q is the landing state, not a refusal: the page says what it is,
+        # what it covers, and offers phrases that actually run when followed.
+        if not params["q"]:
+            return _landing(request, params)
 
-        try:
-            result = words.search(params)
-        except words.Unavailable as refusal:
-            # Visible, not swallowed: a caption index that did not answer is not a phrase
-            # nobody said, and an empty table would paint them the same.
-            logger.warning(f"[ui] words search did not answer: {refusal}")
-            return _refused(request, str(refusal), 503)
+        doc, refused = _scoped_video(params)
+        if refused:
+            return refused
+        return _results(request, params, doc)
 
-        coverage, coverage_error = words.coverage_of(params)
 
-        # Paging stays on the rung that answered: a list whose second page was found by a
-        # looser match than its first is two answers wearing one page. The address carries
-        # the rung, so the next page asks the same question; `ladder_qs` drops the pin.
-        paging = {**params, "relax": params["relax"] or (result["rung"] or "")}
+def _scoped_video(params: dict) -> tuple[dict | None, object | None]:
+    """A `video=` scope resolved against `ta_video`, or the response that refuses it.
 
-        return render(
-            request,
-            "ui/words/page.html",
-            {
-                "params": params,
-                "result": result,
-                "scope": words.scope(params, doc),
-                "choices": words.CHOICES,
-                "coverage": coverage,
-                "coverage_error": coverage_error,
-                "page_size": words.PAGE_SIZE,
-                "deepest": words.MAX_PAGE,
-                "window_text": f"{words.WINDOW:,}",
-                "prev_qs": words.address(paging, page=max(1, params["page"] - 1)),
-                "next_qs": words.address(paging, page=params["page"] + 1),
-                "first_qs": words.address(paging, page=1),
-                "wider_qs": words.address(
-                    dict(params, channel="", video="", lang=""), page=1
-                ),
-                "clear_qs": words.address(
-                    dict(params, channel="", video="", lang="", relax=""), page=1
-                ),
-                "ladder_qs": words.address(dict(params, relax=""), page=1),
-            },
-        )
+    A mistyped id is a 404 naming it, an unreachable index a 503 -- either way the
+    refusal comes back instead of a page that says the video never says anything.
+    """
+    if not params["video"]:
+        return None, None
+    try:
+        return catalog.video(params["video"]), None
+    except catalog.NotFound as refusal:
+        return None, _refused(None, str(refusal), 404)
+    except catalog.Unavailable as refusal:
+        logger.warning(f"[ui] words scope read failed: {refusal}")
+        return None, _refused(str(refusal), 503)
+    except catalog.Refused as refusal:
+        return None, _refused(str(refusal), 400)
+
+
+def _results(request, params: dict, doc: dict | None):
+    """The ladder read, the coverage read, and one page of moments."""
+    try:
+        result = words.search(params)
+    except words.Unavailable as refusal:
+        # Visible, not swallowed: a caption index that did not answer is not a phrase
+        # nobody said, and an empty table would paint them the same.
+        logger.warning(f"[ui] words search did not answer: {refusal}")
+        return _refused(request, str(refusal), 503)
+
+    coverage, coverage_error = words.coverage_of(params)
+
+    # Paging stays on the rung that answered: a list whose second page was found by a
+    # looser match than its first is two answers wearing one page. The address carries
+    # the rung, so the next page asks the same question; `ladder_qs` drops the pin.
+    paging = {**params, "relax": params["relax"] or (result["rung"] or "")}
+
+    return render(
+        request,
+        "ui/words/page.html",
+        {
+            "params": params,
+            "result": result,
+            "scope": words.scope(params, doc),
+            "choices": words.CHOICES,
+            "coverage": coverage,
+            "coverage_error": coverage_error,
+            "page_size": words.PAGE_SIZE,
+            "deepest": words.MAX_PAGE,
+            "window_text": f"{words.WINDOW:,}",
+            "prev_qs": words.address(paging, page=max(1, params["page"] - 1)),
+            "next_qs": words.address(paging, page=params["page"] + 1),
+            "first_qs": words.address(paging, page=1),
+            "wider_qs": words.address(
+                dict(params, channel="", video="", lang=""), page=1
+            ),
+            "clear_qs": words.address(
+                dict(params, channel="", video="", lang="", relax=""), page=1
+            ),
+            "ladder_qs": words.address(dict(params, relax=""), page=1),
+        },
+    )
+
+
+def _landing(request, params: dict):
+    """The page with nothing searched yet: what it is, what it reaches, phrases to try.
+
+    The only read is the coverage one, and its failure does not stop the page -- the
+    landing says the count is unknown rather than printing a zero.
+    """
+    coverage, coverage_error = words.coverage_of(params)
+    return render(
+        request,
+        "ui/words/page.html",
+        {
+            "params": params,
+            "result": None,
+            "scope": words.scope(params),
+            "choices": words.CHOICES,
+            "coverage": coverage,
+            "coverage_error": coverage_error,
+            "examples": [
+                {"text": text, "qs": words.address(params, q=text)}
+                for text in words.EXAMPLES
+            ],
+        },
+    )
 
 
 def _refused(request, message: str, status: int):

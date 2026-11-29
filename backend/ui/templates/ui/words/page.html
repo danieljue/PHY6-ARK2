@@ -1,15 +1,15 @@
 {% extends "ui/base.html" %}
 {% load ui %}
 
-{% block title %}Words{% endblock %}
+{% block title %}Words — what was said, and when{% endblock %}
 
 {% block main %}
   <div class="page-head">
-    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
     <h1>What the archive says</h1>
     <p class="page-sub">
-      The captions, searched across {{ scope.text }}. Each row is one moment: a video, the
-      second it was said, and the line itself.
+      Find looks at videos; Words looks inside them — type a phrase someone might say
+      out loud, like “knock sensor”, and get the video, the second, and the line.
+      Searching the captions across {{ scope.text }}.
     </p>
   </div>
 
@@ -48,7 +48,18 @@
     {% endif %}
   </form>
 
-  {% if result.rung %}
+  {% if not params.q %}
+    {% comment %}
+      The landing state, not an error: the page says what it searches and covers, and
+      offers phrases that actually run when followed — links into this page with a q,
+      so following one is the search itself.
+    {% endcomment %}
+    <p class="notice">
+      Each row is one moment: the video, the second it was said, and the line itself.
+      Try one:
+      {% for example in examples %}<a href="?{{ example.qs }}">{{ example.text }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.
+    </p>
+  {% elif result.rung %}
     <p class="statline">
       {{ result.count }} moment{{ result.count|pluralize }} on this page, from {{ result.videos }} video{{ result.videos|pluralize }} —
       matched by {{ result.label }}. The index counted {{ result.total_text }} caption fragments at that rung.
@@ -73,7 +84,7 @@
     </p>
   {% endif %}
 
-  {% if result.rows %}
+  {% if params.q and result.rows %}
     <table class="rows">
       <thead>
         <tr>
@@ -158,9 +169,11 @@
   {% endif %}
 
   {% comment %}
-    The coverage line, from `common.src.coverage` in-process: how many videos a phrase
-    search can reach at all. It is under the results because it is a fact about what this
-    page could not show, which only matters once the reader has looked.
+    The coverage line, from `common.src.coverage` in-process: shown on the landing
+    state too, because "what this search can reach" is exactly what a reader arriving
+    from the nav wants to know before typing anything. With results it sits under them:
+    a fact about what the page could not show, which only matters once the reader has
+    looked.
   {% endcomment %}
   {% if coverage %}
     <p class="statline">

@@ -68,6 +68,10 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 #: A language subtag: `en`, `pt`, `pt-BR`.
 _LANG = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,9}$")
 
+#: Phrases a person in this archive would actually type, shown on the landing state as
+#: links that run the search. Car repairs, because that is what the channels say.
+EXAMPLES = ("knock sensor", "cam timing", "valve lash")
+
 
 def _get(query, key: str) -> str:
     value = query.get(key)
@@ -78,12 +82,11 @@ def parse_params(query) -> dict:
     """The address as a validated request, or a ValueError naming what it cannot honour.
 
     `query` is anything with `.get` -- a `QueryDict` in the view, a plain dict in a test.
+
+    An empty `q` is not refused: it is the landing state, the page explaining itself
+    before anything is searched. Only a value the page cannot honour is a ValueError.
     """
     text = _get(query, "q")
-    if not text:
-        raise ValueError(
-            "this page searches the captions for something, and q was empty (q=what to look for)"
-        )
     if len(text) > MAX_QUERY_CHARS:
         raise ValueError(
             f"that search is {len(text)} characters; this page takes up to "
