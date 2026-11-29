@@ -43,7 +43,14 @@ fi
 if [ "$1" = exec ]; then
     ct=$2; shift 2
     case $ct in
-        ta-v060-redis) [ "${FAKE_REDIS:-1}" = 1 ] && echo PONG ;;
+        ta-v060-redis)
+            # The broker has requirepass set, so an unauthenticated ping answers NOAUTH.
+            # Model that here: a fake that answers PONG to anything cannot fail the way
+            # production failed, and this suite certified a probe that never passed.
+            case "$*" in
+                *redis-cli*-a*) [ "${FAKE_REDIS:-1}" = 1 ] && echo PONG ;;
+                *) echo 'NOAUTH Authentication required.' ;;
+            esac ;;
         ta-v060-worker)
             case "$*" in
                 *celery*) [ "${FAKE_WORKER:-1}" = 1 ] && echo '{"celery@x": {"ok": "pong"}}' ;;

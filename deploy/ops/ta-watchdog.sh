@@ -73,8 +73,18 @@ booting() {
 }
 
 # --- broker ---------------------------------------------------------------
+# The broker requires a password, so a bare `redis-cli ping` answers NOAUTH and this
+# probe failed on every run since the day it was installed: redis_ok stayed 0, every
+# check was a FAIL, and the cooldown let it restart redis every fifteen minutes. Each
+# of those restarts dropped the worker's broker connection, kombu could not rebuild its
+# pool and the celery consumer died with AttributeError('NoneType' ... 'hostname') -
+# which looks exactly like the wedge this script exists to catch. The guard was
+# manufacturing the fault it was reporting.
+# Take the password from the container's own environment, the way its healthcheck does,
+# so no secret is handled here or written anywhere.
 redis_ok=0
-if "$DC" exec "$RD" redis-cli ping 2>/dev/null | grep -q PONG; then
+if "$DC" exec "$RD" sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ping' \
+    2>/dev/null | grep -q PONG; then
     redis_ok=1
 fi
 
