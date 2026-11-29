@@ -1,0 +1,156 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Status{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <h1>Archive status</h1>
+    <p class="page-sub">
+      Elasticsearch, the download queue, the scheduled tasks and the read-only switch.
+      Every one of them was read when this page was asked for.
+    </p>
+  </div>
+
+  {% comment %}
+    One line per read that failed, named, before anything else. A 503 over an empty panel
+    would look like an archive with nothing in it, which is the lie this page exists to
+    prevent: what could not be read says unknown, and says which read it was.
+  {% endcomment %}
+  {% if failures %}
+    <p class="notice bad">
+      This page answers 503 because {{ failures|length }} read{{ failures|length|pluralize }} failed:
+      {% for failure in failures %}{{ failure }}{% if not forloop.last %} {% endif %}{% endfor %}
+      Every number that could not be read below says unknown, not zero.
+    </p>
+  {% endif %}
+
+  <h2 class="page-sub">Elasticsearch</h2>
+  {% if health_failure %}<p class="notice bad">{{ health_failure }}</p>{% endif %}
+  <dl class="counts">
+    <dt>Cluster health</dt>
+    <dd>
+      {% if health %}{{ health.status }} — {{ health.word }}{% else %}unknown{% endif %}
+    </dd>
+    {% for row in counts %}
+      <dt>{{ row.label }} — documents in <code>{{ row.index }}</code></dt>
+      <dd>{{ row.text }}</dd>
+    {% endfor %}
+  </dl>
+  <p class="statline">
+    The health word is the cluster's own, printed as a word rather than as a colour. The
+    three counts are document counts, which is not the same as bytes, videos watched or
+    work left.
+  </p>
+
+  <h2 class="page-sub">Download queue</h2>
+  {% if queue_failure %}
+    <p class="notice bad">{{ queue_failure }}</p>
+  {% elif queue %}
+    <dl class="counts">
+      <dt>Rows in the queue, every status</dt>
+      <dd>{{ queue.total }}</dd>
+      <dt>Waiting — rows in status <em>pending</em></dt>
+      <dd>{{ queue.pending }}</dd>
+    </dl>
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-status">Status</th>
+          <th class="col-len">Rows</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for key, count in queue.by_status.items %}
+          <tr>
+            <td class="col-status"><span class="badge">{{ key }}</span></td>
+            <td class="col-len">{{ count }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="notice">
+      The queue index answered without a status aggregation, so the depth by status is
+      unknown — not zero. The total row count above is unknown for the same reason.
+    </p>
+  {% endif %}
+
+  <h2 class="page-sub">Scheduled tasks</h2>
+  {% if task_failure %}
+    <p class="notice bad">{{ task_failure }}</p>
+  {% endif %}
+  {% if tasks %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-title">Task</th>
+          <th class="col-status">Last result</th>
+          <th>What it said</th>
+          <th class="col-added">How long ago</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for task in tasks %}
+          <tr>
+            <td class="col-title">
+              {{ task.title }}
+              <div class="row-note"><code>{{ task.name }}</code></div>
+            </td>
+            <td class="col-status"><span class="badge">{{ task.status }}</span></td>
+            <td>
+              {{ task.result }}
+              {% if task.interval_text %}<div class="row-note">{{ task.interval_text }}</div>{% endif %}
+              {% if task.note %}<div class="row-note">{{ task.note }}</div>{% endif %}
+            </td>
+            <td class="col-added">{{ task.age }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% comment %}
+      A stalled beat is a separate notice, one per task, printed only where the age and a
+      readable interval both say so. The row above already carries the age; this line says
+      what the arithmetic means.
+    {% endcomment %}
+    {% for task in tasks %}
+      {% if task.stalled %}<p class="notice bad">{{ task.stalled_notice }}</p>{% endif %}
+    {% endfor %}
+    <p class="statline">
+      "How long ago" is the age of the last record that task left, and the interval comes
+      from the beat's own crontab row. Where this page cannot read an interval it prints the
+      age and says so: no notice is raised against a period it does not know.
+    </p>
+  {% endif %}
+
+  <h2 class="page-sub">Read-only mode</h2>
+  <p class="statline">
+    Read-only mode is <strong>{{ read_only_text }}</strong>.
+    {% if read_only %}
+      TA_UI_READ_ONLY is set, so every destructive route refuses with a 503 and the
+      previews still render.
+    {% else %}
+      TA_UI_READ_ONLY is not set, so a removal that is confirmed twice still happens.
+    {% endif %}
+  </p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Where this comes from</h2>
+    <p class="rail-note">
+      Health from <code>_cluster/health</code>; the counts from one <code>_count</code> per
+      index; the queue from <code>ta_download</code>, shaped by the module the JSON API uses;
+      the tasks from the records the worker leaves in redis; the interval from the beat's own
+      schedule row.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>What this page will not say</h2>
+    <p class="rail-note">
+      It cannot tell you why a number moved, how fast the queue drains, or whether the
+      cluster is slow. A read that fails answers 503 and names itself, because a broken index
+      and an empty one must never look the same.
+    </p>
+  </section>
+{% endblock %}

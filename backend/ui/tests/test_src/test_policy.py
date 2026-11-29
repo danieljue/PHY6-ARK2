@@ -30,6 +30,7 @@ EXPECTED_ROUTES = {
     "ui:library": SAFE,
     "ui:asr": SAFE,
     "ui:continue": SAFE,
+    "ui:status": SAFE,
     "ui:gate_ignore_preview": SAFE,
     "ui:gate_delete_preview": SAFE,
     "ui:gate_ignore": POST_ONLY,

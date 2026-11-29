@@ -7,11 +7,13 @@ Four routes, two effects:
     GET  /v2/act/delete/<id>/preview/   state the effect, name the file, mint a token
     POST /v2/act/delete/<id>/           prove the token, then delete the archived video
 
-Every POST does the same three things in the same order, and the order is the whole
-design: `destructive.require_confirmation` first -- so a request that cannot prove it was
-meant is refused and audited before any code that changes anything is reached -- then the
-effect, then one audit line saying it happened. A view that reversed the first two would
-be a delete with a token stapled on top.
+Every POST does the same four things in the same order, and the order is the whole
+design: `seatbelt.read_only` first -- so a container with `TA_UI_READ_ONLY` set answers 503
+before it even looks at a token, and does nothing at all -- then
+`destructive.require_confirmation`, so a request that cannot prove it was meant is refused
+and audited before any code that changes anything is reached; then the effect, then one
+audit line saying it happened. A view that reversed the last two would be a delete with a
+token stapled on top.
 
 The POST bodies take no fields except the token. Everything else comes from the URL and is
 recomputed here, which is why a token minted for one video cannot confirm another: the
@@ -34,7 +36,7 @@ from django.contrib import messages
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
 from django.urls import reverse
-from ui.src import catalog, destructive, gate
+from ui.src import catalog, destructive, gate, seatbelt
 from ui.views import ShellView, _refused
 
 logger = logging.getLogger(__name__)
@@ -61,6 +63,18 @@ class _GateView(ShellView):
                 "only an administrator can remove anything from the archive"
             )
         return super().dispatch(request, *args, **kwargs)
+
+    def stopped(self, request, video_id):
+        """The read-only seatbelt, checked before anything else a POST does.
+
+        Deliberately before the token is looked at: in read-only mode there is no
+        confirmation worth proving, the answer must not depend on whether the request
+        carried one, and no code that could touch the queue or a file is reached at all.
+        `seatbelt.refuse` writes the audit line and returns the 503.
+        """
+        if seatbelt.read_only():
+            return seatbelt.refuse(request, self.action, gate.payload(video_id))
+        return None
 
     def preview(self, request, row, post_name: str, **extra):
         """Issue the token this row's effect needs, and render the page that shows it."""
@@ -133,6 +147,10 @@ class IgnoreView(_GateView):
     effect_words = gate.IGNORE_EFFECT
 
     def post(self, request, video_id):
+        stopped = self.stopped(request, video_id)
+        if stopped:
+            return stopped
+
         payload = gate.payload(video_id)
         try:
             destructive.require_confirmation(request, self.action, payload)
@@ -219,6 +237,10 @@ class DeleteView(_GateView):
     effect_words = gate.DELETE_EFFECT
 
     def post(self, request, video_id):
+        stopped = self.stopped(request, video_id)
+        if stopped:
+            return stopped
+
         payload = gate.payload(video_id)
         try:
             destructive.require_confirmation(request, self.action, payload)

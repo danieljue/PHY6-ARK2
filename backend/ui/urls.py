@@ -27,6 +27,7 @@ urlpatterns = [
     path("library/", include("ui.urls_library")),
     path("asr/", include("ui.urls_asr")),
     path("continue/", include("ui.urls_continue")),
+    path("status/", include("ui.urls_status")),
     path("act/", include("ui.urls_gate")),
 ]
 
