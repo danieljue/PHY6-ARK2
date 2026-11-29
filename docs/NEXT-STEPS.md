@@ -59,7 +59,47 @@ the count is the only claim here that a stranger can re-run without the archive.
 3. Coverage is a whole-archive fact, so a channel-scoped word search prints a coverage sentence
    it must disclaim.
 
+## Shipped in wave 3 — eight packages, one deploy (2026-11-29)
 
+Two fan-outs, disjoint files each, one integration pass. Commits `f72dfd09` (ops) and
+`c68ff596` (UI), deployed as **`sha256:f15e3b8f…`**, health 200, migrations unchanged (45 → 45).
+
+| package | deliverable | verified how |
+|---|---|---|
+| queue actions | `POST /v2/queue/dl/<id>/` — one grab, auto switch OFF | live: `auto_download_enabled()=False`, POST → 302, dispatch recorded `{'force': True}`, GET → 405, read-only → 503 with `effects=[]` |
+| chips | filter `select`+Apply → one-click links; Apply left only on the text field | live queue page: 0 `<select>`, `aria-current` present |
+| player | 72% centred 16:9, capped at 62vh, dense `<dl class="facts">` under it | 15 tests; CSS invariants pinned by `test_stylesheet` |
+| transcripts | per-video "Transcribe now" on channel rows; library "Needs a transcript" column | 14 tests; library still **1** ES read |
+| asr settings | `/v2/asr/settings/` — three knobs the code actually reads, everything else read-only | live page names all three keys + `sleep_subtitles` + "next restart" |
+| integrity | `/v2/integrity/` — counts vs committed baseline, mapping drift, shard/alias health | live 200; page carries `238456`, `channel_views`, `dl_priority`, `yellow` |
+| transcript export | `/v2/video/<id>/transcript.{vtt,srt,txt}` from the player's own parser | live: 75,429 B `text/vtt` starting `WEBVTT`; 78,517 B `application/x-subrip`; 50,591 B `text/plain` |
+| exposure + deps | `verify-exposure.sh` (exit 1 on an open surface), `requirements.lock` (63 hashed pins) | real run on the host; lock reproduces `pip freeze` with an empty diff |
+
+**Live page weights** (gzip, staff session, `js:0` throughout): queue 5,207 · find 1,896 ·
+words 4,054 · library 4,872 · continue 4,068 · asr 2,235 · asr/settings 2,721 · status 2,468 ·
+integrity 2,463.
+
+### Three findings from this wave that change what we do next
+
+1. **A video page is not 3.7 KB — it is 32 KB gzipped when the transcript is long.** The budget
+   test's fixture has a handful of cues; the live `oLO51jYvpUI` page carries its whole transcript
+   and gzips to **31,972 B**. The per-page ceiling does not describe the worst case, and any
+   "kilobytes" claim should say "kilobytes, plus the transcript". A windowed or paged transcript
+   is a T1 item, not a budget tweak.
+2. **Redis answers `PING` with credentials off.** Internal-only, so one container hop, not an open
+   door — but it is the Celery broker and anything reaching it can enqueue any registered task.
+   `verify-exposure.sh` now fails on it; the fix is a broker password (T5b).
+3. **`downloads.sleep_subtitles` is persisted but inert.** `yt_dlp_base.py` hardcodes 3 and never
+   reads the stored value. The settings page shows it as inert rather than offering a control
+   that does nothing. Either make it read or delete the key — deciding is cheap, guessing is not.
+
+### What this wave cost, honestly
+
+Two test-suite regressions caused by the integration itself, both fixed in the same commit:
+`test_stylesheet` still pinned the old sticky two-column player, and `test_asr_settings` mounted a
+hand-written URLconf that went stale the moment a nav link was added (it now mounts the real
+`ui/urls.py`). Queue and library ceilings were raised with the measured number and the reason in
+the comment: 2,337→2,900 and 2,378→3,050.
 
 ## P0 — Wire the caption search that already exists into the shell
 

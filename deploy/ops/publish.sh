@@ -162,10 +162,15 @@ fi
 # --- the mirrors must agree ----------------------------------------------------------------
 say "comparing mirrors"
 status=0
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/publish.XXXXXX") || die "no temp dir for the mirror listings"
+trap 'rm -rf "$tmp"' EXIT
 for m in $present; do
-    # Without this, an unreadable mirror (private repo, no GIT_ASKPASS) looks exactly like a
-    # mirror that is missing every ref, and the message blames the push instead of the auth.
-    git ls-remote "$m" >/dev/null 2>&1 || \
+    # One listing per mirror, not one per ref. The per-ref form cost 126 refs x 2 mirrors of
+    # round trips, which is why this step used to take minutes and could be interrupted
+    # before it ever printed a verdict -- a gate that cannot finish reads as a gate that
+    # passed. An unreadable mirror (private repo, no GIT_ASKPASS) still fails here, loudly,
+    # so "rejected the read" is never mistaken for "missing every ref".
+    git ls-remote "$m" > "$tmp/$m.ls" 2>/dev/null || \
         die "cannot read $m -- that mirror rejected the read (set GIT_ASKPASS in deploy/ops/ops.env, or gh auth login), so a comparison against it would be meaningless"
 done
 refs=$(git for-each-ref --format='%(refname)' "refs/heads/$BRANCH" refs/tags)
@@ -174,8 +179,9 @@ for ref in $refs; do
     line=""
     for m in $present; do
         # an annotated tag resolves to two lines (the tag object and its peeled commit), so
-        # take the first: comparing both against rev-parse reports a present tag as missing.
-        got=$(git ls-remote "$m" "$ref" 2>/dev/null | head -1 | awk '{print $1}')
+        # take the first match: comparing each of both against rev-parse reports a present
+        # tag as missing.
+        got=$(awk -v r="$ref" '$2 == r { print $1; exit }' "$tmp/$m.ls")
         [ "$got" = "$want" ] || { line="$line ${m}=${got:-missing}"; status=1; }
     done
     [ -n "$line" ] && printf '   differs %s (want %s):%s\n' "$ref" "$(git rev-parse --short "$ref")" "$line"
