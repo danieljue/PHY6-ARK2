@@ -215,6 +215,13 @@ what remains is the half that matters for a failure rather than a mistake — **
 repository is on the same pool as the data**, so an off-pool or off-site repository and a restore
 from it is the open item.
 
+**And the rotation is narrower than it looked.** Comparing index lists rather than trusting
+`state: SUCCESS`: the newest `ta_daily_*` snapshot covers **8** indices, while the archive has
+**15** — it omits `phy6_embed` (486,974 documents of embeddings, ~2 GB, and the only copy that
+costs model inference to rebuild) and `phy6_queue_rule`. Restoring from the daily rotation would
+silently cost the semantic index and every queue rule. Fixing the SLM policy is small and belongs
+with the off-pool repository, not after it.
+
 The handover lists this as open: the backup writes nd-json parts and nothing records what a
 complete pack looks like, so a truncated pack still "validates".
 

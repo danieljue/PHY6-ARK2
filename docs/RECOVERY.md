@@ -32,12 +32,28 @@ git tag -a "known-good/$(date +%F)-<wave>" -m "Known good: <what shipped>. Suite
 # 2. the image, outside the keep- namespace so retention can never prune it
 docker tag <running-image-id> phy6-archive:known-good-<date>-<wave>
 
-# 3. the index
+# 3. the index — name the indices, do not say "*"
 curl -u elastic:$ELASTIC_PASSWORD -X PUT \
   "http://localhost:9200/_snapshot/ta_snapshot/known-good-<date>-<wave>?wait_for_completion=true" \
   -H 'Content-Type: application/json' \
-  -d '{"indices":"*","ignore_unavailable":true,"include_global_state":false,"partial":false}'
+  -d '{"indices":"ta_*,phy6_embed,phy6_queue_rule","ignore_unavailable":true,
+       "include_global_state":false,"partial":false}'
+```
 
+**`"indices":"*"` is wrong in both directions, and the second direction is the dangerous one.**
+`*` picks up the system indices too — Elasticsearch's own `.ds-*` logs, ILM and SLM history —
+which cost space and lengthen every restore for nothing. Worse, the *rotation* is narrower than
+it looks: this archive's newest `ta_daily_*` snapshot covers **8** indices and omits
+`phy6_embed` (486,974 documents of embeddings, ~2 GB) and `phy6_queue_rule`, so restoring from
+the daily rotation silently costs the semantic index and every queue rule. Name what the archive
+actually is, and compare the snapshot's index list against the live one when you take it:
+
+```bash
+curl -s -u elastic:$ELASTIC_PASSWORD "localhost:9200/_snapshot/ta_snapshot/<snapshot>?filter_path=snapshots.indices"
+curl -s -u elastic:$ELASTIC_PASSWORD "localhost:9200/_cat/indices?h=index&s=index" | grep -E '^(ta_|phy6_)'
+```
+
+```bash
 # 4. the app db: the deploy script already wrote one; confirm it is named for the commit
 ls -lt <stack-dir>/backups/ | head -3
 ```
