@@ -6,8 +6,9 @@ The integrator adds the include to `ui/urls.py`.
 """
 
 from django.urls import path
-from ui.views_curate import CurateView
+from ui.views_curate import CurateApplyView, CurateView
 
 urlpatterns: list = [
     path("", CurateView.as_view(), name="curate"),
+    path("apply/", CurateApplyView.as_view(), name="curate_apply"),
 ]

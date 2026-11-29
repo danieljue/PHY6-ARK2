@@ -58,6 +58,11 @@ ALLOWED_NON_SAFE = {
 GATED_NON_SAFE = {
     "ui:gate_ignore": frozenset({"POST"}),
     "ui:gate_delete": frozenset({"POST"}),
+    # Quarantines media: it does not destroy a byte, but it does take files out of the
+    # library, so it carries the same confirmation requirement as the two above. POST, not
+    # GET -- a link that moves files can be fired by a prefetcher, a link scanner or a
+    # curious curl, and "I only looked at the page" is not a defence for a media move.
+    "ui:curate_apply": frozenset({"POST"}),
 }
 
 

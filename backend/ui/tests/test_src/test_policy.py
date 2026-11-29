@@ -49,6 +49,9 @@ EXPECTED_ROUTES = {
     "ui:gate_delete_preview": SAFE,
     "ui:gate_ignore": POST_ONLY,
     "ui:gate_delete": POST_ONLY,
+    # The apply half of curation: a quarantine move behind a minted token. Listed gated,
+    # not allowed, because it takes media out of the library even though it destroys nothing.
+    "ui:curate_apply": POST_ONLY,
 }
 
 
@@ -96,6 +99,10 @@ def test_the_destructive_routes_are_gated_and_not_merely_allowed():
     assert policy.GATED_NON_SAFE == {
         "ui:gate_ignore": frozenset({"POST"}),
         "ui:gate_delete": frozenset({"POST"}),
+        # Quarantine is a move, not a delete, but it still takes files out of the library
+        # and so belongs on the gated side. It is POST for the same reason the two above
+        # are: a GET that moves media can be fired by a prefetcher or a pasted URL.
+        "ui:curate_apply": frozenset({"POST"}),
     }
     assert not set(policy.GATED_NON_SAFE) & set(policy.ALLOWED_NON_SAFE)
 

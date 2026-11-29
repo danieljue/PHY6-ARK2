@@ -312,9 +312,18 @@ def test_the_page_states_the_counts_the_bytes_and_the_breakdown(
 
 
 @pytest.mark.django_db
-def test_nothing_has_been_changed_is_stated_and_nothing_can_write(
+def test_the_preview_writes_nothing_and_its_only_form_is_the_gated_apply(
     client, staff, stub_index
 ):
+    """The read-only claim, restated for a page that now carries an apply affordance.
+
+    This used to assert that the page contained no form and no button at all, which was a
+    proxy for "cannot write". The proxy became false the moment the apply form arrived, while
+    the property it stood for is still required -- so the test now states the property: the
+    preview page itself writes nothing, and any form on it posts to the gated apply route
+    carrying a minted confirmation. A form aimed anywhere else, or a link that moved media,
+    would break it.
+    """
     stub_index["answered"] = canned()
     client.force_login(staff)
 
@@ -322,9 +331,26 @@ def test_nothing_has_been_changed_is_stated_and_nothing_can_write(
 
     assert "Nothing has been changed" in body
     assert "<script" not in body
-    assert "<form" not in body
-    assert "<button" not in body
-    assert 'method="post"' not in body.lower()
+
+    assert body.count("<form") <= 1
+    if "<form" in body:
+        form = body[body.index("<form") : body.index("</form>")]
+        assert 'method="post"' in form.lower()
+        assert reverse("ui:curate_apply") in form
+        assert 'name="confirm"' in form
+        # No link to the apply route: a GET that moves files is what this replaced.
+        assert f'<a href="{reverse("ui:curate_apply")}' not in body
+
+
+@pytest.mark.django_db
+def test_a_get_to_the_apply_route_is_refused(client, staff, stub_index):
+    """The verb is part of the guard: only a submitted form moves media."""
+    stub_index["answered"] = canned()
+    client.force_login(staff)
+
+    response = client.get(reverse("ui:curate_apply") + "?days=30")
+
+    assert response.status_code == 405
 
 
 @pytest.mark.django_db

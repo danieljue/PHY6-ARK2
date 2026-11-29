@@ -97,13 +97,33 @@
         {% endfor %}
       </tbody>
     </table>
+
+    {% if apply.url %}
+      <form method="post" action="{{ apply.url }}" class="apply-form">
+        {% csrf_token %}
+        <input type="hidden" name="confirm" value="{{ apply.token }}">
+        <button type="submit">Apply: quarantine these {{ result.total }} file{{ result.total|pluralize }}</button>
+      </form>
+      <p class="statline">
+        A reversible move with a manifest of the original paths; nothing is deleted.
+        Token minted by this preview, good {{ apply.ttl_minutes }} minutes, refused if
+        the count has changed. The form posts — a link would let a prefetcher or a
+        pasted URL move media without anyone meaning to.
+      </p>
+    {% endif %}
   {% endif %}
 
-  <p class="statline">
-    <strong>Nothing has been changed.</strong> This page only counted and listed what the
-    selector matches; the next step would be to re-open this selector behind a
-    confirmation token that offers delete, keep or archive — and that step is not built.
-  </p>
+  {% if applied %}
+    <p class="statline">
+      <strong>An apply has just run against this selector.</strong> The line above names
+      the quarantine folder and its manifest; the counts here were counted after the move.
+    </p>
+  {% else %}
+    <p class="statline">
+      <strong>Nothing has been changed.</strong> This page only counted and listed what
+      the selector matches; the apply button above is the one step beyond it.
+    </p>
+  {% endif %}
 {% endblock %}
 
 {% block rail %}
@@ -127,10 +147,16 @@
   </section>
 
   <section class="rail-card">
-    <h2>What this does not do</h2>
+    <h2>What applying does</h2>
     <p class="rail-note">
-      Nothing here deletes, archives or unlists a video, and nothing is sent anywhere: the
-      page is one counted read. The action behind it is not built.
+      The apply is a quarantine move, never a deletion: every matching media file is
+      renamed into one dated folder with a manifest of the original paths, and restoring
+      is a rename back per the manifest. The index is not written.
+    </p>
+    <p class="rail-note">
+      Confirmation is a token this preview minted, signed over the selector and the count;
+      refused if the count changes first. In read-only mode (TA_UI_READ_ONLY) the apply
+      answers 503 and writes nothing, while this preview still counts.
     </p>
   </section>
 {% endblock %}
