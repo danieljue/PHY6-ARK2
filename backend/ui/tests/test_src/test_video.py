@@ -157,7 +157,12 @@ def test_the_transcript_is_rendered_with_its_seconds(client, staff, archive):
     assert "we are degreeing the cam" in body
     assert "?t=1" in body and "0:01" in body  # the citation anchor
     assert "3 cues" in body
-    assert "<script" not in body
+    # Exactly one script, and it is the progress heartbeat: the page must stay a document.
+    # test_enhance.py holds the invariant that no second template gains one.
+    assert body.count("<script") == 1
+    assert "ui/enhance.js" in body
+    assert 'data-progress-url="' in body
+    assert 'data-csrf="' in body
     assert "2024-05-10" in body  # epochdate: date_downloaded is an epoch int
 
 
@@ -240,7 +245,10 @@ def test_the_page_carries_a_player_pointed_at_the_ranged_endpoint(
     assert '<video class="player" controls preload="metadata"' in body
     assert 'src="/media/stream/UC123/dQw4w9WgXcQ.mp4"' in body
     assert 'poster="/media/thumb/video/dQw4w9WgXcQ.jpg"' in body
-    assert "<script" not in body  # the player is the browser's, not ours
+    # The player is the browser's, not ours. The single script on the page exists only to
+    # report playback position back; it does not create or drive the player.
+    assert body.count("<script") == 1
+    assert "ui/enhance.js" in body
 
 
 def test_a_cited_second_opens_the_player_there(client, staff, archive):

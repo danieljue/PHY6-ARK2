@@ -1,5 +1,5 @@
 {% extends "ui/base.html" %}
-{% load ui %}
+{% load ui static %}
 
 {% block title %}{{ doc.title }}{% endblock %}
 
@@ -25,6 +25,8 @@
       {% if playable %}
         <video class="player" controls preload="metadata"
                poster="/media/thumb/video/{{ doc.youtube_id }}.jpg"
+               data-progress-url="{% url 'api-video-progress' doc.youtube_id %}"
+               data-csrf="{{ csrf_token }}"
                src="/media/stream/{{ doc.media_url }}{% if at %}#t={{ at }}{% endif %}">
           <p>This browser cannot play the file.
             <a href="/media/stream/{{ doc.media_url }}">Download it instead</a>.</p>
@@ -273,4 +275,11 @@
       <li><a href="{% url 'ui:queue' %}">The download queue</a></li>
     </ul>
   </section>
+
+  {% comment %}
+    The shell's only script, loaded here and nowhere else. It is inert unless the <video>
+    above carries data-progress-url, so pages that do not want it cannot get it. If the file
+    is missing or blocked, the page still plays -- the loss is only remembered position.
+  {% endcomment %}
+  <script type="module" src="{% static 'ui/enhance.js' %}"></script>
 {% endblock %}
