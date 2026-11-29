@@ -45,6 +45,7 @@
           <th class="col-len">Bytes</th>
           <th class="col-len">Transcript</th>
           <th class="col-len">Without</th>
+          <th class="col-len">Needs a transcript</th>
           <th class="col-len">State</th>
         </tr>
       </thead>
@@ -65,6 +66,18 @@
             <td class="col-len">{{ row.size_text }}</td>
             <td class="col-len">{{ row.with_text }}</td>
             <td class="col-len">{{ row.without_text }}</td>
+            {% comment %}
+              The count that can be acted on, linked to where the action lives. It is the
+              same `without_transcript` sub-aggregation the Without column and the badge
+              already read -- no second search -- so the two numbers cannot disagree, and
+              one that the index did not return says "unknown", never 0.
+            {% endcomment %}
+            <td class="col-len">
+              {% if row.without_transcript is None %}unknown
+              {% else %}
+                <a href="{% url 'ui:channel' row.channel_id %}">{{ row.without_text }}</a>
+              {% endif %}
+            </td>
             <td class="col-len">
               {% if row.needs_work %}<span class="badge ignore">needs transcription</span>
               {% elif row.needs_work is None %}<span class="row-note">count unknown</span>

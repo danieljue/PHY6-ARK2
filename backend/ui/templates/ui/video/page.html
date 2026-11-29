@@ -11,20 +11,14 @@
       {% else %}{{ doc.channel_name }}{% endif %}
     </p>
     <h1>{{ doc.title }}</h1>
-    <p class="meta">
-      <span>{{ doc.duration_str|default:"length unknown" }}</span>
-      {% if doc.published %}<span>published {{ doc.published|slice:":10" }}</span>{% endif %}
-      {% if doc.date_downloaded %}<span>in the archive {{ doc.date_downloaded|epochdate }}</span>{% endif %}
-      {% if doc.views %}<span>{{ doc.views }} views</span>{% endif %}
-      <span class="id">{{ doc.youtube_id }}</span>
-    </p>
   </div>
 
   {% comment %}
-    Story A1: watch and read at the same time. The player is a plain <video> pointed at the
-    ranged streaming endpoint this app already had, so it starts, seeks and scrubs with no
-    JavaScript; `#t=` is the media fragment that opens it at the cited second. Sticky on wide
-    screens because the transcript is long and the video is not.
+    The old player's shape again: one big centred rectangle, its facts packed tight
+    underneath, the words after them. The player is a plain <video> pointed at the ranged
+    streaming endpoint this app already had, so it starts, seeks and scrubs with no
+    JavaScript; `#t=` is the media fragment that opens it at the cited second. The facts are
+    a definition list so more metrics and links can join without a redesign.
   {% endcomment %}
   <div class="watch">
     <div class="watch-media">
@@ -47,7 +41,76 @@
         <p class="row-note">Playing from {{ at_stamp }}.
           <a href="{% url 'ui:video' doc.youtube_id %}">start from the beginning</a></p>
       {% endif %}
+
+      <section class="facts" aria-label="Video details">
+        <dl class="facts-grid">
+          <div class="fact">
+            <dt>Channel</dt>
+            <dd>
+              {% if doc.channel_id %}
+                <a href="{% url 'ui:channel' doc.channel_id %}">{{ doc.channel_name }}</a>
+              {% else %}{{ doc.channel_name }}{% endif %}
+            </dd>
+          </div>
+          <div class="fact">
+            <dt>Length</dt>
+            <dd>{{ doc.duration_str|default:"unknown" }}</dd>
+          </div>
+          <div class="fact">
+            <dt>Published</dt>
+            <dd>{% if doc.published %}{{ doc.published|slice:":10" }}{% else %}unknown{% endif %}</dd>
+          </div>
+          <div class="fact">
+            <dt>Downloaded</dt>
+            <dd>{% if doc.date_downloaded %}{{ doc.date_downloaded|epochdate }}{% else %}unknown{% endif %}</dd>
+          </div>
+          <div class="fact">
+            <dt>Size</dt>
+            <dd>unknown</dd>
+          </div>
+          <div class="fact">
+            <dt>Views</dt>
+            <dd>{{ doc.views|default:"unknown" }}</dd>
+          </div>
+          <div class="fact">
+            <dt>Video</dt>
+            <dd><span class="fact-id">{{ doc.youtube_id }}</span></dd>
+          </div>
+          <div class="fact">
+            <dt>Transcript</dt>
+            <dd>
+              {% if cues %}transcribed
+              {% elif has_track %}caption track, no cues
+              {% elif state.state == 'requested' %}queued
+              {% elif state.state == 'claimed' %}claimed
+              {% elif state.state == 'no-speech' %}no speech
+              {% elif transcript_error %}unavailable
+              {% else %}none{% endif %}
+            </dd>
+          </div>
+        </dl>
+        <ul class="facts-links">
+          {% if doc.channel_id %}
+            <li><a href="{% url 'ui:channel' doc.channel_id %}">This channel</a></li>
+            <li><a href="{% url 'ui:words' %}?channel={{ doc.channel_id }}">Search this channel's words</a></li>
+          {% endif %}
+          <li><a href="/video/{{ doc.youtube_id }}">Classic UI player</a></li>
+          {% comment %}
+            The download links point at the shell's own export routes, which serve the same cues
+            the page is showing (one parser, so the file and the screen cannot disagree). The
+            raw .vtt file from the index is kept beside them for anyone who wants the source
+            bytes rather than a re-serialisation.
+          {% endcomment %}
+          <li><a href="{% url 'ui:transcript_vtt' doc.youtube_id %}" download>.vtt</a></li>
+          <li><a href="{% url 'ui:transcript_srt' doc.youtube_id %}" download>.srt</a></li>
+          <li><a href="{% url 'ui:transcript_txt' doc.youtube_id %}" download>.txt</a></li>
+          {% if doc.subtitles.0.media_url %}
+            <li><a href="/media/stream/{{ doc.subtitles.0.media_url }}">Raw transcript</a></li>
+          {% endif %}
+        </ul>
+      </section>
     </div>
+
     <div class="watch-words">
 
   {% if transcript_error %}

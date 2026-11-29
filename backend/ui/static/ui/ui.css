@@ -227,6 +227,47 @@ select:focus-visible {
   align-self: center;
 }
 
+/* One filter that used to be a `select` plus an Apply button, now a row of links: one click
+   changes the filter, and the options are visible instead of behind a closed dropdown. Scoped
+   under .filters so no other screen inherits the chip look. The active one carries
+   aria-current as well as .on, because colour alone is not a state. */
+.filters .fgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.filters .fgroup > span {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+.filters .fgroup > .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.filters .fgroup .badge {
+  text-decoration: none;
+  border: 1px solid var(--accent-font-dark, #4a6b7c);
+  border-radius: 3px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+.filters .fgroup .badge:hover {
+  border-color: var(--accent-font-light, #e8e8e8);
+}
+
+.filters .fgroup .badge.on {
+  background-color: var(--accent-font-dark, #4a6b7c);
+  color: var(--main-bg, #032a3d);
+  font-weight: 600;
+  opacity: 1;
+}
+
 table.rows {
   width: 100%;
   border-collapse: collapse;
@@ -459,20 +500,21 @@ table.rows tr:hover td {
   max-width: 68ch;
 }
 
-/* Watch and read at once (story A1). The player holds still while the words scroll, because
-   the transcript is long and the video is one fixed rectangle; below 1100 px they stack and
-   the player stops being sticky, since there is no room beside it to keep anything. */
+/* Watching (stories A1-A5), rebuilt on the old player's shape: one large centred
+   rectangle, its facts packed directly beneath it, the words after them. The player is
+   sized so 72% of the content column (never less than 70%) is video at a desktop width,
+   and the `min()` keeps the whole rectangle -- controls included -- inside a short
+   viewport without scrolling. The transcript lives below, so nothing here may stick:
+   a sticky element in a below-the-video column would overlap the player (and the
+   sticky that used to hold the player still is gone with it). */
 .watch {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  gap: 0 1.5rem;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   margin: 0.75rem 0 0;
 }
 
 .watch-media {
-  position: sticky;
-  top: 0.5rem;
   min-width: 0;
 }
 
@@ -482,10 +524,60 @@ table.rows tr:hover td {
 
 .player {
   display: block;
-  width: 100%;
-  max-height: 68vh;
+  width: min(72%, calc(62vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  margin: 0 auto;
   background: #000;
   border-radius: 4px;
+}
+
+/* The dense facts strip: a definition list, not a hand-spaced paragraph, so the next
+   metric or link is one more `.fact` rather than a redesign. Links live in their own
+   column so the facts stay readable at a glance. */
+.facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 13.5rem;
+  gap: 0.25rem 1.25rem;
+  align-items: start;
+  margin-top: 0.7rem;
+  padding: 0.5rem 0.8rem;
+  background-color: var(--highlight-bg, #032a3d);
+  border-left: 3px solid var(--accent-font-dark, #4a6b7c);
+}
+
+.facts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.15rem 1rem;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.fact dt {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  opacity: 0.6;
+}
+
+.fact dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.fact-id {
+  font-family: var(--shell-mono);
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.facts-links {
+  list-style: none;
+  margin: 0;
+  padding: 0.15rem 0 0.15rem 1rem;
+  border-left: 1px solid var(--accent-font-dark, #4a6b7c);
+  font-size: 0.82rem;
+  line-height: 1.7;
 }
 
 .cue {
@@ -592,16 +684,26 @@ mark {
 /* Touch: 44 px is the smallest thing a thumb reliably hits, and the timestamp is the
    control Tom uses most on a phone (story D1). */
 @media (max-width: 1100px) {
-  .watch {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .watch-media {
-    position: static;
+    min-width: 0;
   }
 
   .player {
-    max-height: 45vh;
+    width: 100%;
+  }
+
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .facts-links {
+    border-left: 0;
+    border-top: 1px solid var(--accent-font-dark, #4a6b7c);
+    padding-left: 0;
+  }
+
+  .facts-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .cue {

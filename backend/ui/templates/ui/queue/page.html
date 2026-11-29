@@ -1,5 +1,7 @@
 {% extends "ui/base.html" %}
 
+{% load queue_chips %}
+
 {% block title %}Queue{% endblock %}
 
 {% block main %}
@@ -14,35 +16,34 @@
   {# The study's C3-1: an unreachable index and an empty queue must not look the same. #}
   {% if error_message %}<p class="notice bad">{{ error_message }}</p>{% endif %}
 
+  {% comment %}
+    The filters are link chips, not selects: one anchor per option, carrying the same
+    query string with that one parameter replaced, the current one marked as current.
+    One click applies the change, with no Apply and no JavaScript. The query strings are
+    built in ui.views_queue_actions, not here -- a template that does querystring
+    arithmetic cannot be tested. The text input keeps its Apply button, because typing
+    needs an explicit submit.
+  {% endcomment %}
   <form class="filters" method="get" action="{% url 'ui:queue' %}">
     <label>
       <span>Search</span>
       <input type="search" name="q" value="{{ params.q }}" placeholder="title, channel, or title:word" />
     </label>
-    <label>
+    <span class="fgroup">
       <span>Status</span>
-      <select name="filter">
-        <option value="" {% if not params.filter %}selected{% endif %}>all</option>
-        <option value="pending" {% if params.filter == 'pending' %}selected{% endif %}>pending</option>
-        <option value="ignore" {% if params.filter == 'ignore' %}selected{% endif %}>ignored</option>
-      </select>
-    </label>
-    <label>
+      {% filter_chips params as status_chips %}
+      {% for chip in status_chips %}<a href="{{ chip.url }}" class="badge{% if chip.on %} on{% endif %}"{% if chip.on %} aria-current="true"{% endif %}>{{ chip.label }}</a>{% endfor %}
+    </span>
+    <span class="fgroup">
       <span>Sort</span>
-      <select name="sort">
-        {% for value in sorts %}
-          <option value="{{ value }}" {% if params.sort == value %}selected{% endif %}>{{ value }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    <label>
+      {% sort_chips params as sort_chips %}
+      {% for chip in sort_chips %}<a href="{{ chip.url }}" class="badge{% if chip.on %} on{% endif %}"{% if chip.on %} aria-current="true"{% endif %}>{{ chip.label }}</a>{% endfor %}
+    </span>
+    <span class="fgroup">
       <span>Errors</span>
-      <select name="error">
-        <option value="" {% if params.error == '' %}selected{% endif %}>any</option>
-        <option value="1" {% if params.error == '1' %}selected{% endif %}>with errors</option>
-        <option value="0" {% if params.error == '0' %}selected{% endif %}>clean only</option>
-      </select>
-    </label>
+      {% error_chips params as errors_chips %}
+      {% for chip in errors_chips %}<a href="{{ chip.url }}" class="badge{% if chip.on %} on{% endif %}"{% if chip.on %} aria-current="true"{% endif %}>{{ chip.label }}</a>{% endfor %}
+    </span>
     <button type="submit">Apply</button>
     {% if self_qs %}<a class="clear" href="{% url 'ui:queue' %}">Clear</a>{% endif %}
   </form>

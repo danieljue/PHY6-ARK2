@@ -1,0 +1,127 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Integrity{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <h1>Archive integrity</h1>
+    <p class="page-sub">
+      Does the archive still match what it claims: counts against a recorded baseline,
+      mapped fields against the index template, and the cluster's own word on its shards.
+      Everything here was read when this page was asked for.
+    </p>
+  </div>
+
+  {% comment %}
+    One line per read that failed, named, before anything else -- the same rule the
+    status page keeps: a 503 over an empty panel would look like an archive with
+    nothing in it, and unknown is not zero.
+  {% endcomment %}
+  {% if failures %}
+    <p class="notice bad">
+      This page answers 503 because {{ failures|length }} read{{ failures|length|pluralize }} failed:
+      {% for failure in failures %}{{ failure }}{% if not forloop.last %} {% endif %}{% endfor %}
+      Every number that could not be read below says unknown, not zero.
+    </p>
+  {% endif %}
+
+  <h2 class="page-sub">Counts against the baseline</h2>
+  <dl class="counts">
+    {% for row in counts %}
+      <dt>{{ row.label }} — documents in <code>{{ row.index }}</code></dt>
+      <dd>
+        live {{ row.live }} · baseline {{ row.baseline }} ({{ row.taken }})
+        <div class="row-note">{{ row.comparison }}</div>
+      </dd>
+    {% endfor %}
+  </dl>
+  <p class="statline">
+    The baseline is a small file recorded by hand (<code>ui/src/baseline.json</code>),
+    with the date its counts were taken. A difference is explained when the page can
+    count the documents added since that date and the numbers agree; otherwise it is
+    reported as unexplained, in counts, never as a percentage.
+  </p>
+
+  <h2 class="page-sub">Mapping drift</h2>
+  {% comment %}
+    Only the drift is stated here. The page reads; it does not emit a removal, and it
+    never will: what to do about a live field the template does not know is a decision
+    for a person with a backup.
+  {% endcomment %}
+  <table class="rows">
+    <thead>
+      <tr>
+        <th class="col-title">Index</th>
+        <th>Live but not in the template <span class="row-note">(a reindex driven by the template would drop these)</span></th>
+        <th>In the template but not live</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in drift %}
+        <tr>
+          <td class="col-title"><code>{{ row.index }}</code>{% if row.note %}<div class="row-note">{{ row.note }}</div>{% endif %}</td>
+          <td>
+            {% if row.live_only %}
+              {% for field in row.live_only %}<span class="badge">{{ field }}</span> {% endfor %}
+            {% elif not row.note %}none{% endif %}
+            {% if row.fenced %}
+              <div class="row-note">fenced, not drift: {% for field in row.fenced %}<code>{{ field }}</code> {% endfor %}</div>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.template_only %}
+              {% for field in row.template_only %}<span class="badge">{{ field }}</span> {% endfor %}
+            {% elif not row.note %}none{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2 class="page-sub">Shards and aliases</h2>
+  {% if health_failure %}<p class="notice bad">{{ health_failure }}</p>{% endif %}
+  <dl class="counts">
+    <dt>Cluster health</dt>
+    <dd>
+      {% if health %}{{ health.status }} — {{ health.word }}{% else %}unknown{% endif %}
+    </dd>
+    {% for row in aliases %}
+      <dt>Write alias for <code>{{ row.index }}</code></dt>
+      <dd>{{ row.alias_note }}</dd>
+    {% endfor %}
+  </dl>
+  <p class="statline">
+    The health word is the cluster's own, printed as a word rather than as a colour. The
+    alias line answers one question per index: does the name the app writes to resolve to
+    the index the documents actually live in.
+  </p>
+
+  <h2 class="page-sub">The fence</h2>
+  <p class="statline">
+    Protected fields, not reported as drift:
+    {% for field in fence.names %}<code>{{ field }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}.
+    {{ fence.why }}.
+  </p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Where this comes from</h2>
+    <p class="rail-note">
+      Counts from one <code>_count</code> per index, plus the added-since count on the
+      index's own date field; drift from one <code>_mapping</code> per live index against
+      <code>appsettings/index_mapping.json</code>; aliases from one <code>_alias</code>;
+      health from <code>_cluster/health</code>. The baseline is a committed file, updated
+      deliberately by hand.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>What this page will not say</h2>
+    <p class="rail-note">
+      It will not offer to remove a drifted field, guess why a count moved, or turn a
+      difference into a percentage. A failed read answers 503 and names itself, and every
+      number it could not read says unknown rather than zero.
+    </p>
+  </section>
+{% endblock %}

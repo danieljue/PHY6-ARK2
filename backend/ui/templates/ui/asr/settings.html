@@ -1,0 +1,200 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Transcript settings{% endblock %}
+
+{% block main %}
+  {% if failure %}
+    {% comment %}
+      An unreadable source is a refusal, not a page of zeros: the 503 names the read
+      that broke, and nothing else on the page pretends the cluster answered.
+    {% endcomment %}
+    <div class="page-head">
+      <h1>The transcript settings could not be read</h1>
+      <p class="page-sub">Nothing here is shown as zero when a read did not answer.</p>
+    </div>
+    <p class="notice bad">{{ failure }}</p>
+    <p class="statline">
+      The config document, the queue or the work-left count refused. Reload once the
+      read works; the <a href="{% url 'ui:asr' %}">transcription queue</a> names the
+      same reads on its own page.
+    </p>
+  {% else %}
+    <div class="page-head">
+      <h1>Transcript settings</h1>
+      <p class="page-sub">
+        What the archive does when it wants words for a video, with the queue those
+        requests travel through read fresh on this screen.
+      </p>
+    </div>
+
+    {% if saved %}
+      <p class="notice">
+        Settings saved. The next video the downloader touches reads them fresh, so the
+        change takes effect from that video on.
+      </p>
+    {% endif %}
+
+    <h2 class="page-sub">The queue, on this screen</h2>
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-status">Status</th>
+          <th class="col-len">Rows</th>
+          <th>What it means</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows_by_status %}
+          <tr>
+            <td class="col-status"><span class="badge">{{ row.key }}</span></td>
+            <td class="col-len">{{ row.count }}</td>
+            <td>{{ row.note }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="statline">
+      Queue depth: {{ queue_total|default_if_none:"unknown" }} rows in
+      <code>ta_asr_queue</code>, every status. Oldest waiting request:
+      <strong>{{ oldest_requested.age }}</strong> ago. Videos with no transcript at all:
+      {{ work_count|default_if_none:"unknown" }}.
+    </p>
+    <p class="statline">
+      These are the same reads the <a href="{% url 'ui:asr' %}">transcription queue</a>
+      page makes, made in this process, so a change below and its effect on the queue
+      sit on one screen.
+    </p>
+
+    <h2 class="page-sub">Settings that take effect on the next video processed</h2>
+    {% comment %}
+      No key below is new: all three already live in the config document and are read
+      per video by video/src/subtitle.py through a fresh AppConfig(), which is why the
+      page can promise an effect without a restart. The page is the new thing, not the
+      keys.
+    {% endcomment %}
+    <form method="post" action="{% url 'ui:asr_settings' %}">
+      {% csrf_token %}
+      {% for item in writable %}
+        {% if item.kind == "text" %}
+          <p class="statline">
+            <label for="id_{{ item.key }}">Caption languages</label>
+            <input id="id_{{ item.key }}" name="{{ item.key }}" type="text"
+                   value="{{ item.value }}">
+          </p>
+          <p class="statline">
+            Lives at {{ item.origin }}. Current value:
+            <code>{{ item.value }}{% if not item.value %}(empty){% endif %}</code>.
+            {{ item.effect }}
+          </p>
+        {% elif item.kind == "select" %}
+          <p class="statline">
+            <label for="id_{{ item.key }}">Caption source</label>
+            <select id="id_{{ item.key }}" name="{{ item.key }}">
+              <option value="user" {% if item.value == "user" %}selected{% endif %}>
+                user — uploaded tracks only
+              </option>
+              <option value="auto" {% if item.value == "auto" %}selected{% endif %}>
+                auto — uploaded tracks, then automatic ones
+              </option>
+              <option value="" {% if not item.value %}selected{% endif %}>
+                (unset)
+              </option>
+            </select>
+          </p>
+          <p class="statline">
+            Lives at {{ item.origin }}. {{ item.effect }}
+          </p>
+        {% else %}
+          <p class="statline">
+            <label>
+              <input name="{{ item.key }}" type="checkbox"
+                     {% if item.value %}checked{% endif %}>
+              Index fetched captions for search
+            </label>
+          </p>
+          <p class="statline">
+            Lives at {{ item.origin }}. Currently
+            {% if item.value %}on{% else %}off{% endif %}. {{ item.effect }}
+          </p>
+        {% endif %}
+      {% endfor %}
+      <p class="statline">
+        Saving writes the config document through the same path the settings API uses;
+        the values above replace the three keys, and nothing else in the document
+        moves.
+      </p>
+      <p>
+        <button type="submit">Save settings</button>
+      </p>
+    </form>
+
+    <h2 class="page-sub">What this page does not change</h2>
+    {% comment %}
+      Each row names where the knob lives and says the restart sentence. None of them
+      renders an input, because an input that silently does nothing is a lie with a
+      border around it.
+    {% endcomment %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-status">Knob</th>
+          <th class="col-len">Current</th>
+          <th>Where it lives, and when a change takes effect</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in read_only %}
+          <tr>
+            <td class="col-status"><code>{{ item.name }}</code></td>
+            <td class="col-len">{{ item.value }}</td>
+            <td>
+              {{ item.origin }}. {{ item.note }}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  {% if failure %}
+    <section class="rail-card">
+      <h2>One read refused</h2>
+      <p class="rail-note bad">
+        The page answers 503 and names the read that failed. The settings and the queue
+        numbers it would have shown are unknown, not zero.
+      </p>
+      <p class="rail-note"><a href="{% url 'ui:asr_settings' %}">Reload this page →</a></p>
+    </section>
+  {% else %}
+    <section class="rail-card">
+      <h2>What changes without a restart</h2>
+      <p class="rail-note">
+        Every video the downloader touches builds a fresh read of the config document,
+        so a saved value reaches the caption code on the next video. Nothing on this
+        page needs the application restarted.
+      </p>
+    </section>
+
+    <section class="rail-card">
+      <h2>Where the tool's own knobs live</h2>
+      <p class="rail-note">
+        The transcription tool drains <code>ta_asr_queue</code> as a separate program;
+        this application cannot see its configuration and this page does not pretend
+        to. Its restart sentence is on the main page for the same reason.
+      </p>
+      <p class="rail-note"><a href="{% url 'ui:asr' %}">The transcription queue →</a></p>
+    </section>
+
+    <section class="rail-card">
+      <h2>Room to grow</h2>
+      <p class="rail-note">
+        When the pipeline gains a knob the code actually reads, it belongs in the
+        config document and in the form above, with its effect sentence. A knob that
+        would need code changes to be read belongs in the table below the form until
+        that change exists.
+      </p>
+    </section>
+  {% endif %}
+{% endblock %}

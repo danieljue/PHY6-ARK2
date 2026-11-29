@@ -40,6 +40,14 @@ ALLOWED_NON_SAFE = {
     # common.src.asrqueue, the same module the API uses. Additive -- it asks for work and
     # cannot destroy anything -- so it is here rather than behind the confirmation gate.
     "ui:video_transcribe": frozenset({"POST"}),
+    # Start a grab for one queue row, with the automatic switch OFF. Two additive writes:
+    # the row's status back to pending, then one force=True dispatch of the same task the
+    # API's Start uses. It asks for work; it cannot lose a row, a file or a byte -- and it
+    # calls the read-only seatbelt first, because it does touch the network and the disk.
+    "ui:queue_download": frozenset({"POST"}),
+    # The transcript pipeline's settings. Writes three caption keys in the existing config
+    # document that the downloader reads per video; no new keys, nothing removed.
+    "ui:asr_settings": frozenset({"POST"}),
 }
 
 # route name -> the non-safe methods it may answer to, but ONLY because the view calls

@@ -4,6 +4,7 @@
 {% block title %}{{ channel_name }}{% endblock %}
 
 {% block main %}
+  {% read_only as read_only_flag %}
   <div class="page-head">
     <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
     <h1>{{ channel_name }}</h1>
@@ -43,7 +44,30 @@
             <td class="col-len">{{ row.duration_str|default:"—" }}</td>
             <td class="col-len">
               {% if row.has_transcript %}<span class="badge">yes</span>
-              {% else %}<span class="badge ignore">no</span>{% endif %}
+              {% else %}
+                <span class="badge ignore">no</span>
+                {% comment %}
+                  Story A4 from the screens that show the need: the row that says "no" is
+                  also the row that can ask for words. The action is the one nomination
+                  path the shell already has (`ui:video_transcribe`); this page adds no
+                  second writer of the queue. It asks for a transcript, it does not start
+                  one -- the label says what the archive will do, not what a machine does
+                  now.
+                {% endcomment %}
+                {% if read_only_flag %}
+                  <span class="row-note">
+                    Read-only mode (TA_UI_READ_ONLY): transcription cannot be requested
+                    from here.
+                  </span>
+                {% elif user.is_staff %}
+                  <form method="post" action="{% url 'ui:video_transcribe' row.youtube_id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="switch">Ask for a transcript</button>
+                  </form>
+                {% else %}
+                  <span class="row-note">An administrator can ask for a transcript.</span>
+                {% endif %}
+              {% endif %}
             </td>
             <td class="col-added">{{ row.date_downloaded|epochdate|default:"—" }}</td>
           </tr>

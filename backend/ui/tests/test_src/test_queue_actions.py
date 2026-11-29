@@ -1,0 +1,425 @@
+"""Download now, per row, and filters as link chips.
+
+The POST is asked the questions a state change deserves: does it start exactly the
+sanctioned mechanism, does it refuse when read-only, does it tell the truth about a run
+already in flight, does a reload re-post it, and does an id the queue does not have get
+a named refusal. The chips are asked whether one click carries every other filter and
+whether the page shows which one is on.
+"""
+
+import sys
+import types
+
+import pytest
+from django.conf import settings
+from django.test import override_settings
+from django.urls import path
+from download.src import queue_page
+from download.src.queue_interact import PendingInteract
+from ui import views
+from ui.src import seatbelt
+from ui.views_queue_actions import QueueDownloadView
+
+pytestmark = pytest.mark.django_db
+
+ROWS = [
+    {
+        "youtube_id": "dQw4w9WgXcQ",
+        "title": "Rebuilding a Holley carburettor",
+        "channel_name": "Sloppy Mechanics",
+        "channel_id": "UC123",
+        "status": "pending",
+        "vid_type": "videos",
+        "timestamp": "2026-11-20T10:00:00",
+        "published": "2026-11-18T00:00:00",
+        "dur_seconds": 3321,
+        "auto_start": True,
+        "message": None,
+    },
+    {
+        "youtube_id": "ignored01",
+        "title": "An ignored row",
+        "channel_name": "Some Channel",
+        "channel_id": "UC234",
+        "status": "ignore",
+        "vid_type": "videos",
+        "timestamp": "2026-11-21T10:00:00",
+        "published": "2026-11-19T00:00:00",
+        "dur_seconds": 600,
+        "auto_start": False,
+        "message": None,
+    },
+    {
+        "youtube_id": "done00001",
+        "title": "A row that is neither",
+        "channel_name": "Some Channel",
+        "channel_id": "UC234",
+        "status": "downloaded",
+        "vid_type": "videos",
+        "timestamp": "2026-11-22T10:00:00",
+        "published": "2026-11-20T00:00:00",
+        "dur_seconds": 900,
+        "auto_start": False,
+        "message": None,
+    },
+]
+
+
+@pytest.fixture(autouse=True)
+def _start_time(monkeypatch):
+    """StartTimeMiddleware stamps settings.TA_START, which only exists when redis
+    answered at import time; without it every response is a 500."""
+    monkeypatch.setattr(settings, "TA_START", "0", raising=False)
+
+
+@pytest.fixture
+def staff(django_user_model):
+    user = django_user_model.objects.create_user(name="op", password="***")
+    user.is_staff = True
+    user.save(update_fields=["is_staff"])
+    return user
+
+
+@pytest.fixture
+def plain(django_user_model):
+    return django_user_model.objects.create_user(name="guest", password="x")
+
+
+class _Dispatched:
+    id = "task-1"
+
+
+class _FakeTask:
+    """A celery task stands in for the real one: the view calls `.delay`."""
+
+    def delay(self, **kwargs):
+        calls.dispatched.append(kwargs)
+        return _Dispatched()
+
+
+class _FakeManager:
+    pending = False
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def is_pending(self, task):
+        return _FakeManager.pending
+
+
+@pytest.fixture
+def stubbed(monkeypatch):
+    """A queue that answers predictably, and every effect recorded instead of acting."""
+    global calls  # noqa: PLW0603 - the fake task above closes over it
+    calls = types.SimpleNamespace(
+        page={}, statuses=[], dispatched=[], audited=[], rows={}
+    )
+    calls.rows = {row["youtube_id"]: dict(row) for row in ROWS}
+
+    def fake_page(**kwargs):
+        calls.page = kwargs
+        return {
+            "rows": ROWS,
+            "total": len(ROWS),
+            "page": kwargs.get("page", 1),
+            "size": 50,
+            "pages": 1,
+        }
+
+    monkeypatch.setattr(queue_page, "page_of_queue", fake_page)
+    monkeypatch.setattr(
+        queue_page,
+        "queue_counts",
+        lambda: {"ok": True, "total": 3, "by_status": {"pending": 1, "ignore": 1}},
+    )
+    monkeypatch.setattr(views, "auto_download_enabled", lambda: False)
+
+    def fake_get_item(self):
+        row = calls.rows.get(self.youtube_id)
+        if row is None:
+            return None, 404
+        return dict(row), 200
+
+    def fake_update_status(self):
+        calls.statuses.append((self.youtube_id, self.status))
+        if self.status == "pending":
+            calls.rows[self.youtube_id]["status"] = "pending"
+
+    monkeypatch.setattr(PendingInteract, "get_item", fake_get_item)
+    monkeypatch.setattr(PendingInteract, "update_status", fake_update_status)
+
+    monkeypatch.setattr("task.tasks.download_pending", _FakeTask())
+
+    import task.src.task_manager as task_manager_module
+
+    monkeypatch.setattr(task_manager_module, "TaskManager", _FakeManager)
+
+    from ui.src import destructive
+
+    monkeypatch.setattr(
+        destructive,
+        "audit",
+        lambda request, action, payload, outcome=None, detail=None: calls.audited.append(
+            action
+        ),
+    )
+    return calls
+
+
+@pytest.fixture
+def queue_urls():
+    """A URLconf that wires this module beside the real shell urls, so `reverse` and the
+    templates both resolve. The integrator's include in ui/urls.py replaces this."""
+    module = types.ModuleType("fake_queue_action_urls")
+    from django.urls import include
+    from ui import urls as ui_urls
+
+    module.urlpatterns = [
+        path("", include(ui_urls)),
+        path(
+            "queue/<str:video_id>/download/",
+            QueueDownloadView.as_view(),
+            name="queue_download",
+        ),
+    ]
+    sys.modules["fake_queue_action_urls"] = module
+    with override_settings(ROOT_URLCONF="fake_queue_action_urls"):
+        yield module
+    sys.modules.pop("fake_queue_action_urls", None)
+
+
+def _post(client, video_id, qs=""):
+    return client.post(
+        f"/queue/{video_id}/download/",
+        {"qs": qs},
+    )
+
+
+def test_the_happy_post_starts_the_sanctioned_run(client, staff, stubbed, queue_urls):
+    client.force_login(staff)
+
+    response = _post(client, "dQw4w9WgXcQ", "filter=pending&q=lathe&sort=title")
+
+    assert response.status_code == 302
+    assert response.url == "/queue/?filter=pending&q=lathe&sort=title"
+    assert stubbed.statuses == [("dQw4w9WgXcQ", "pending")]
+    assert stubbed.dispatched == [{"force": True}]
+
+
+def test_the_redirect_lands_where_the_operator_was(client, staff, stubbed, queue_urls):
+    """A reload cannot re-post, and the filters survive the round trip."""
+    client.force_login(staff)
+
+    response = _post(client, "dQw4w9WgXcQ", "sort=title&filter=ignore&page=2&size=25")
+
+    assert response.status_code == 302
+    assert response.url == "/queue/?sort=title&filter=ignore&page=2&size=25"
+
+
+def test_an_ignored_row_is_unignored_and_says_so(client, staff, stubbed, queue_urls):
+    """The sentence must say the click un-ignores, so the operator is not surprised."""
+    client.force_login(staff)
+
+    response = _post(client, "ignored01")
+
+    assert response.status_code == 302
+    assert stubbed.statuses == [("ignored01", "pending")]
+    assert stubbed.dispatched == [{"force": True}]
+    body = client.get(response.url).content.decode()
+    assert "un-ignored" in body
+
+
+def test_read_only_refuses_with_the_same_sentence_and_no_call(
+    client, staff, stubbed, queue_urls, monkeypatch
+):
+    monkeypatch.setenv("TA_UI_READ_ONLY", "1")
+    client.force_login(staff)
+
+    response = _post(client, "dQw4w9WgXcQ")
+
+    assert response.status_code == 503
+    assert seatbelt.SENTENCE in response.content.decode()
+    assert stubbed.statuses == []
+    assert stubbed.dispatched == []
+    assert stubbed.audited == ["ui.queue_download"]
+
+
+def test_an_id_the_queue_does_not_have_is_refused_by_name(
+    client, staff, stubbed, queue_urls
+):
+    client.force_login(staff)
+
+    response = _post(client, "nope12345")
+
+    assert response.status_code == 404
+    assert "nope12345" in response.content.decode()
+    assert stubbed.statuses == []
+    assert stubbed.dispatched == []
+
+
+def test_a_status_starting_does_not_make_sense_on_is_refused(
+    client, staff, stubbed, queue_urls
+):
+    client.force_login(staff)
+
+    response = _post(client, "done00001")
+
+    assert response.status_code == 302
+    assert stubbed.statuses == []
+    assert stubbed.dispatched == []
+    body = client.get(response.url).content.decode()
+    assert "downloaded" in body
+
+
+def test_a_run_already_working_starts_no_second_one(
+    client, staff, stubbed, queue_urls, monkeypatch
+):
+    """The row still changes; the second downloader does not. The message says why."""
+    stubbed  # noqa: B018 - fixture setup
+    import task.src.task_manager as task_manager_module
+
+    _FakeManager.pending = True
+    monkeypatch.setattr(task_manager_module, "TaskManager", _FakeManager)
+    client.force_login(staff)
+
+    try:
+        response = _post(client, "dQw4w9WgXcQ")
+    finally:
+        _FakeManager.pending = False
+
+    assert response.status_code == 302
+    assert stubbed.statuses == [("dQw4w9WgXcQ", "pending")]
+    assert stubbed.dispatched == []
+    body = client.get(response.url).content.decode()
+    assert "already working" in body
+    assert "no second run" in body
+
+
+def test_a_non_administrator_cannot_start_a_download(
+    client, plain, stubbed, queue_urls
+):
+    client.force_login(plain)
+
+    response = _post(client, "dQw4w9WgXcQ")
+
+    assert response.status_code == 403
+    assert stubbed.statuses == []
+    assert stubbed.dispatched == []
+
+
+def test_anonymous_visitors_are_sent_to_the_login(client, stubbed, queue_urls):
+    response = _post(client, "dQw4w9WgXcQ")
+
+    assert response.status_code == 302
+    assert response.url.startswith("/login")
+    assert stubbed.dispatched == []
+
+
+def test_the_route_is_post_only(client, staff, stubbed, queue_urls):
+    client.force_login(staff)
+
+    response = client.get("/queue/dQw4w9WgXcQ/download/")
+
+    assert response.status_code == 405
+    assert stubbed.dispatched == []
+
+
+def test_a_tampered_qs_field_cannot_smuggle_unknown_keys(
+    client, staff, stubbed, queue_urls
+):
+    client.force_login(staff)
+
+    response = _post(client, "dQw4w9WgXcQ", "filter=pending&bogus=1")
+
+    assert response.status_code == 302
+    assert response.url == "/queue/?filter=pending"
+    assert "bogus" not in response.url
+
+
+def test_only_rows_where_starting_makes_sense_get_the_button(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert body.count("Download now") == 2  # the pending row and the ignored row
+
+
+def test_the_ignored_rows_button_says_what_it_will_do_before_the_click(
+    client, staff, stubbed
+):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert "Sets this ignored row back to pending" in body
+
+
+def test_the_buttons_carry_the_operators_filters(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/?filter=pending&q=lathe&sort=title").content.decode()
+
+    assert 'name="qs" value="filter=pending&amp;q=lathe&amp;sort=title"' in body
+
+
+def test_filters_are_chips_not_selects(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/?filter=pending&sort=title&error=1").content.decode()
+
+    assert "<select" not in body
+    assert 'aria-current="true"' in body
+    assert "aria-current" not in body.split('aria-current="true"')[0]
+
+
+def test_a_chip_carries_every_other_param_unchanged(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get(
+        "/v2/queue/?filter=pending&q=lathe&sort=title&error=1&page=2&size=25"
+    ).content.decode()
+
+    # the status chips each keep q, sort, error, page and size
+    assert "filter=ignore&amp;q=lathe&amp;sort=title" in body
+    assert "sort=title&amp;error=1&amp;page=2&amp;size=25" in body
+    # and the sort chips keep filter, q, error, page and size
+    assert "filter=pending&amp;q=lathe&amp;sort=channel" in body
+    assert "sort=channel&amp;error=1&amp;page=2&amp;size=25" in body
+
+
+def test_the_active_chip_is_marked_and_the_others_are_not(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/?filter=pending&q=lathe").content.decode()
+
+    assert 'class="badge on" aria-current="true"' in body
+    assert '/v2/queue/?filter=ignore&amp;q=lathe" class="badge"' in body
+
+
+def test_zero_script_tags(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert "<script" not in body
+    assert "onchange" not in body
+
+
+def test_no_template_comment_leaks_onto_the_page(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert "{#" not in body
+    assert "#}" not in body
+    assert "{%" not in body
+
+
+def test_the_chips_are_anchors_so_they_are_visible(client, staff, stubbed):
+    """The option that was hidden behind a closed dropdown is now a visible link."""
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    for label in (">all<", ">pending<", ">ignored<", ">title<", ">with errors<"):
+        assert label in body

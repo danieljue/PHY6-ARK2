@@ -59,18 +59,24 @@ VIDEO_ID = "dQw4w9WgXcQ"
 #:   * video    -- one document get; the transcript read and the media check are disk,
 #:                 and `asr_state` is not asked when the document already has words.
 CEILINGS = {
-    # measured 2,337 bytes and 3 reads
-    "queue": {"gzip": 2_550, "reads": 3},
+    # measured 2,337 bytes and 3 reads; the row action added a form per row (a POST button,
+    # a hidden querystring field and a CSRF token), and the filter selects became anchor
+    # chips, so the page carries more markup for the same rows.
+    "queue": {"gzip": 2_900, "reads": 3},
     # measured 3,057 bytes and 1 read
     "find": {"gzip": 3_300, "reads": 1},
-    # measured 2,378 bytes and 1 read
-    "library": {"gzip": 2_600, "reads": 1},
+    # measured 2,378 bytes and 1 read, then 2,894 after the "Needs a transcript" column:
+    # one number and one link per channel, from the sub-aggregation the page already fetched
+    # (still 1 read). The growth is a column of facts, not a second query.
+    "library": {"gzip": 3_050, "reads": 1},
     # measured 2,633 bytes and 1 read
     "continue": {"gzip": 2_850, "reads": 1},
     # measured 2,409 bytes and 2 reads
     "asr": {"gzip": 2_600, "reads": 2},
-    # measured 3,541 bytes and 1 read
-    "video": {"gzip": 3_850, "reads": 1},
+    # measured 3,541 bytes before the watch rebuild and 3,771 after it; the gap is the
+    # facts strip (a definition list of video facts plus its links), which is content
+    # the page is supposed to carry, not bloat.
+    "video": {"gzip": 3_950, "reads": 1},
 }
 
 #: Every page together, gzipped, as one number. Individual ceilings stop a page from

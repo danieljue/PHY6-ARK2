@@ -5,8 +5,20 @@ always the same three cases: seconds, minutes, hours.
 """
 
 from django import template
+from ui.src import seatbelt
 
 register = template.Library()
+
+
+@register.simple_tag
+def read_only() -> bool:
+    """The seatbelt's flag, read per call like every other reader of it.
+
+    A page that offers an action has to be able to decline to offer it: the flag is read
+    here at render time, not captured, so a test can set it in-process and an operator's
+    container gets the truth rather than the environment the worker started with.
+    """
+    return seatbelt.read_only()
 
 
 @register.filter

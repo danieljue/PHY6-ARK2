@@ -16,6 +16,9 @@ from ui.src import policy
 
 SAFE = {"GET", "HEAD", "OPTIONS"}
 POST_ONLY = {"POST", "OPTIONS"}
+#: A view that renders a page and also accepts one write: the settings screen is readable
+#: (GET) and writable (POST), so its method set is the union rather than either half.
+SAFE_PLUS_POST = SAFE | {"POST"}
 
 #: Every route the shell answers, and exactly what it answers to. This is a closed set on
 #: purpose: a new route has to be added here, which means someone has to think about it.
@@ -23,6 +26,7 @@ EXPECTED_ROUTES = {
     "ui:home": SAFE,
     "ui:queue": SAFE,
     "ui:queue_auto": POST_ONLY,
+    "ui:queue_download": POST_ONLY,
     "ui:video": SAFE,
     "ui:video_transcribe": POST_ONLY,
     "ui:channel": SAFE,
@@ -30,8 +34,13 @@ EXPECTED_ROUTES = {
     "ui:words": SAFE,
     "ui:library": SAFE,
     "ui:asr": SAFE,
+    "ui:asr_settings": SAFE_PLUS_POST,
     "ui:continue": SAFE,
     "ui:status": SAFE,
+    "ui:integrity": SAFE,
+    "ui:transcript_vtt": SAFE,
+    "ui:transcript_srt": SAFE,
+    "ui:transcript_txt": SAFE,
     "ui:gate_ignore_preview": SAFE,
     "ui:gate_delete_preview": SAFE,
     "ui:gate_ignore": POST_ONLY,
@@ -57,13 +66,21 @@ def test_every_non_safe_route_is_named_in_one_of_the_two_lists():
             ), route
 
 
-def test_the_allow_list_names_exactly_two_routes():
-    """Both are additive: one flips a switch, one asks for work. Neither can lose a byte,
-    which is the line the policy draws -- a route that destroys goes through
-    `destructive.require_confirmation` instead of appearing here."""
+def test_the_allow_list_names_exactly_the_additive_routes():
+    """Every one of these is additive: a switch, a request for work, a request for one grab,
+    and three caption settings. None can lose a row, a file or a byte, which is the line the
+    policy draws -- a route that destroys goes through `destructive.require_confirmation`
+    instead of appearing here.
+
+    `ui:queue_download` earns its place with one qualifier the others do not need: it starts
+    network and disk work, so its view consults the read-only seatbelt first. Additive, not
+    consequence-free.
+    """
     assert policy.ALLOWED_NON_SAFE == {
         "ui:queue_auto": frozenset({"POST"}),
         "ui:video_transcribe": frozenset({"POST"}),
+        "ui:queue_download": frozenset({"POST"}),
+        "ui:asr_settings": frozenset({"POST"}),
     }
 
 

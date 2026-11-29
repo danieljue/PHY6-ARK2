@@ -29,6 +29,7 @@
         {% if request.user.is_staff %}
           <a href="{% url 'ui:asr' %}" {% if request.resolver_match.url_name == 'asr' %}class="on"{% endif %}>Transcribing</a>
           <a href="{% url 'ui:status' %}" {% if request.resolver_match.url_name == 'status' %}class="on"{% endif %}>Status</a>
+          <a href="{% url 'ui:integrity' %}" {% if request.resolver_match.url_name == 'integrity' %}class="on"{% endif %}>Integrity</a>
         {% endif %}
         <a href="/settings">Settings</a>
         <a class="ui-switch" href="/" title="The original React interface">Old UI</a>

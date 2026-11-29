@@ -760,3 +760,112 @@ def test_a_misspelt_bytes_order_is_a_400_that_names_the_ones_it_has(
     assert response.status_code == 400
     assert "bytes" in body
     assert "biggest" in body  # the sort that does exist for this
+
+
+# --- the transcripts column (the count that links to where the action lives) ------------
+
+
+def test_the_transcript_column_links_the_count_to_the_channel_page(
+    client, staff, archive
+):
+    """The number is the row's own `without_transcript` count, linking to the screen that
+    offers the action -- the library shows the need, the channel page carries the button.
+    """
+    client.force_login(staff)
+
+    body = client.get(reverse("ui:library")).content.decode()
+
+    assert '<a href="/v2/channel/UC_sloppy/">50</a>' in body
+    assert '<a href="/v2/channel/UC_silent/">37</a>' in body
+    # A channel with nothing to do links its (true) zero too: the aggregation answered.
+    assert '<a href="/v2/channel/UC_words/">0</a>' in body
+
+
+def test_a_count_the_index_did_not_return_is_unknown_not_zero_in_the_column(
+    client, staff, archive
+):
+    """The sub-aggregation was not answered: the cell says so rather than claiming none."""
+    archive["response"] = {
+        "hits": {"total": {"value": 4, "relation": "eq"}},
+        "aggregations": {
+            "channels": {
+                "sum_other_doc_count": 0,
+                "buckets": [
+                    {
+                        "key": "UC_gap",
+                        "doc_count": 4,
+                        "newest": {"value": 1715376165.0},
+                        "name": {"hits": {"hits": []}},
+                    }
+                ],
+            },
+            "total_channels": {"value": 1},
+            "without_transcript": {"doc_count": 0},
+        },
+    }
+    client.force_login(staff)
+
+    body = client.get(reverse("ui:library")).content.decode()
+
+    assert "unknown" in body
+    assert 'href="/v2/channel/UC_gap/">0</a>' not in body
+
+
+def test_the_column_adds_no_new_aggregation_to_the_query():
+    body = library.body("size", False, 1)
+
+    subs = body["aggs"]["channels"]["aggs"]
+    # The column reads the sub-aggregation the Without column and badge already read.
+    assert "without_transcript" in subs
+    assert set(subs) == {
+        "with_transcript",
+        "without_transcript",
+        "newest",
+        "media_size_sum",
+        "sized",
+        "name",
+    }
+
+
+def test_the_page_still_makes_exactly_one_elasticsearch_request(
+    client, staff, monkeypatch
+):
+    """The counting-fake pattern from test_budgets.py: ElasticWrap is replaced by a
+    counter, the view and data module run for real, and the count means something."""
+    from ui.src import library as lib
+
+    asked = []
+
+    class CountingWrap:
+        def __init__(self, address, *args, **kwargs):
+            self.address = address
+
+        def post(self, body=None, **kwargs):
+            asked.append((self.address, body))
+            return RESPONSE, 200
+
+        def get(self, data=None, **kwargs):  # pragma: no cover - not this page's shape
+            asked.append((self.address, data))
+            return RESPONSE, 200
+
+    real = lib.ElasticWrap
+    lib.ElasticWrap = CountingWrap
+    try:
+        client.force_login(staff)
+        response = client.get(reverse("ui:library") + "?sort=needs")
+    finally:
+        lib.ElasticWrap = real
+
+    assert response.status_code == 200
+    assert len(asked) == 1  # one search: rows, rail and column from the same response
+    assert asked[0][0].endswith("ta_video/_search")
+
+
+def test_the_new_column_leaks_no_script_or_template_markup(client, staff, archive):
+    client.force_login(staff)
+
+    body = client.get(reverse("ui:library")).content.decode()
+
+    assert "<script" not in body
+    assert "{#" not in body
+    assert "{%" not in body

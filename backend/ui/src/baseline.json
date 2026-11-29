@@ -1,0 +1,19 @@
+{
+    "_comment": [
+        "Recorded baseline document counts for GET /v2/integrity/, taken from the live",
+        "cluster. Update this file DELIBERATELY and BY HAND: when you mean the new",
+        "numbers to be the reference (after a migration, a reindex, a deliberate purge),",
+        "replace the counts and move `taken` to the date you took them. Never regenerate",
+        "it as a side effect of anything; a baseline that silently follows the live",
+        "cluster is not a baseline. A count that differs from here is reported as",
+        "explained (documents added since `taken`) or unexplained."
+    ],
+    "taken": "2026-11-29",
+    "counts": {
+        "ta_video": 238456,
+        "ta_download": 249155,
+        "ta_subtitle": 10999561,
+        "ta_comment": 111438,
+        "phy6_embed": 486974
+    }
+}

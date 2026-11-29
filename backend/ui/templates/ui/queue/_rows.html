@@ -1,4 +1,5 @@
 {% load ui %}
+{% load queue_chips %}
 {% if page.rows %}
   <table class="rows">
     <thead>
@@ -8,6 +9,7 @@
         <th class="col-channel">Channel</th>
         <th class="col-len">Length</th>
         <th class="col-added">Added</th>
+        <th>Start</th>
       </tr>
     </thead>
     <tbody>
@@ -24,6 +26,31 @@
           <td class="col-channel">{{ row.channel_name|default:"—" }}</td>
           <td class="col-len">{{ row.dur_seconds|duration }}</td>
           <td class="col-added">{{ row.timestamp|default_if_none:""|slice:":10"|default:"—" }}</td>
+          <td>
+            {% comment %}
+              A form, not a fetch: it works with scripting off, carries the CSRF token
+              Django already issued, and the view redirects, so a reload cannot re-post.
+              The hidden `qs` field is the operator's filters, so they land where they
+              were. Only a pending row (start it) or an ignored row (un-ignore it, then
+              start it) gets the button -- the sentence on an ignored row's button says
+              what the click will do before it does it.
+            {% endcomment %}
+            {% if row.status == 'ignore' %}
+              {% download_action_url row.youtube_id as action_url %}
+              <form method="post" action="{{ action_url }}">
+                {% csrf_token %}
+                <input type="hidden" name="qs" value="{{ self_qs }}" />
+                <button type="submit" class="switch" title="Sets this ignored row back to pending, then asks for a download run.">Download now</button>
+              </form>
+            {% elif not row.status or row.status == 'pending' %}
+              {% download_action_url row.youtube_id as action_url %}
+              <form method="post" action="{{ action_url }}">
+                {% csrf_token %}
+                <input type="hidden" name="qs" value="{{ self_qs }}" />
+                <button type="submit" class="switch">Download now</button>
+              </form>
+            {% endif %}
+          </td>
         </tr>
       {% endfor %}
     </tbody>

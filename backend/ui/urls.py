@@ -14,6 +14,9 @@ urlpatterns = [
     path("", views.HomeView.as_view(), name="home"),
     path("queue/", views.QueueView.as_view(), name="queue"),
     path("queue/auto/", views.QueueAutoView.as_view(), name="queue_auto"),
+    # The download route lives in its own module so a package could add it without owning
+    # views.py; it defines `dl/<video_id>/`, i.e. /v2/queue/dl/<id>/.
+    path("queue/", include("ui.urls_queue_actions")),
     path("video/<str:video_id>/", views.VideoView.as_view(), name="video"),
     path(
         "video/<str:video_id>/transcribe/",
@@ -27,8 +30,11 @@ urlpatterns = [
     path("words/", include("ui.urls_words")),
     path("library/", include("ui.urls_library")),
     path("asr/", include("ui.urls_asr")),
+    path("asr/", include("ui.urls_asr_settings")),
     path("continue/", include("ui.urls_continue")),
     path("status/", include("ui.urls_status")),
+    path("integrity/", include("ui.urls_integrity")),
+    path("", include("ui.urls_transcript_file")),
     path("act/", include("ui.urls_gate")),
 ]
 
