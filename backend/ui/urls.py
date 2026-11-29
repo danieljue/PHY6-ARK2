@@ -34,6 +34,8 @@ urlpatterns = [
     path("continue/", include("ui.urls_continue")),
     path("status/", include("ui.urls_status")),
     path("integrity/", include("ui.urls_integrity")),
+    path("posture/", include("ui.urls_posture")),
+    path("curate/", include("ui.urls_curate")),
     path("", include("ui.urls_transcript_file")),
     path("act/", include("ui.urls_gate")),
 ]

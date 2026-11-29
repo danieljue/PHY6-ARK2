@@ -1,0 +1,136 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Curate{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <p class="crumb"><a href="{% url 'ui:queue' %}">Queue</a></p>
+    <h1>Curation preview</h1>
+    <p class="page-sub">
+      What one selector would affect, counted before anything is done about it. The
+      selector lives in the address: <code>channel=</code> (a channel id, or a piece of a
+      name), <code>days=</code> (older than N days), <code>watched=true</code> or
+      <code>false</code>, <code>transcript=has</code> or <code>missing</code>, and
+      <code>min_duration=</code> (seconds).
+    </p>
+  </div>
+
+  {% for note in params.notes %}
+    <p class="notice">{{ note }}</p>
+  {% endfor %}
+
+  {% if params.is_empty %}
+    <p class="notice">
+      The address carried no selector this page understands, so this preview is over
+      <strong>everything the archive holds</strong> — every count and table below is the
+      whole archive. Add <code>channel=</code>, <code>days=</code>, <code>watched=</code>,
+      <code>transcript=</code> or <code>min_duration=</code> to the address to narrow it.
+    </p>
+  {% else %}
+    <p class="statline">
+      The selector, as read: {{ params.selector_text|join:" · " }}.
+    </p>
+  {% endif %}
+
+  {% if result.total == 0 %}
+    <p class="notice">Nothing in the archive matches this selector. Zero rows, nothing affected.</p>
+  {% elif result.total %}
+    <p class="statline">
+      {% if result.relation == 'gte' %}at least {% endif %}{{ result.total }} matching video{{ result.total|pluralize }}
+      · {{ result.bytes_text }}
+      · the table below shows the first {{ result.rows|length }}.
+    </p>
+
+    <h2>Where they sit</h2>
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Channel</th>
+          <th class="col-len">Videos</th>
+          <th class="col-len">Bytes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for channel in result.channels %}
+          <tr>
+            <td class="col-channel">{{ channel.name }}</td>
+            <td class="col-len">{{ channel.videos_text }}</td>
+            <td class="col-len">{{ channel.bytes_text }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h2>Sample</h2>
+    <table class="rows">
+      <thead>
+        <tr>
+          <th>Title</th>
+          <th class="col-channel">Channel</th>
+          <th class="col-status">Words</th>
+          <th class="col-len">Length</th>
+          <th class="col-added">Added</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in result.rows %}
+          <tr>
+            <td class="col-title">
+              {% if row.youtube_id %}
+                <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title }}</a>
+              {% else %}{{ row.title }}{% endif %}
+            </td>
+            <td class="col-channel">{{ row.channel_text }}</td>
+            <td class="col-status">
+              {% if row.has_transcript %}
+                <span class="badge">words</span>
+              {% else %}
+                <span class="badge ignore">no transcript</span>
+              {% endif %}
+            </td>
+            <td class="col-len">
+              {% if row.duration %}{{ row.duration|duration }}{% else %}length unknown{% endif %}
+            </td>
+            <td class="col-added">{{ row.date_downloaded|epochdate|default:"—" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  <p class="statline">
+    <strong>Nothing has been changed.</strong> This page only counted and listed what the
+    selector matches; the next step would be to re-open this selector behind a
+    confirmation token that offers delete, keep or archive — and that step is not built.
+  </p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What this counts</h2>
+    <p class="rail-note">
+      The match is computed over the same index the library and find screens read: a
+      channel id matches exactly, a name fragment matches inside the channel name, the age
+      filter is the date a file was downloaded here, and the transcript filter is whether
+      a caption track was kept.
+    </p>
+    <p class="rail-note">
+      Sizes are the bytes of the files this archive downloaded, as the index recorded
+      them. Where only some matching videos carry a size, the page says <em>at least</em>;
+      where none do, it says <em>size unknown</em>. It never estimates.
+    </p>
+    <p class="rail-note">
+      The per-channel table is a top ten by match count; a selector spread over more
+      channels than that still shows its true total above.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>What this does not do</h2>
+    <p class="rail-note">
+      Nothing here deletes, archives or unlists a video, and nothing is sent anywhere: the
+      page is one counted read. The action behind it is not built.
+    </p>
+  </section>
+{% endblock %}

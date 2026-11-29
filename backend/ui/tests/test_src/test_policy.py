@@ -38,6 +38,10 @@ EXPECTED_ROUTES = {
     "ui:continue": SAFE,
     "ui:status": SAFE,
     "ui:integrity": SAFE,
+    # Two read-only screens: posture measures the container's own exposure, curate
+    # enumerates what a selector would touch and changes nothing. SAFE is the whole claim.
+    "ui:posture": SAFE,
+    "ui:curate": SAFE,
     "ui:transcript_vtt": SAFE,
     "ui:transcript_srt": SAFE,
     "ui:transcript_txt": SAFE,

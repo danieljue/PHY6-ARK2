@@ -1,0 +1,80 @@
+{% extends "ui/base.html" %}
+
+{% block title %}Posture{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <h1>Exposure posture</h1>
+    <p class="page-sub">
+      What this application can prove about its own exposure, measured at the moment
+      this page was asked for.
+    </p>
+  </div>
+
+  <p class="statline">
+    This page reports only what the app can see from inside its own container. It cannot
+    see the host firewall, the NAS, or the other containers: an outside audit and an
+    inside one look at different machines, and this is the inside one.
+  </p>
+
+  {% comment %}
+    One row per fact. `how` is the sentence a future session needs to re-run the probe
+    without shell access, and the outcome is one of pass / fail / warn / unknown. An
+    unknown row names the exception type that stopped the probe: a probe that cannot run
+    is not a pass, and it is not a 500 either.
+  {% endcomment %}
+  <table class="rows">
+    <thead>
+      <tr>
+        <th class="col-title">Fact</th>
+        <th class="col-len">Measured now</th>
+        <th>How it was measured</th>
+        <th class="col-status">Outcome</th>
+        <th class="col-added">Consequence</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="col-title">{{ row.fact }}</td>
+          <td class="col-len">{{ row.value }}</td>
+          <td>{{ row.how }}</td>
+          <td class="col-status"><span class="badge">{{ row.outcome }}</span></td>
+          <td class="col-added">
+            {{ row.consequence }}
+            {% if row.error %}<div class="row-note">probe raised {{ row.error }}</div>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <p class="statline">
+    A fail is a measurement, not an opinion: each fail row above is the answer of a call
+    this page actually made, with the call written beside it so it can be repeated.
+  </p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Where this comes from</h2>
+    <p class="rail-note">
+      The uid from <code>os.geteuid()</code>; the key from
+      <code>os.environ.get('TA_SECRET_KEY')</code>, presence and length only; the broker
+      from a PING over the configured URL with its credentials removed; the cluster from
+      one unauthenticated GET and its status code; the media directory from
+      <code>os.stat</code> and <code>os.access</code>; yt-dlp from its own
+      <code>__version__</code>.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>What this page will not do</h2>
+    <p class="rail-note">
+      It never writes: no key in redis, no document in the cluster, no file on the mount.
+      It never shows the secret's value -- only that it is there and how long it is. A
+      probe that raises says unknown and names the exception, and the rest of the rows
+      still carry their measurements.
+    </p>
+  </section>
+{% endblock %}

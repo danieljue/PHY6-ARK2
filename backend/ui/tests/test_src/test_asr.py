@@ -365,7 +365,11 @@ def test_the_page_has_no_script_and_no_speed_number(client, staff, stub):
     low = body.lower()
 
     assert "<script" not in body
-    assert "rate" not in low
+    # Was `assert "rate" not in low`, which was a proxy for "no speed number" and stopped
+    # being one the moment the nav gained a link to Curate -- the word contains "rate".
+    # A proxy that fails on a dictionary word teaches nothing; name the units instead.
+    for unit in ("bitrate", "kb/s", "mb/s", "items/s", "items/sec"):
+        assert unit not in low, f"the page implies a speed with {unit!r}"
     assert re.search(r"\beta\b", low) is None
     assert "throughput" not in low
     # Django reads `{# ... #}` as a comment on one line only; the same syntax wrapped across

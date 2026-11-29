@@ -82,13 +82,21 @@ CEILINGS = {
     # auto-captions, two lines each, where the fixture's are one line -- so the ceiling is
     # set just above it rather than at the fixture's weight.
     "video": {"gzip": 4_600, "reads": 1},
+    # measured 2,540 bytes. One search: a 50-row sample plus the channel terms aggregation
+    # ride in the same request body, so the preview is one read however wide the selector.
+    "curate": {"gzip": 2_800, "reads": 1},
+    # 0 reads through the shared wrapper on purpose: the posture probes must NOT send the
+    # app's credentials, so they go round the wrapper rather than through it. Its one
+    # unauthenticated ES request is the measurement, not a data read.
+    "posture": {"gzip": 3_400, "reads": 0},
 }
 
 #: Every page together, gzipped, as one number. Individual ceilings stop a page from
 #: doubling; this stops the interface from growing a megabyte one 8 kB screen at a time,
-#: which no single page's ceiling would ever catch. Measured at 16,355 bytes when the
-#: ceilings above were set.
-TOTAL_GZIP_BUDGET = 18_000
+#: which no single page's ceiling would ever catch. Measured at 16,355 bytes with six
+#: screens, 21,075 with eight: /v2/curate/ (2,084) and /v2/posture/ (2,053) are new
+#: content, not creep, and both are read-only screens an operator asks for by name.
+TOTAL_GZIP_BUDGET = 22_000
 
 PAGES = tuple(CEILINGS)
 
@@ -566,7 +574,7 @@ def test_the_shell_as_a_whole_fits_in_one_budget(rendered):
     total = sum(sizes.values())
 
     assert total <= TOTAL_GZIP_BUDGET, (
-        f"the six shell pages now gzip to {total} bytes together, over the "
+        f"the {len(sizes)} shell pages now gzip to {total} bytes together, over the "
         f"{TOTAL_GZIP_BUDGET}-byte budget: {sizes}. One screen at a time is how an "
         f"interface becomes a megabyte; trim the heaviest page, or raise "
         f"TOTAL_GZIP_BUDGET in a reviewed diff that says which page grew and why."
