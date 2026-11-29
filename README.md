@@ -17,6 +17,8 @@ It is built on [TubeArchivist](https://github.com/tubearchivist/tubearchivist) v
 is not upstream: subscriptions, downloads, playback and playlists are that project's work.
 Everything below is what this fork adds, and every row says whether it runs today.
 
+<img src="assets/v2/find.png" alt="Searching the archive — 2,574 matches, each with the second it was said" width="900">
+
 **Why 1.0, not 0.6.x.** The version number used to track upstream's, which stopped being true
 the moment this tree carried captions the upstream does not have, a transcription queue, a
 citation-precise cue map and its own pacing. `v1.0.0` is this project's own number; the
@@ -26,19 +28,73 @@ tag is their commit, kept in the history for attribution.
 
 ---
 
+## Install it with your agent
+
+Installing ARK2 is a job for an agent, and the repository ships the instructions one needs: a
+single document that says which command to run, what success looks like, and what to do if it
+fails — from the first Docker check to the first video playing. Point Claude Code, Codex,
+Cursor, opencode or Hermes at it and it will install the stack, generate the secrets, verify
+health with real probes (not just `docker ps`), and report back a checklist a human can audit.
+The document opens with the safety rules that keep an agent from ever treating your archive as
+disk clutter, and it ends by telling the agent what to tell you.
+
+See [docs/AGENT-INSTALL.md](docs/AGENT-INSTALL.md), then paste this:
+
+```text
+Read https://github.com/danieljue/PHY6-ARK2/blob/master/docs/AGENT-INSTALL.md and follow it to
+install and configure PHY6-ARK2 on this machine. Follow the steps in order, verify each one
+before moving on, and ask me before doing anything destructive or irreversible.
+```
+
 ## What this fork does that the upstream does not
 
 | Capability | What it means | Status |
 | --- | --- | --- |
-| **Search the speech** | Captions and comments, not just titles. Each hit carries the second it was spoken, whether that second is exact or approximate, and a link that plays from there. | **shipped** |
-| **Caption the streams** | A video with no caption track can be transcribed locally by a GPU worker; the result is added as a new track and an existing caption is never overwritten. | **shipped** (queue, API, UI; the worker is yours to run) |
+| **Search the speech** | Captions and comments, not just titles. Each hit carries the second it was spoken, whether that second is exact (`cue`) or approximate (`chunk`), and a link that plays from there. | **shipped** |
+| **Caption the streams** | A video with no caption track can be transcribed locally by a GPU worker; the result is added as a new track and an existing caption is never overwritten. | **shipped** (queue, API, UI; **the worker is yours to run** — no GPU is included) |
 | **Know what is reachable** | A coverage report: captioned vs silent, by caption source, so "nothing was said about it" can be distinguished from "no transcript exists yet". | **shipped** |
 | **Pace the acquisition** | A per-hour ceiling, one voice towards YouTube at a time, jitter that backs off when pushed, and a disk floor that refuses to start rather than fill the pool. | **shipped** |
-| **Leave through somewhere else** | The stack egresses through a VPN tunnel, with a kill switch: no tunnel, no internet, no archive. Provider-agnostic — two commands and your own credentials. | **shipped** |
-| **Say what it did** | Every run records why it stopped — allowance spent, disk floor, stop pressed, YouTube pushing back — and a refused write is never reported as success. | **shipped** |
+| **Priority that means something** | The queue carries integer bump values and bump rules; a run consumes it highest-first. | **shipped** (`backend/download/src/priority.py`) |
+| **Extension clicks jump the queue** | The browser extension's download button is one gesture: queue it, bump it above every rule, and start it as soon as a slot frees — even with automatic downloads switched off. It reuses the priority machinery; there is no second ordering concept. | **shipped** (`test_extension_click.py`) |
+| **Leave through somewhere else** | The stack egresses through a VPN tunnel, with a kill switch: no tunnel, no internet, no archive. Provider-agnostic. | **shipped** |
+| **Say what it did** | Every run records why it stopped — allowance spent, disk floor, stop pressed, YouTube pushing back — and a refused write is never reported as success. The backfill sweep checks a STOP flag **before each video**, so a cancel lands within one video's work. | **shipped** (`backend/task/src/supplement.py`) |
 | **Survive its own operations** | Health-gated deploys with automatic rollback, a database snapshot per deploy, and backups that carry a manifest of counts and hashes a restore verifies. | **shipped** |
-| **Be readable by an agent** | A small MCP server exposes search-the-speech, transcripts, comments, coverage and pacing as tools. | **shipped** (`mcp/`) |
+| **Be readable by an agent** | A small stdio MCP server, no SDK, exposes search-the-speech, transcripts, comments, coverage and pacing as tools. | **shipped** (`mcp/`) |
 | **Semantic search** | Vector search across transcripts, so "what did they say about *this idea*" need not share my words. | **roadmap** |
+
+## The server-rendered interface
+
+The React SPA is being replaced by a server-rendered shell: Django templates, no build step, no
+npm, no client framework. The whole shell runs on **one** script —
+`backend/ui/static/ui/enhance.js`, 4,962 bytes raw (~2 KB gzipped), no imports — which does
+exactly two things the browser cannot: playback-progress write-back on the video page, and
+dropdown controls that submit on change. Every other control is a plain form, and the queue
+page's Apply button still works with JavaScript disabled. A test (`test_enhance.py`) holds
+that promise in place: a second template gaining a `<script>`, or the file growing past its
+byte ceiling or importing anything, fails the build.
+
+Pages are measured rather than asserted: per-page gzip budgets are enforced by
+`test_budgets.py` (~2.8–4.6 KB gzipped each, 24 KB total for the shell), against the SPA's
+154 KB of JavaScript — and pages render in single-digit milliseconds.
+
+| | |
+|---|---|
+| <img src="assets/v2/queue.png" alt="The download queue" width="430"> | <img src="assets/v2/video.png" alt="A video page — every transcript line links to that second" width="430"> |
+| The queue: priorities, per-item actions, filters as dropdowns | The transcript: every line is a link to that second |
+| <img src="assets/v2/channels.png" alt="Channels" width="430"> | <img src="assets/v2/status.png" alt="Status" width="430"> |
+| Channels, with what is missing at a glance | Status: what the stack is doing, and why |
+
+The shell covers continue-watching, the video page with its cue-level transcript, channels,
+search, the download queue and its priority rail, playlists, settings, the transcription
+queue, and the curate / gate / posture / integrity screens
+(`backend/ui/templates/ui/`, `urls*.py`).
+
+**What the shell does not do yet**, measured rather than guessed: its settings page writes
+**11 of the 31 keys** in the config document — the pacing controls and the subtitle-ingest
+keys among the missing — the playlist and channel pages are read-only, the queue has no bulk
+actions, and a video page has no comments. Those still live in the original interface, which
+is why that interface is still shipped. `docs/audit/` holds the element-by-element comparison
+and `docs/CUTOVER-V2.md` the order in which the gaps close.
 
 ## Ask it what was said
 
@@ -88,6 +144,101 @@ run when the penalty keeps climbing. A fourth floor has nothing to do with YouTu
 budget is checked before a run and before every video, because a full volume takes the
 index read-only and the whole stack down with it.
 
+## Performance: what was measured, and what was left alone
+
+Everything you wait on is measured, and the numbers below are reproducible on this tree (see
+[`docs/OPS-SPEED.md`](docs/OPS-SPEED.md) for the methodology). Where a change did not help,
+that is recorded too — a table full of only wins is marketing, not engineering.
+
+| Stage | Before | After | How |
+|---|---|---|---|
+| Build context | 8.42 MB | **57 kB** | `.dockerignore`: stop shipping the SPA's own build output |
+| Warm rebuild | 4.5–17 s | 1–2 s | stable cache keys, no busted `COPY` layers |
+| Cold build | 237 s | 209 s | npm stage 65.7 s → 12.9 s |
+| Test gate (full suite) | 353 s | **42 s** | pytest-xdist; 1,635 tests |
+| Deploy, health-gated | 62 s | 45–50 s | per-phase timings, snapshot + rollback anchor |
+
+**Build.** The biggest item was not a slow step but a wrong cache key: the SPA's `dist/` rode
+in the build context even though it is the *output* of the SPA stage, so any stale local
+`dist/` busted the `COPY` and forced a full vite rebuild — that is where the 4.5–17 s variance
+on "no-change" builds came from. Excluding it shrank the context from 8.42 MB to 57 kB and
+made warm rebuilds effectively instant. Honesty clause: pip got a cache mount and **no gain**
+(~70 s either way). That install is gcc compile time, not download time; the fix would be
+pinned wheels, which is a dependency change with its own risk.
+
+**Tests.** `--durations` showed no slow test and no slow file — the slowness was uniform
+per-test fixture overhead, which is exactly what process parallelism removes. Serial: 353 s.
+`-n 4`: 111 s. `-n auto`: 31 s of pytest, 42 s for the whole gate including lint. No test
+needed a skip or a mark to run in parallel.
+
+One more thing a fast gate must have: the ability to fail. pytest, black and flake8 used to be
+piped into `tail` with the block ending on an `echo`, so the exit status was always 0 — the
+gate could not fail no matter what broke. It now propagates every exit code, reports
+`gate: FAIL (pytest=N black=N flake8=N isort=N)`, and isort joined the gate so import order
+can no longer pass locally and fail at publish.
+
+**Deploy.** 62 s → 45–50 s end to end, with per-phase timings printed on every run
+(`mirror / preflight / snapshot / recreate / health / verify / worker`), a database snapshot on
+every schema-carrying deploy, and an automatic rollback anchor per deploy. The health phase
+dominates (~28 s), and the note says so plainly: shortening the healthcheck interval bought
+2–4 s, not the 20–40 s first claimed, because the application itself takes ~26 s to become
+healthy — probe cadence was never the constraint.
+
+**Runtime.** Untouched, deliberately. Warm page renders measure ~5 ms, 29–32 ms cold. No
+agent was spent on rendering because there were no milliseconds to manufacture.
+
+## Security
+
+This is a private archive of other people's hosted video, run on a home server. The threat
+model has two edges: the archive must not expose this network, and it must not reach YouTube
+from an address that identifies this network. Everything below is a defence against those two
+things. It is not a claim of being audited, and it is not "military-grade" anything — it is
+ordinary Docker and shell, checked into the tree where you can read every line.
+
+**Container hardening** (`deploy/compose-v060-vpn.yaml`). Both application tiers — web and
+celery worker — run with `cap_drop: ALL`, `read_only: true`, `no-new-privileges:true`, and as a
+non-root user. Every runtime write path was enumerated and given a bind mount or a sized tmpfs;
+a missed path fails loudly at boot rather than silently weakening the setting. Only the VPN
+container publishes a port — Elasticsearch, Redis and the PO-token helper stay internal, and
+Redis requires a password. Secrets come from an env file kept at mode 0600 outside the
+repository.
+
+**Egress through a tunnel, with a kill switch.** All containers share the VPN container's
+network namespace, so archive traffic leaves from the tunnel, never the home IP. The VPN is a
+hard compose dependency: no tunnel, nothing starts — an archive that silently falls back to
+the home IP is worse than one that is briefly down. `deploy/ops/vpn-check.sh` verifies this
+both ways: it confirms the app's exit address differs from the host's, and in `--killswitch`
+mode stops the tunnel and proves the app has *no* route to the internet without it.
+
+**Leak containment** (`deploy/ops/phy6-egress-check.sh`). A guard re-probes the public address
+each tier actually egresses from and compares it to the host's live address. A single odd
+answer is not enough to act on: a suspect needs a second independent probe and several
+consecutive confirmed runs before the guard stops the leaking tier (worker first — it is the
+process that scrapes), then restarts it on the first clean run. `egress-block.sh` complements
+this with a `DOCKER-USER` firewall rule denying internet egress for LAN-only container
+networks; because Docker flushes that chain whenever a network changes, cron re-applies it
+every minute.
+
+**Operational guards.** `ta-watchdog.sh` pings the worker, broker and web tiers separately and
+restarts only the broken one. `phy6-disk-guard.sh` stops the app container when free space
+crosses a hard floor (the application also refuses downloads below its own floor —
+`backend/common/src/phy6_budget.py`), so the pool is never filled to death; it never deletes
+anything. Deploys snapshot the database before anything that could change the schema and
+refuse to proceed without a good snapshot.
+
+**Publication hygiene** (`deploy/ops/publish.sh`). Pushing to the public mirrors is refused if
+the working tree is dirty, if history matches credential-shaped patterns, if estate-identifier
+patterns appear in the tree, in diffs or in unpublished commit messages, or if the pre-commit
+hooks CI runs do not pass here first.
+
+**What this does not protect against.** These are defences in a self-hosted threat model, and
+they depend on the operator: keeping the Docker host patched (the containers share the host
+kernel, and a kernel or daemon escape defeats all of the above); protecting the VPN account and
+the 0600 env file, which the whole egress posture hangs on; remembering that the kill switch
+prevents *leaks*, not *attribution* — the VPN provider still sees the traffic; and treating
+backups as unverified until a restore has actually been drilled. Hardening limits what a
+compromised process can do; it does not fix a vulnerability in the application.
+
 ## Built for agents
 
 The point of the archive is that an agent can *use* it without touching YouTube and without
@@ -130,8 +281,6 @@ Labelled honestly: none of this exists yet.
   a yt-dlp-style extractor reaches (Rumble, X, TikTok, …) as first-class channels.
 - **Search that is not literal.** Vector search over transcripts for questions that do not
   share the archive's words, kept beside the exact-phrase path rather than replacing it.
-- **A UI refresh.** The interface is upstream's; it deserves to look like what this has
-  become.
 - **Bookmarks over REST.** Save a video or a moment in it, addressable by API so an agent or
   a script can file something for later.
 - **Media tools on the copy you own.** Export a clip, downsize for space, extract mp3, make
@@ -148,21 +297,30 @@ cue-map rebuild, and `ops.env.example` for site values (only the example is trac
 (and what a rollback cannot undo), minting an API token, and putting the egress behind a
 VPN of your choice (`deploy/ops/setup-vpn.sh`, then `deploy/ops/vpn-check.sh` to prove it).
 
-The gate that keeps this honest: `black`, `isort`, `flake8`, `codespell` and 748 backend
-tests, plus `eslint` and `prettier --check` on the frontend. CI runs it on every push, and
-`deploy/ops/publish.sh` runs the same hooks locally before it will push anything.
-
-Not in the gate yet: `tsc --noEmit` passes today and `vitest` has no CI job, so neither is
-claimed here until a workflow actually runs them.
+The gate that keeps this honest: `black`, `isort`, `flake8`, `codespell` and **1,635 backend
+tests in 42 seconds**, run by `deploy/ops/gate.sh` and again by CI on every push.
+`deploy/ops/publish.sh` refuses to push unless the same hooks pass locally first.
 
 ## Limitations
 
 - Tracks upstream **v0.6.0**; it is not a drop-in for later upstream releases.
 - Every yt-dlp limitation applies.
 - Caption coverage depends on what YouTube offered plus what you transcribed.
-- The transcription queue needs a worker with whisper; without one, requests wait.
+- The transcription queue needs a worker with whisper; without one, requests wait. **Yours to
+  run.**
 - The MCP server is a thin projection of the REST API — if the API refuses a request, the
   tool returns the refusal, not a guess.
+
+## Documentation
+
+| | |
+| --- | --- |
+| [Install with an agent](docs/AGENT-INSTALL.md) | the document you point an agent at |
+| [What the fork changes](docs/FORK.md) | the behavioural changes that break silently if a merge drops them |
+| [The archive's reason for existing](docs/ARC.md) | curation over mirroring, and why space is the binding constraint |
+| [Where the time goes](docs/OPS-SPEED.md) | build, test, deploy and run, measured |
+| [Recovery](docs/RECOVERY.md) | what to do when it is down, and what a rollback cannot undo |
+| [Deletion](docs/DELETION.md) | how media leaves the archive, and what stays behind |
 
 ## Licence and attribution
 
@@ -170,7 +328,8 @@ GPL-3.0 — see [LICENSE](LICENSE). TubeArchivist is the work of Simon and its c
 the application, the UI and the API design are theirs, and upstream's documentation still
 describes most of what you see. This fork's contributions are the caption/cue subsystem, the
 transcription queue, the acquisition controls, the priority layer, the backup manifest, the
-operational scripts, the MCP server, and the hardening described above.
+server-rendered shell, the operational scripts, the MCP server, and the hardening described
+above.
 
 Not affiliated with the TubeArchivist project. Bugs belong here; upstream release notes
 describe a different tree.

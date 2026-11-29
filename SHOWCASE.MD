@@ -1,25 +1,52 @@
-## Tube Archivist on YouTube
-[![ibracorp-youtube-video-thumb](assets/tube-archivist-ibracorp-O8H8Z01c0Ys.jpg)](https://www.youtube.com/watch?v=O8H8Z01c0Ys)
-Video featuring Tube Archivist generously created by [IBRACORP](https://www.youtube.com/@IBRACORP).
+# What it looks like
 
-## Screenshots
-![login screenshot](assets/tube-archivist-login.png?raw=true "Tube Archivist Login")  
-*Login Page*: Secure way to access your media collection.
+Screenshots of the server-rendered shell — the interface this fork actually runs. No framework,
+no build step: every page below is HTML from the server plus one 5 KB script.
 
-![home screenshot](assets/tube-archivist-home.png?raw=true "Tube Archivist Home")  
-*Home Page*: Your recent videos, continue watching incomplete videos.
+## Find the sentence, not just the video
 
-![channels screenshot](assets/tube-archivist-channels.png?raw=true "Tube Archivist Channels")  
-*All Channels*: A list of all your indexed channels, filtered by subscribed only.
+<img src="assets/v2/find.png" alt="Search results, each with the second it was said" width="900">
 
-![single channel screenshot](assets/tube-archivist-single-channel.png?raw=true "Tube Archivist Single Channel")  
-*Single Channel*: Single channel page with additional metadata and sub pages.
+One word, 2,574 matches, each row carrying the channel, length, size and date — and for the
+videos with a transcript, the second inside the video where the word was spoken.
 
-![video page screenshot](assets/tube-archivist-video.png?raw=true "Tube Archivist Video Page")  
-*Video Page*: Stream your video directly from the interface.
+## Every transcript line is a citation
 
-![video page screenshot](assets/tube-archivist-download.png?raw=true "Tube Archivist Video Page")  
-*Downloads Page*: Add, control, and monitor your download queue.
+<img src="assets/v2/video.png" alt="A video page, scrolled to the transcript" width="900">
 
-![search page screenshot](assets/tube-archivist-search.png?raw=true "Tube Archivist Search Page")  
-*Search Page*. Use expressions to quickly search through your collection.
+The sidebar states it: *69 cues, from 2s to 5m 02s. Each timestamp is a link: the address is
+the citation.* Click a line and playback starts at that second; the URL is the evidence.
+
+## The queue
+
+<img src="assets/v2/queue.png" alt="The download queue" width="900">
+
+Priority stamps, per-item actions, and filters that are dropdowns — they submit on change with
+JavaScript, and the Apply button works without it.
+
+## Channels
+
+<img src="assets/v2/channels.png" alt="Channels, with coverage at a glance" width="900">
+
+Subscribed channels with what is already held and what is missing, so an empty search means
+"nothing was said" rather than "nothing downloaded yet".
+
+## Status
+
+<img src="assets/v2/status.png" alt="What the stack is doing, and why" width="900">
+
+Runs report why they stopped — allowance spent, disk floor, stop pressed, YouTube pushing
+back — because a refused write reported as success is how archives quietly rot.
+
+## Library, and the transcription queue
+
+| | |
+|---|---|
+| <img src="assets/v2/library.png" alt="Library" width="430"> | <img src="assets/v2/asr.png" alt="The transcription queue" width="430"> |
+| Everything held, with the words it contains | The queue for streams nobody captioned |
+
+---
+
+The base application, its original interface and the videos made about it are
+[upstream's work](https://github.com/tubearchivist/tubearchivist). The screens above are this
+fork's replacement interface.
