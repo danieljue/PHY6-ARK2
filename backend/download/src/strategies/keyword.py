@@ -54,6 +54,41 @@ class TitleKeywordBased(Strategy):
         self.desc = "Keywords about " + str(self.name)
         self.literal = literal or []
 
+    def available(self) -> "tuple[bool, str | None]":
+        """(ready, reason) without loading anything or touching the network.
+
+        This strategy needs gensim and ~1.6 GB of pre-trained vectors on disk.
+        Neither ships in the image, so it must say so at selection time rather
+        than raise ModuleNotFoundError on the first video it is asked to order.
+        The cache paths mirror load_word2vec_model so the probe and the loader
+        cannot drift apart.
+        """
+        try:
+            import gensim.downloader as api
+        except ModuleNotFoundError:
+            return False, (
+                "word2vec ordering needs gensim, which this image does not"
+                " install; pick a non-word2vec dl_order"
+            )
+
+        candidates = self._model_cache_candidates(api.BASE_DIR)
+        if not any(os.path.exists(path) for path in candidates):
+            cache_dir = os.path.join(api.BASE_DIR, self.model_name)
+            return False, (
+                "word2vec ordering needs the %r model data cached under %s;"
+                " it is not there (or is still downloading); pick a"
+                " non-word2vec dl_order" % (self.model_name, cache_dir)
+            )
+        return True, None
+
+    def _model_cache_candidates(self, base_dir):
+        """The paths load_word2vec_model looks for, derived for the probe."""
+        cache_dir = os.path.join(base_dir, self.model_name)
+        return [
+            os.path.join(cache_dir, self.model_name + ".gz"),
+            os.path.join(cache_dir, self.model_name),
+        ]
+
     def __str__(self):
         return (
             "TitleKeywordBased Instance:\n"

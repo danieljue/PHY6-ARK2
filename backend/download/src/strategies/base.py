@@ -42,6 +42,17 @@ class Strategy:
     def get_form_choice(self):
         return (self.name, self.desc)
 
+    def available(self) -> "tuple[bool, str | None]":
+        """(ready, reason): may this strategy be selected right now?
+
+        The registry calls this before offering a strategy in the settings
+        picker and before honouring a stored `dl_order`. The default is always
+        ready; a strategy with an outside dependency (gensim, model data)
+        overrides this to report itself honestly instead of failing at
+        download time.
+        """
+        return True, None
+
     def get_download_queue(self):
         raise NotImplementedError
 

@@ -83,17 +83,30 @@ class StrategyManager:
 
     @classmethod
     def choices(cls) -> list[tuple[str, str]]:
-        """(value, label) pairs for a settings picker, placeholder row first."""
-        return [("", "-- Download Strategy --")] + [
-            strategy.get_form_choice() for strategy in cls.build_strategies().values()
-        ]
+        """(value, label) pairs for a settings picker, placeholder row first.
+
+        A strategy that reports itself unavailable stays listed, with the
+        reason in the label, so the operator sees the option and why it is
+        closed rather than wondering where it went.
+        """
+        rows = [("", "-- Download Strategy --")]
+        for strategy in cls.build_strategies().values():
+            ready, reason = strategy.available()
+            if ready:
+                rows.append(strategy.get_form_choice())
+            else:
+                rows.append((strategy.name, f"[unavailable] {strategy.desc}: {reason}"))
+        return rows
 
     def get_strategy(self) -> Strategy:
         """The strategy named by `downloads.dl_order`, or upstream FIFO.
 
         An unset key (a config that predates dl_order) and a stale name (a
         strategy renamed since the config was saved) both fall back rather than
-        raise: ordering is not worth a failed download run.
+        raise: ordering is not worth a failed download run. A strategy that
+        reports itself unavailable falls back the same way, with the reason
+        logged, so a stored dl_order can never turn into a mid-run
+        ModuleNotFoundError.
         """
         downloads = (AppConfig().config or {}).get("downloads") or {}
         configured = downloads.get("dl_order")
@@ -101,7 +114,16 @@ class StrategyManager:
         if configured:
             strategy = strategies.get(configured)
             if strategy is not None:
-                return strategy
+                ready, reason = strategy.available()
+                if ready:
+                    return strategy
+                logger.warning(
+                    "downloads.dl_order %r is unavailable: %s; using %s",
+                    configured,
+                    reason,
+                    UpstreamFifo.__name__,
+                )
+                return strategies[UpstreamFifo.__name__]
             logger.warning(
                 "unknown downloads.dl_order %r, using %s",
                 configured,
@@ -129,7 +151,7 @@ class MetaRandom(Strategy):
         pool = {
             key: strategy
             for key, strategy in StrategyManager.build_strategies().items()
-            if not isinstance(strategy, MetaRandom)
+            if not isinstance(strategy, MetaRandom) and strategy.available()[0]
         }
         if not pool:
             raise RuntimeError("MetaRandom has no candidate strategy to delegate to")

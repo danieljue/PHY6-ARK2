@@ -12,9 +12,9 @@ the refusal tests assert the media root is untouched.
 """
 
 import json
-from pathlib import Path
 import logging
 import time
+from pathlib import Path
 
 import pytest
 from django.conf import settings

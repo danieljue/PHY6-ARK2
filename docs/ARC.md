@@ -122,6 +122,39 @@ Measured on 2026-11-29, not assumed:
 | **T7d** | embeddings refresh: `phy6_embed` is 486,974 documents; a model change needs a plan, not a `_delete_by_query` | a re-embed of one channel changes only that channel's documents, and a query returns the same top hits before/after | compute time; never a bulk delete |
 | **T7e** | measured latency: p50/p95 for `/v2/words/` and `/v2/find/` at the real index size, recorded per release | the numbers are in the release note; a regression beyond 20% fails the release | none |
 
+## Measured leftovers, named honestly (2026-11-29)
+
+Three old features measured this week. None of them is a new project; each is recorded so the
+next reader does not have to re-derive it.
+
+**The upstream `/api/video/<id>/similar/` endpoint is live and unused by the shell.** Its exact
+query (`video/views.py`, `VideoSimilarView`): a `more_like_this` over `ta_video`, `size: 6`,
+fields `["tags", "title"]`, `like: {"_id": video_id}`, `min_term_freq: 1`,
+`max_query_terms: 25`. It is title/tags keyword relevance, not embedding similarity. The old SPA
+still calls it (the old video page's "similar videos" grid); the `/v2/` shell does not — T1b's hybrid
+ranking would be the replacement when it ships, but today nothing in the reading surface reads
+this route.
+
+**The word2vec download strategies are selectable and were not loadable.** The 25 topic
+strategies (`download/src/strategies/keyword.py`, `topics.py`) need gensim plus the ~1.6 GB
+`word2vec-google-news-300` vectors. Neither is in `requirements.txt` and no Dockerfile stage
+bakes the model, so in the shipped image selecting one raised `ModuleNotFoundError` on the first
+download. Fixed 2026-11-29 by a capability probe, not a deletion: `Strategy.available()`
+returns `(ready, reason)` with no imports beyond a `gensim` try, the settings picker marks an
+unavailable strategy `[unavailable] <desc>: <reason>`, and a stored `dl_order` naming one falls
+back to upstream FIFO with the reason logged. The strategy stays in the tree for the day a
+modern model is chosen; re-enabling is then an install + cache decision, not new code.
+
+**`phy6_embed` holds 486,974 documents against 238,456 in `ta_video` — 2.04×.** Every embed
+document is `kind="title"`, 1024 dims, cosine, HNSW+BBQ, ~2 GB. If the embedder had run once per
+video the counts would match; the ratio may be harmless (shorts/streams embedded from a
+different source document) or a duplicate-embedding bug (each title written twice). Nobody has
+checked, so it stays an open question with a read-only answer path:
+`deploy/ops/embed-coverage.sh` counts both indices and the distinct `youtube_id` cardinality
+per `kind` without writing anything. Until that ratio is explained to 1.0×, **T7d's
+"re-embed one channel" drill should assume the index over-counts and that a naive re-embed
+doubles the surplus.**
+
 ---
 
 ## What the competitor sweep actually left us

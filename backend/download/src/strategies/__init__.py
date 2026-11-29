@@ -5,7 +5,7 @@ time-based, type-based (shorts/streams), length-based, random and keyword/word2v
 ordering behind a single registry.
 
 Layout:
-    base       - Strategy ABC, Elasticsearch hit unwrapping
+    base       - Strategy ABC, Elasticsearch hit unwrapping, the available() probe
     fifo       - UpstreamFifo, the fallback order
     timestamp  - timestamp order, crossed with auto_start order
     published  - publish date order
