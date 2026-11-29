@@ -259,7 +259,12 @@ services:
       exec python backend_start.py'
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/"]
-      interval: 30s
+      # 5s, not 30s: docker's first probe runs one full interval after start, so redeploy
+      # spent ~28 of its 58 seconds watching a healthy container it could not yet see.
+      # The probe is a 5ms local curl, so 12 a minute costs nothing. retries and
+      # start_period are unchanged: this changes only how fast a healthy container is
+      # noticed, never how long a sick one is given.
+      interval: 5s
       timeout: 10s
       retries: 10
       start_period: 180s
@@ -344,7 +349,10 @@ services:
       # "celery inspect ping" from inside the worker proves the broker link and
       # the consumer are both alive - a running PID alone proves neither.
       test: ["CMD-SHELL", "celery -A task.celery inspect ping -d celery@$$HOSTNAME | grep -q pong"]
-      interval: 60s
+      # 15s, not 60s: same first-probe-latency problem, and the worker roll waits on this
+      # one. The probe is a real celery round trip (~2s), so this is not as free as the web
+      # check -- 15s keeps it to one probe every fifteen rather than every five.
+      interval: 15s
       timeout: 20s
       retries: 3
       start_period: 120s

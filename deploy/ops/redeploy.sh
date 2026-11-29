@@ -101,6 +101,19 @@ AFTER_SHA= PREV_SHA= LIVE_ID= IMAGE_ID= KEEP_TAG= BUILD_S=0 UP_S=0 MIG_HASH=
 
 say()  { printf '\n== %s\n' "$*"; }
 ok()   { printf '   ok   %s\n' "$*"; }
+# --- phase timings ----------------------------------------------------------
+# phase_start / phase_end <name>: every phase prints its own seconds, so a slow
+# deploy is a measurement and not a debate. T_TOTAL opens when the lock is taken.
+T_TOTAL=0 T_PHASE=0 PHASE_SUMMARY=''
+phase_start() { T_PHASE=$(date +%s); }
+phase_end()   {
+    _d=$(( $(date +%s) - T_PHASE ))
+    ok "$1: ${_d}s"
+    PHASE_SUMMARY="$PHASE_SUMMARY $1=${_d}s"
+}
+say_total()   {
+    printf '   phases:%s | total %ss\n' "$PHASE_SUMMARY" "$(( $(date +%s) - T_TOTAL ))"
+}
 warn() { printf '   WARN %s\n' "$*" >&2; }
 bad()  { printf '   FAIL %s\n' "$*" >&2; }
 die()  { bad "$*"; OUTCOME=${OUTCOME_OVERRIDE:-refused}; REASON="$*"; exit 1; }
@@ -279,9 +292,38 @@ verify_live() {
     say "verifying"
     FAIL=0
 
+    # The slow probes are independent of the fast ones: launch the two egress
+    # curls (network RTT each) and the celery inspect (multi-second) in the
+    # background FIRST, run the fast local checks while they fly, then `wait`
+    # and evaluate in the original order. Same probes, same verdicts, and the
+    # wall clock of the slowest probe instead of the sum of them all.
+    _CELERY_BG=0
+    if docker inspect -f '{{.State.Running}}' "$CT_WORKER" 2>/dev/null | grep -q true; then
+        _CELERY_BG=1
+        ( docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; \
+          echo $? >/tmp/phy6-celery.rc ) &
+    fi
+    for TIER in "$CT_WORKER" "$CT"; do
+        if docker inspect -f '{{.State.Running}}' "$TIER" 2>/dev/null | grep -q true; then
+            ( docker exec "$TIER" curl -sS -m 20 https://api.ipify.org 2>/dev/null | tr -d '\r\n ' ) \
+                >"/tmp/phy6-eg-$TIER" &
+        fi
+    done
+
     CODE=$(docker exec "$CT" curl -sS -m 15 -o /dev/null -w '%{http_code}' http://localhost:8000/api/health/ 2>/dev/null)
     if [ "$CODE" = 200 ]; then ok "api /health/ = 200"; else bad "api /health/ = ${CODE:-no answer}"; FAIL=1; fi
 
+    POT=$(docker exec "$CT" curl -sS -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4416/ping 2>/dev/null)
+    if [ "$POT" = 200 ]; then ok "po-token provider = 200"; else bad "po-token provider = ${POT:-no answer}"; FAIL=1; fi
+
+    # ES has xpack security on: an unauthenticated GET returns 401, which is not
+    # the same as "up". Authenticate with the password the app already holds in
+    # its env (ES_URL/ELASTIC_PASSWORD), and never echo it.
+    ESH=$(docker exec "$CT" sh -c 'curl -sS -m 15 -u "elastic:${ELASTIC_PASSWORD:-}" "$ES_URL/_cluster/health"' 2>/dev/null \
+          | tr -d ' ' | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')
+
+    # --- collect the parallel probes, in the original order and verdicts ----
+    wait    # every background probe (egress and celery alike) must be home first
     # Egress is checked on BOTH tiers. The web container is what the user sees, but
     # the worker is what talks to YouTube: a worker that lost its VPN namespace would
     # scrape from the home IP while a web-only probe reported ok.
@@ -295,13 +337,13 @@ verify_live() {
         if [ "$TIER_UP" != true ]; then
             if [ "$TIER" = "$CT_WORKER" ] && [ "$MODE" != worker ]; then
                 warn "egress ($TIER): not running - skipped (gate 9 starts it after this gate)"
-                continue
+            else
+                bad "egress ($TIER): not running"
+                FAIL=1
             fi
-            bad "egress ($TIER): not running"
-            FAIL=1
             continue
         fi
-        EG=$(docker exec "$TIER" curl -sS -m 20 https://api.ipify.org 2>/dev/null | tr -d '\r\n ')
+        EG=$(cat "/tmp/phy6-eg-$TIER" 2>/dev/null)
         if [ -z "$EG" ]; then
             bad "egress ($TIER): no answer (inconclusive - tunnel or IP service down)"
             FAIL=1
@@ -311,29 +353,30 @@ verify_live() {
         else
             ok "egress ($TIER) $EG (not the home IP)"
         fi
+        rm -f "/tmp/phy6-eg-$TIER"
     done
-
-    POT=$(docker exec "$CT" curl -sS -m 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:4416/ping 2>/dev/null)
-    if [ "$POT" = 200 ]; then ok "po-token provider = 200"; else bad "po-token provider = ${POT:-no answer}"; FAIL=1; fi
 
     # The worker lives in its own container, so ask it there. A web deploy must
     # not be judged on the worker's state: that coupling is exactly what the tier
     # split removed. Only a worker roll is held to this check.
-    if docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-celery.log 2>&1; then
-        ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
+    if [ "$_CELERY_BG" = 1 ]; then
+        if [ "$(cat /tmp/phy6-celery.rc 2>/dev/null)" = 0 ]; then
+            ok "celery worker answering ($(grep -c 'celery@' /tmp/phy6-celery.log | tr -d ' ') node)"
+        else
+            if [ "$MODE" = worker ]; then
+                bad "celery worker not answering"; FAIL=1
+            else
+                warn "celery worker ($CT_WORKER) not answering - downloads are stalled, web tier is NOT affected"
+            fi
+        fi
     else
         if [ "$MODE" = worker ]; then
-            bad "celery worker not answering"; FAIL=1
+            bad "celery worker ($CT_WORKER) not running"; FAIL=1
         else
-            warn "celery worker ($CT_WORKER) not answering - downloads are stalled, web tier is NOT affected"
+            warn "celery worker ($CT_WORKER) not running - downloads are stalled, web tier is NOT affected"
         fi
     fi
 
-    # ES has xpack security on: an unauthenticated GET returns 401, which is not
-    # the same as "up". Authenticate with the password the app already holds in
-    # its env (ES_URL/ELASTIC_PASSWORD), and never echo it.
-    ESH=$(docker exec "$CT" sh -c 'curl -sS -m 15 -u "elastic:${ELASTIC_PASSWORD:-}" "$ES_URL/_cluster/health"' 2>/dev/null \
-          | tr -d ' ' | sed -n 's/.*"status":"\([a-z]*\)".*/\1/p')
     case $ESH in
         green|yellow) ok "elasticsearch cluster: $ESH" ;;
         red)          bad "elasticsearch cluster: RED (search is broken)"; FAIL=1 ;;
@@ -479,6 +522,7 @@ take_lock() {
     fi
 }
 take_lock
+T_TOTAL=$(date +%s)
 
 # --- rolling the worker tier ----------------------------------------------
 # How many tasks is the worker ACTUALLY executing right now?
@@ -892,7 +936,9 @@ ok "layer cache hits: $(grep -c 'CACHED$' /tmp/phy6-redeploy-build.log 2>/dev/nu
 
 # The image now holds the new SPA, but /app/static is a host bind mount, so the
 # browser cannot see it until the host dir is refreshed.
+phase_start
 sync_frontend_from_image "$TAG" || die "frontend mirror failed - the browser would keep the old bundle"
+phase_end mirror
 
 # --- gate 4: preflight the NEW image without touching the live one --------
 # "It builds" is not "it imports". manage.py check loads every app, so a bad
@@ -904,21 +950,27 @@ if [ "$SKIP_PREFLIGHT" = 1 ]; then
 else
     say "preflight $AFTER_SHA (one-off container, live app untouched)"
     PF=/tmp/phy6-preflight.log
-    if ! docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" run --rm --no-deps --entrypoint python ta \
-            manage.py check >"$PF" 2>&1 </dev/null; then
-        bad "manage.py check FAILED - this image would not boot"
+    phase_start
+    # ONE one-off container for both halves: two `compose run`s cost two
+    # container starts per deploy. check first, then the plan; the
+    # PHY6_CHECK_OK marker tells a failed import apart from a failed plan read.
+    if ! docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" run --rm --no-deps --entrypoint sh ta \
+            -c 'python manage.py check && echo PHY6_CHECK_OK && python manage.py migrate --plan' \
+            >"$PF" 2>&1 </dev/null; then
+        if grep -q PHY6_CHECK_OK "$PF"; then
+            bad "migrate --plan could not run - refusing to guess"
+        else
+            bad "manage.py check FAILED - this image would not boot"
+        fi
         tail -20 "$PF" | noise | sed 's/^/        /' >&2
+        if grep -q PHY6_CHECK_OK "$PF"; then
+            die "preflight failed: migration plan unknown (live container untouched)"
+        fi
         die "preflight failed: image imports incorrectly (live container untouched)"
     fi
     ok "manage.py check clean"
-
-    PLAN=/tmp/phy6-migrate-plan.log
-    if ! docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" run --rm --no-deps --entrypoint python ta \
-            manage.py migrate --plan >"$PLAN" 2>&1 </dev/null; then
-        bad "migrate --plan could not run - refusing to guess"
-        tail -20 "$PLAN" | noise | sed 's/^/        /' >&2
-        die "preflight failed: migration plan unknown (live container untouched)"
-    fi
+    PLAN=$PF    # the plan now shares the log with the check output
+    phase_end preflight
     # Does this deploy carry schema changes? Gate 6 has to know: a snapshot failure is
     # survivable for a code-only deploy and fatal for one that will run migrations.
     SCHEMA_CHANGES=0
@@ -943,42 +995,39 @@ fi
 # already spent. After the tier split, celery runs in $CT_WORKER and is not
 # touched by `up -d --no-deps ta`, so an in-flight download no longer has any
 # say over whether a web fix ships. It is still worth knowing.
+# The ONE authoritative busy ask happens in gate 9 (worker_live_count), after
+# the recreate and WITH phantom filtering (prefetched-but-dead records). Asking
+# again here cost a second celery round trip per deploy and its unfiltered
+# answer was the LESS accurate of the two. BUSY stays a belt-and-suspenders
+# variable for gate 9's elif; nothing else reads it.
 BUSY=0
-if docker exec "$CT_WORKER" timeout 40 celery -A task.celery inspect active >/tmp/phy6-busy.log 2>&1; then
-    if grep -q '{' /tmp/phy6-busy.log; then
-        BUSY=1
-        warn "worker has a task in flight - it keeps running; this deploy only recreates $CT"
-    else
-        ok "worker idle"
-    fi
-else
-    warn "could not ask the worker (down or mid-restart) - continuing"
-fi
 
 # --- gate 6: snapshot the DB, cross-pool ----------------------------------
 # The DB is sqlite at /cache/db.sqlite3 on the tank pool. A snapshot of it is
 # ~200KB and lands on tank, a different pool, so a tank problem cannot take
 # the only copy of the subscriptions, playlists and settings with it. Uses
 # sqlite's own backup API, which is consistent even while celery writes.
+phase_start
 MIG_HASH=$(mig_hash_live)
 [ -n "$MIG_HASH" ] && ok "migration set before: $MIG_HASH"
 mkdir -p "$BK_DIR" 2>/dev/null
-if docker exec "$CT" python -c "import sqlite3
+# docker cp from the container's tmpfs /tmp FAILS on ARK2 (2026-11-29, docker
+# 28.3.1: "Could not find the file /tmp/db.snap" while the same path is visible
+# to docker exec, and /cache copies fine) -- so the cp-based snapshot silently
+# stopped landing on tank. Stream the backup over `docker exec` stdout instead:
+# byte-identical (sha-verified before adoption), and the integrity marker rides
+# on stderr so stdout stays pure file bytes.
+BK="$BK_DIR/db.sqlite3.$(date -u +%Y%m%dT%H%M%SZ)@$AFTER_SHA"
+if docker exec "$CT" python -c "import sqlite3,sys
 s=sqlite3.connect('/cache/db.sqlite3'); d=sqlite3.connect('/tmp/db.snap')
 s.backup(d); d.close()
-print(sqlite3.connect('/tmp/db.snap').execute('pragma integrity_check').fetchone()[0])" 2>/dev/null | grep -q ok; then
-    BK="$BK_DIR/db.sqlite3.$(date -u +%Y%m%dT%H%M%SZ)@$AFTER_SHA"
-    if docker cp "$CT:/tmp/db.snap" "$BK" >/dev/null 2>&1; then
-        docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
-        ok "db snapshot: $(basename "$BK") ($(($(stat -c %s "$BK" 2>/dev/null || echo 0) / 1024))KB, integrity ok)"
-    else
-        docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
-        if [ "${SCHEMA_CHANGES:-0}" = 1 ]; then
-            die "the db snapshot was built but could not be copied to $BK_DIR -- refusing to migrate without a backup"
-        fi
-        warn "could not copy the db snapshot into $BK_DIR"
-    fi
+print(sqlite3.connect('/tmp/db.snap').execute('pragma integrity_check').fetchone()[0], file=sys.stderr)
+sys.stdout.buffer.write(open('/tmp/db.snap','rb').read())" 2>/tmp/phy6-snap.err >"$BK" \
+   && grep -q ok /tmp/phy6-snap.err && [ -s "$BK" ]; then
+    docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
+    ok "db snapshot: $(basename "$BK") ($(($(stat -c %s "$BK" 2>/dev/null || echo 0) / 1024))KB, integrity ok)"
 else
+    rm -f "$BK"    # a partial stream must never look like a snapshot
     docker exec "$CT" rm -f /tmp/db.snap 2>/dev/null
     # A --schema-ok run has been told "a db snapshot is taken first". If it was not, the
     # recreate below advances the live schema with no way back, so this is a refusal and
@@ -988,16 +1037,19 @@ else
     fi
     warn "db snapshot failed (continuing: no migration plan was approved, so nothing modifies the DB)"
 fi
+phase_end snapshot
 
 # --- gate 7: recreate only the app ---------------------------------------
 # --no-deps because the VPN namespace, ES and redis are healthy and must not be
 # bounced; ta shares the VPN container's netns, which survives on its own.
 say "recreating $CT"
+phase_start
 T2=$(date +%s)
 OUTCOME_OVERRIDE=recreate_failed
 docker compose -f "$COMPOSE" --env-file "$STACK_DIR/.env" up -d --force-recreate --no-deps ta >/tmp/phy6-redeploy-up.log 2>&1 \
     || die "compose recreate failed - see /tmp/phy6-redeploy-up.log"
 unset OUTCOME_OVERRIDE
+phase_end recreate
 
 STATUS=unknown
 i=0
@@ -1058,6 +1110,7 @@ if [ "$STATUS" != healthy ]; then
     die "unhealthy and no previous image to roll back to"
 fi
 ok "healthy in ${UP_S}s"
+PHASE_SUMMARY="$PHASE_SUMMARY health=${UP_S}s"
 
 # --- gate 8: prove it still works ----------------------------------------
 # "Healthy" only means the healthcheck passed. These are the five things that
@@ -1065,7 +1118,9 @@ ok "healthy in ${UP_S}s"
 # the celery worker, and the search cluster. Runs on the rollback path too - a
 # rollback that is merely "healthy" has not been shown to work either.
 if [ "$VERIFY" = 1 ]; then
+    phase_start
     verify_live
+    phase_end verify
 fi
 
 MIG_AFTER=$(mig_hash_live)
@@ -1077,6 +1132,7 @@ MIG_AFTER=$(mig_hash_live)
 # this deploy on the queue's state. Worker code only changes when a commit
 # touches task/ or the download path, so if the queue is idle, roll it now and
 # leave one command meaning "everything is current".
+phase_start
 WORKER_ID=$(docker inspect -f '{{.Image}}' "$CT_WORKER" 2>/dev/null || echo '')
 if [ "$WORKER_ID" = "$IMAGE_ID" ]; then
     ok "worker tier already on this image"
@@ -1104,8 +1160,10 @@ fi
 OUTCOME=ok
 REASON="deployed $AFTER_SHA"
 [ -n "${FAILWORKER:-}" ] && REASON="deployed $AFTER_SHA (worker tier roll failed - web tier is fine)"
+phase_end worker
 say "done"
 printf '   build %ss + recreate %ss = %ss total\n' "$BUILD_S" "$UP_S" "$((BUILD_S + UP_S))"
+say_total
 printf '   deployed %s (%s) as %s\n' "$AFTER_SHA" "$BRANCH" "$IMAGE_ID"
 [ -n "$MIG_HASH" ] && printf '   migrations %s\n' "$MIG_HASH"
 printf '   rollback: %s --rollback%s\n' "$ME" "${KEEP_TAG:+ $KEEP_TAG}"

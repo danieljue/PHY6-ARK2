@@ -1,20 +1,30 @@
 # multi stage to build tube archivist
 # build python wheel, download and extract ffmpeg, copy into final image
+# syntax=docker/dockerfile:1
+
+# SPA stages are conditional: default 1 keeps building the React bundle until
+# cutover. At cutover pass --build-arg BUILD_SPA=0 (or flip the default): the
+# npm/vite work becomes a no-op while the stages and every COPY --from target
+# still exist, so the one-line change is the only cutover edit needed.
+ARG BUILD_SPA=1
 
 FROM node:24.22.1-alpine AS npm-builder
+ARG BUILD_SPA
 COPY frontend/package.json frontend/package-lock.json /
-RUN npm i
+RUN --mount=type=cache,target=/root/.npm \
+    if [ "$BUILD_SPA" = "1" ]; then \
+        npm ci --no-audit --no-fund; \
+    else \
+        mkdir -p /node_modules /frontend/dist && touch /frontend/dist/.spa-skip; \
+    fi
 
 FROM node:24.22.1-alpine AS node-builder
-
-# RUN npm config set registry https://registry.npmjs.org/
-
+ARG BUILD_SPA
 COPY --from=npm-builder ./node_modules /frontend/node_modules
 COPY ./frontend /frontend
 WORKDIR /frontend
-
-RUN npm run build:deploy
-
+RUN if [ "$BUILD_SPA" = "1" ]; then npm run build:deploy; \
+    else mkdir -p dist && touch dist/.spa-skip; fi
 WORKDIR /
 
 # Update pip's bundled trust store for all Python stages
@@ -40,9 +50,10 @@ COPY ./backend/requirements.txt /requirements.txt
 ENV VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:$PATH"
 
-RUN python -m venv "$VIRTUAL_ENV" \
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m venv "$VIRTUAL_ENV" \
     && pip install --no-cache-dir --upgrade 'pip>=26.2.2' \
-    && pip install --no-cache-dir -r /requirements.txt
+    && pip install -r /requirements.txt
 
 # build ffmpeg
 FROM python-base AS ffmpeg-builder

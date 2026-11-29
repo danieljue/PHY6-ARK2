@@ -26,3 +26,20 @@ assets/*
 
 # for local testing only
 testing.sh
+
+# Build outputs and local-only state that must never feed a COPY cache key.
+# frontend/dist is an OUTPUT of the spa stage; shipping it in the context made
+# every fresh checkout / stale-dist build bust COPY ./frontend and force a
+# pointless full vite rebuild.
+frontend/dist
+db.sqlite3
+db.sqlite3-journal
+*.log
+
+# Local tooling, docs and CI the image never uses
+.github/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+docs/
+*.md
