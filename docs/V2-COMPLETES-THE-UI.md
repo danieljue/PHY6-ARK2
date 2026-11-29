@@ -14,7 +14,7 @@ not from memory of how this project "usually" behaves.
 
 | | legacy SPA | `/v2/` shell |
 |---|---|---|
-| shipped JS | `index.js` **527 KB raw / 154 KB gz** | none |
+| shipped JS | `index.js` **527 KB raw / 154 KB gz** | **0 JS files** (`find backend/ui/static -name '*.js'`), no `<script>` in any template |
 | shipped CSS | `index.css` **24 KB / 5 KB gz** | `ui/ui.css` **14.5 KB** + a 563 B theme file that is served **from the SPA's `dist`** (`/css/dark.css`) |
 | deploy payload | `dist/` **4.0 MB raw**, including a **2.5 MB source map** that is published | templates, tens of KB |
 | page weight | 159 KB gz of JS+CSS before first paint | **2.0–4.9 KB gz per page**, six pages total 21,075 B |
@@ -93,6 +93,26 @@ every `/v2/` page unstyled.
    by fixed-width tables.
 8. **Errors** — 404 vs 500 vs "index down" are different sentences, not one error page.
 
+### The player: what native controls cover, and the two exceptions
+
+The video page is `<video controls preload="metadata">` with a native `<track>`, and resume is the
+media fragment `#t=<second>` against the ranged `/media/stream/` URL. That means play/pause, seek,
+volume, fullscreen, caption toggling, keyboard (space, arrows, `f`, `m`) and PiP are the browser's
+job — no script is involved, and none is needed.
+
+Two things are genuinely client-side today:
+
+- **Watch-progress write-back.** The SPA POSTs `/api/video/<id>/progress/` on `timeupdate`. The
+  server never observes playback, so retiring the SPA without a replacement silently freezes
+  continue-watching. Budget: ~15 lines — throttled `timeupdate` → `fetch` every ~10 s, plus
+  `navigator.sendBeacon` on `pagehide`. The endpoint already exists; this is not new backend work.
+- **SponsorBlock segments.** Present in this fork. Either server-render the segments as `#t=` links
+  (zero JS, and closer to this archive's thesis than an overlay), or keep a small marker script.
+
+Nice-to-haves that are lost and not worth a script: playback-speed menu (native in Chrome/Edge,
+missing in Safari), autoplay-next, mini-player, theatre mode, hotkeys beyond the native set.
+
+
 ---
 
 ## 4. Pros / cons matrix
@@ -106,6 +126,7 @@ every `/v2/` page unstyled.
 | **release friction** | pre-commit runs eslint/prettier over 205 TS files; it has repeatedly blocked publishes (last cause: flat-config `ignores: ['dist']` rewrote build output) | hooks are black/flake8/isort only | measurable: the two publish failures this week were both node-side |
 | **maintenance surface** | 205 TS files + Django | Django only, but ~20 more templates | net simplification, not a free lunch |
 | **live update** | polling | polling | parity, no loss |
+| **video player** | custom player + sponsorblock overlay, 154 KB of JS shipped to show it | native `<video controls>` + `#t=` fragment, no script | **one exception:** watch-progress needs ~15 lines; sponsorblock is either a `#t=` list or a small script |
 | **rich widgets** | none used (no dnd/charts/editor) | n/a | nothing to lose — verified by grep |
 | **mobile** | responsive React | must be designed: CSS grid/container queries, 360 px baseline | real work; test suite must include a narrow viewport |
 | **text/e-ink/old browsers** | needs JS, breaks without it | **works with no JS at all** | v2 wins outright |
@@ -168,8 +189,11 @@ token pattern. Logout from every page.
 sentence when the stack is in read-only mode.
 
 ### P3 — Live and polish
-Polling policy per screen (queue, status, transcribe, logs), bulk-action progress, keyboard
-shortcuts where they earn their keep, print stylesheet for the video page.
+**Playback telemetry:** the ~15-line progress heartbeat (throttled `timeupdate` → POST,
+`sendBeacon` on `pagehide`) so continue-watching survives the SPA. Decide sponsorblock: `#t=`
+list or marker script. Then: polling policy per screen (queue, status, transcribe, logs),
+bulk-action progress, keyboard shortcuts where they earn their keep, print stylesheet for the
+video page.
 **Done when:** a download triggered from the UI is visible progressing on `/v2/queue/` without a
 manual reload, and the page cost stays inside budget.
 
