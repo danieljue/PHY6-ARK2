@@ -1,10 +1,11 @@
-"""Download now, per row, and filters as link chips.
+"""Download now, per row, and filters as submit-on-change selects.
 
 The POST is asked the questions a state change deserves: does it start exactly the
 sanctioned mechanism, does it refuse when read-only, does it tell the truth about a run
 already in flight, does a reload re-post it, and does an id the queue does not have get
-a named refusal. The chips are asked whether one click carries every other filter and
-whether the page shows which one is on.
+a named refusal. The dropdowns are asked whether they carry the current value, whether
+the current value is marked, and whether the no-JS path (the Apply button, the row's
+own button) is still a real form the browser can submit.
 """
 
 import sys
@@ -362,47 +363,64 @@ def test_the_buttons_carry_the_operators_filters(client, staff, stubbed):
     assert 'name="qs" value="filter=pending&amp;q=lathe&amp;sort=title"' in body
 
 
-def test_filters_are_chips_not_selects(client, staff, stubbed):
+def test_filters_are_selects_that_submit_on_change(client, staff, stubbed):
+    """One dropdown per control, on a form the script auto-submits on change."""
     client.force_login(staff)
 
     body = client.get("/v2/queue/?filter=pending&sort=title&error=1").content.decode()
 
-    assert "<select" not in body
-    assert 'aria-current="true"' in body
-    assert "aria-current" not in body.split('aria-current="true"')[0]
+    for name in ("filter", "sort", "error"):
+        assert f'name="{name}"' in body
+    assert "data-autosubmit" in body
 
 
-def test_a_chip_carries_every_other_param_unchanged(client, staff, stubbed):
+def test_the_current_value_is_the_selected_option(client, staff, stubbed):
     client.force_login(staff)
 
-    body = client.get(
-        "/v2/queue/?filter=pending&q=lathe&sort=title&error=1&page=2&size=25"
-    ).content.decode()
+    body = client.get("/v2/queue/?filter=pending&sort=title&error=1").content.decode()
 
-    # the status chips each keep q, sort, error, page and size
-    assert "filter=ignore&amp;q=lathe&amp;sort=title" in body
-    assert "sort=title&amp;error=1&amp;page=2&amp;size=25" in body
-    # and the sort chips keep filter, q, error, page and size
-    assert "filter=pending&amp;q=lathe&amp;sort=channel" in body
-    assert "sort=channel&amp;error=1&amp;page=2&amp;size=25" in body
-
-
-def test_the_active_chip_is_marked_and_the_others_are_not(client, staff, stubbed):
-    client.force_login(staff)
-
-    body = client.get("/v2/queue/?filter=pending&q=lathe").content.decode()
-
-    assert 'class="badge on" aria-current="true"' in body
-    assert '/v2/queue/?filter=ignore&amp;q=lathe" class="badge"' in body
+    assert '<option value="pending" selected>pending</option>' in body
+    assert '<option value="title" selected>title</option>' in body
+    assert '<option value="1" selected>with errors</option>' in body
+    # and no group marks two options at once
+    for name in ("filter", "sort", "error"):
+        segment = body.split(f'name="{name}"', 1)[1].split("</select>", 1)[0]
+        assert segment.count("selected") == 1
 
 
-def test_zero_script_tags(client, staff, stubbed):
+def test_the_options_carry_the_values_the_view_parses(client, staff, stubbed):
     client.force_login(staff)
 
     body = client.get("/v2/queue/").content.decode()
 
-    assert "<script" not in body
-    assert "onchange" not in body
+    assert '<option value="" selected>all</option>' in body
+    assert ">pending</option>" in body
+    assert ">ignored</option>" in body
+    assert ">with errors</option>" in body
+    assert ">clean only</option>" in body
+
+
+def test_the_form_is_a_real_form_so_no_script_still_filters(client, staff, stubbed):
+    """With scripting off, Apply still submits the same GET form, selects included."""
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    form = body.split('class="filters"')[1]
+    assert 'method="get"' in form.split("<form ")[0]
+    assert '<button type="submit">Apply</button>' in form.split("</form>")[0]
+
+
+def test_the_script_is_the_shell_s_one_script(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert body.count("<script") == 1
+    assert "ui/enhance.js" in body
+    assert (
+        "onchange" not in body
+    )  # the behaviour is an addEventListener, not an attribute
 
 
 def test_no_template_comment_leaks_onto_the_page(client, staff, stubbed):
@@ -415,11 +433,11 @@ def test_no_template_comment_leaks_onto_the_page(client, staff, stubbed):
     assert "{%" not in body
 
 
-def test_the_chips_are_anchors_so_they_are_visible(client, staff, stubbed):
-    """The option that was hidden behind a closed dropdown is now a visible link."""
+def test_the_row_s_button_is_still_a_button(client, staff, stubbed):
+    """Download now is one action, not one option of many: it stays a plain button."""
     client.force_login(staff)
 
     body = client.get("/v2/queue/").content.decode()
 
-    for label in (">all<", ">pending<", ">ignored<", ">title<", ">with errors<"):
+    for label in (">all<", ">pending<", ">title<", ">with errors<"):
         assert label in body

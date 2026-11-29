@@ -62,7 +62,11 @@ CEILINGS = {
     # measured 2,337 bytes and 3 reads; the row action added a form per row (a POST button,
     # a hidden querystring field and a CSRF token), and the filter selects became anchor
     # chips, so the page carries more markup for the same rows.
-    "queue": {"gzip": 2_900, "reads": 3},
+    # measured 2,957 after the filter chips became submit-on-change selects (the operator's
+    # ask: one dropdown per control, refreshed on change): the selects and their aria
+    # labels plus the one shared script tag (ui/enhance.js) the behaviour needs. The
+    # chips' per-option URLs are gone, so the growth is the script link, not options.
+    "queue": {"gzip": 3_100, "reads": 3},
     # measured 3,057 bytes and 1 read
     "find": {"gzip": 3_300, "reads": 1},
     # measured 2,378 bytes and 1 read, then 2,894 after the "Needs a transcript" column:
@@ -506,7 +510,7 @@ def test_a_page_stays_under_its_own_gzip_ceiling(rendered, page):
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_only_the_watch_page_carries_a_script(rendered, page):
+def test_only_the_pages_that_need_one_carry_a_script(rendered, page):
     """The response is the page; the single exception is the progress heartbeat.
 
     Playback needs no code -- the player is the browser's. What the SPA did that a document
@@ -517,6 +521,14 @@ def test_only_the_watch_page_carries_a_script(rendered, page):
     text = body.decode()
 
     if page == "video":
+        assert text.count("<script") == 1
+        assert "ui/enhance.js" in text
+        return
+
+    if page == "queue":
+        # The queue's filters are submit-on-change selects now (the operator's ask:
+        # one dropdown per control, refreshed on change), so the page links the one
+        # shared script; nothing else on it is scripted.
         assert text.count("<script") == 1
         assert "ui/enhance.js" in text
         return

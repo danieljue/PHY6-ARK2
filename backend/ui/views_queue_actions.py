@@ -50,28 +50,19 @@ ERROR_OPTIONS = (("", "any"), ("1", "with errors"), ("0", "clean only"))
 
 
 def chip_list(params: dict, key: str, options) -> list[dict]:
-    """One anchor per option: the current query string with that one key replaced.
+    """One entry per option, with the current one marked.
 
-    The arithmetic lives here, in Python, because a template that builds query strings
-    cannot be tested and the operator's complaint was exactly the un-testable screen.
-    The active option carries `aria-current` so a screen reader and a stylesheet can both
-    find it without JavaScript.
+    The queue renders these as <option> elements inside a submit-on-change <select>,
+    so a value is all the template needs. The choice still lives here, in Python,
+    because a template that does filter arithmetic cannot be tested and the operator's
+    complaint was exactly the un-testable screen. `on` marks the current value, which
+    the template turns into `selected`.
     """
-    base = reverse("ui:queue")
     current = str(params.get(key) or "")
-    chips = []
-    for value, label in options:
-        value = str(value)
-        qs = _query_string(params, **{key: value})
-        chips.append(
-            {
-                "value": value,
-                "label": label,
-                "url": f"{base}?{qs}" if qs else base,
-                "on": current == value,
-            }
-        )
-    return chips
+    return [
+        {"value": str(value), "label": label, "on": current == str(value)}
+        for value, label in options
+    ]
 
 
 def download_action_url(video_id: str) -> str:

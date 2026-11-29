@@ -1,6 +1,6 @@
 {% extends "ui/base.html" %}
 
-{% load queue_chips %}
+{% load queue_chips static %}
 
 {% block title %}Queue{% endblock %}
 
@@ -17,32 +17,35 @@
   {% if error_message %}<p class="notice bad">{{ error_message }}</p>{% endif %}
 
   {% comment %}
-    The filters are link chips, not selects: one anchor per option, carrying the same
-    query string with that one parameter replaced, the current one marked as current.
-    One click applies the change, with no Apply and no JavaScript. The query strings are
-    built in ui.views_queue_actions, not here -- a template that does querystring
-    arithmetic cannot be tested. The text input keeps its Apply button, because typing
-    needs an explicit submit.
+    The filters are selects, not per-value buttons: one dropdown per control, and the
+    form submits itself on change (the shell's script, invited by data-autosubmit).
+    The option lists are built in ui.views_queue_actions, not here -- a template that
+    does filter arithmetic cannot be tested. With scripting off the Apply button
+    submits the form, so every dropdown still works; the text input needs that button
+    anyway, because typing needs an explicit submit.
   {% endcomment %}
-  <form class="filters" method="get" action="{% url 'ui:queue' %}">
+  <form class="filters" method="get" action="{% url 'ui:queue' %}" data-autosubmit>
     <label>
       <span>Search</span>
       <input type="search" name="q" value="{{ params.q }}" placeholder="title, channel, or title:word" />
     </label>
     <span class="fgroup">
-      <span>Status</span>
-      {% filter_chips params as status_chips %}
-      {% for chip in status_chips %}<a href="{{ chip.url }}" class="badge{% if chip.on %} on{% endif %}"{% if chip.on %} aria-current="true"{% endif %}>{{ chip.label }}</a>{% endfor %}
+      {% filter_chips params as status_opts %}
+      <select name="filter" aria-label="Status">
+        {% for opt in status_opts %}<option value="{{ opt.value }}"{% if opt.on %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+      </select>
     </span>
     <span class="fgroup">
-      <span>Sort</span>
-      {% sort_chips params as sort_chips %}
-      {% for chip in sort_chips %}<a href="{{ chip.url }}" class="badge{% if chip.on %} on{% endif %}"{% if chip.on %} aria-current="true"{% endif %}>{{ chip.label }}</a>{% endfor %}
+      {% sort_chips params as sort_opts %}
+      <select name="sort" aria-label="Sort">
+        {% for opt in sort_opts %}<option value="{{ opt.value }}"{% if opt.on %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+      </select>
     </span>
     <span class="fgroup">
-      <span>Errors</span>
-      {% error_chips params as errors_chips %}
-      {% for chip in errors_chips %}<a href="{{ chip.url }}" class="badge{% if chip.on %} on{% endif %}"{% if chip.on %} aria-current="true"{% endif %}>{{ chip.label }}</a>{% endfor %}
+      {% error_chips params as errors_opts %}
+      <select name="error" aria-label="Errors">
+        {% for opt in errors_opts %}<option value="{{ opt.value }}"{% if opt.on %} selected{% endif %}>{{ opt.label }}</option>{% endfor %}
+      </select>
     </span>
     <button type="submit">Apply</button>
     {% if self_qs %}<a class="clear" href="{% url 'ui:queue' %}">Clear</a>{% endif %}
@@ -61,6 +64,13 @@
       {% else %}<span class="off">next →</span>{% endif %}
     </nav>
   {% endif %}
+
+  {% comment %}
+    The shell's only script, loaded on the two pages that need it (here for the
+    filters' data-autosubmit selects). It is inert unless an element carries the
+    data- attribute, so pages that do not want a behaviour cannot get it.
+  {% endcomment %}
+  <script type="module" src="{% static 'ui/enhance.js' %}"></script>
 {% endblock %}
 
 {% block rail %}

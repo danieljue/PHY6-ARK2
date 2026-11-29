@@ -10,6 +10,9 @@
  *      are server-rendered; the script never builds one.
  *   3. DESTRUCTIVE CONFIRM. <form data-confirm="sentence"> asks with the browser's own
  *      confirm() before submitting. No library, no modal.
+ *   4. AUTOSUBMIT. A <select> inside <form data-autosubmit> submits its form on change,
+ *      so a dropdown applies itself the way the chips it replaced did with one click.
+ *      The form is a real form: with scripting off it still has its submit button.
  *
  * Four rules hold this to being a script and not a framework: no build (loaded as written);
  * no state, no rendering (every URL, token and id comes from the DOM the server rendered;
@@ -99,4 +102,12 @@
       if (!window.confirm(form.dataset.confirm)) event.preventDefault();
     });
   });
+
+  /* ---- 4. autosubmit ---------------------------------------------------- */
+  function autoSubmit(scope) {
+    scope.querySelectorAll("form[data-autosubmit] select").forEach((select) => {
+      select.addEventListener("change", () => select.form.submit());
+    });
+  }
+  autoSubmit(document);
 })();

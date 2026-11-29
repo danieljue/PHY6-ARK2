@@ -5,15 +5,18 @@
 
   {% comment %}
     A form, not a fetch: it works with scripting off, carries the CSRF token Django
-    already issued, and redirects so a reload cannot re-submit it.
+    already issued, and redirects so a reload cannot re-submit it. The switch is a
+    select, like the page's other per-value controls: with the script loaded it submits
+    on change; without it, the Apply button does.
   {% endcomment %}
   {% if can_flip %}
-    <form method="post" action="{% url 'ui:queue_auto' %}">
+    <form method="post" action="{% url 'ui:queue_auto' %}" data-autosubmit>
       {% csrf_token %}
-      <input type="hidden" name="enabled" value="{% if auto_enabled %}off{% else %}on{% endif %}" />
-      <button type="submit" class="switch">
-        {% if auto_enabled %}Turn off{% else %}Turn on{% endif %}
-      </button>
+      <select id="auto-switch" name="enabled" aria-label="Automatic downloads">
+        <option value="on"{% if auto_enabled %} selected{% endif %}>on</option>
+        <option value="off"{% if not auto_enabled %} selected{% endif %}>off</option>
+      </select>
+      <noscript><button type="submit" class="switch">Apply</button></noscript>
     </form>
   {% endif %}
 

@@ -111,8 +111,10 @@ def test_a_row_is_rendered_by_the_server(client, staff, stubbed):
     assert "55m 21s" in body  # the duration filter, not the raw 3321
     assert "412" in body  # the rail's count
     assert "dQw4w9WgXcQ" in body  # the row links to the watch page
-    # No script tags at all: the page is the response.
-    assert "<script" not in body
+    # One script: the shell's shared enhance.js, for the filters' submit-on-change
+    # selects. It is inert without its data- attributes; nothing else is scripted.
+    assert body.count("<script") == 1
+    assert "ui/enhance.js" in body
 
 
 def test_the_filters_in_the_address_are_the_filters_that_are_asked(
