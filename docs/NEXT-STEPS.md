@@ -256,7 +256,7 @@ attention, not indifference.
 | #423 (closed, 25 comments) | can't seek forward or back | ranged `/media/stream/` verified: `Range: bytes=0-1023` → **206**, `Content-Range: 0-1023/533253330`, plus `#t=` media fragments so a citation seeks with no script |
 | #891 (closed 2025-03-27, 7 reactions) | add delete + ignore in the migrated UI | the gate previews, mints a 10-minute token, and audits each attempt — verified live: four attempts, four audit lines (`refused`, `refused`, `confirmed`, `done`) now naming the operator |
 | #167 (closed) | when there are no videos, say so | every screen has an empty state with its own wording; `find` prints "Nothing in the archive matched" |
-| #1058 / #1012 (closed) | search results render in a font that works / language code mix-up | the shell defines `--shell-font` explicitly after finding `--main-font` is a *colour*; a stylesheet test pins it |
+| #1058 (closed) | search results render in a font that works | the shell defines `--shell-font` explicitly after finding `--main-font` is a *colour*; a stylesheet test pins it. **Not** answered: #1012 (subtitle language codes mixed up in search examples) — that one is ours to check on `said`'s `?lang=` |
 | #898 (closed) | keyboard controls broke | nothing to break: the shell ships zero `<script>` tags on every page measured |
 
 ### Answerable in an afternoon, and worth an afternoon
