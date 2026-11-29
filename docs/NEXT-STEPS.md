@@ -1,5 +1,8 @@
 # What comes next
 
+The long view lives in `docs/ARC.md` (seven MECE tracks, T1 READ … T7 SCALE). This page is the
+short horizon: the next few packages, in the order their blast radius allows.
+
 Written 2026-11-29, after five screens went live at `/v2/` (image `22df712a`). Every item below
 carries the command that proves it is finished, because "done" that nobody can check is a
 claim, not a state.
