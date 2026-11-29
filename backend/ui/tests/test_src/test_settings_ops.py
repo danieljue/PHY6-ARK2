@@ -25,9 +25,9 @@ from django.conf import settings
 from django.test import Client
 from django.urls import include, path, reverse
 from ui import urls as ui_urls
+from ui import views_settings_ops
 from ui.src import apprise as apprise_config
 from ui.src import seatbelt
-from ui import views_settings_ops
 
 pytestmark = pytest.mark.django_db
 

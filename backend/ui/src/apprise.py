@@ -23,10 +23,9 @@ from __future__ import annotations
 
 import logging
 import re
-
-import apprise
 from datetime import datetime
 
+import apprise
 from appsettings.src.config import AppConfig
 from common.src.es_connect import ElasticWrap
 

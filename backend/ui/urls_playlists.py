@@ -13,7 +13,7 @@ does not create, rename, reorder or delete them.
 """
 
 from django.urls import path
-from ui.views_playlists import PlaylistView, PlaylistsView
+from ui.views_playlists import PlaylistsView, PlaylistView
 
 urlpatterns = [
     path("", PlaylistsView.as_view(), name="playlists"),

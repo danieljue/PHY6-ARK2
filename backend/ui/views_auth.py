@@ -27,9 +27,11 @@ from __future__ import annotations
 
 import logging
 
-from django.contrib import messages
-from django.contrib.auth import authenticate, login as sign_in, logout as sign_out
 from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import authenticate
+from django.contrib.auth import login as sign_in
+from django.contrib.auth import logout as sign_out
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme

@@ -113,15 +113,15 @@ trap cleanup EXIT
 # into a disposable image derived from the app image.
 if ! ssh "$SSH_HOST" "$DK image inspect '$GATE_IMAGE' >/dev/null 2>&1"; then
     echo "gate: building $GATE_IMAGE once (test tooling on top of $IMAGE)"
-    printf 'FROM %s\nRUN pip install --no-cache-dir pytest pytest-django pytest-xdist "black==26.10.1" flake8\n' \
+    printf 'FROM %s\nRUN pip install --no-cache-dir pytest pytest-django pytest-xdist "black==26.10.1" flake8 "isort==9.0.2"\n' \
         "$IMAGE" | ssh "$SSH_HOST" "$DK build -q -t '$GATE_IMAGE' -" >/dev/null || {
         echo "gate: could not build $GATE_IMAGE" >&2
         exit 3
     }
-elif ! ssh "$SSH_HOST" "$DK run --rm '$GATE_IMAGE' python -c 'import xdist' >/dev/null 2>&1"; then
-    # Image exists but predates pytest-xdist: rebuild it on top, same recipe.
-    echo "gate: rebuilding $GATE_IMAGE to add pytest-xdist"
-    printf 'FROM %s\nRUN pip install --no-cache-dir pytest pytest-django pytest-xdist "black==26.10.1" flake8\n' \
+elif ! ssh "$SSH_HOST" "$DK run --rm '$GATE_IMAGE' python -c 'import xdist, isort' >/dev/null 2>&1"; then
+    # Image exists but predates pytest-xdist or isort: rebuild it on top, same recipe.
+    echo "gate: rebuilding $GATE_IMAGE (its test toolchain is out of date)"
+    printf 'FROM %s\nRUN pip install --no-cache-dir pytest pytest-django pytest-xdist "black==26.10.1" flake8 "isort==9.0.2"\n' \
         "$IMAGE" | ssh "$SSH_HOST" "$DK build -q -t '$GATE_IMAGE' -" >/dev/null || {
         echo "gate: could not rebuild $GATE_IMAGE" >&2
         exit 3
@@ -158,8 +158,8 @@ fi
 # serial. The mode is printed either way. The import check runs remotely and its dollars
 # are escaped, so it is the CONTAINER's python that answers, never the local one.
 #
-# Exit status: pytest/black/flake8 each run to a file first, so the pipe into tail cannot
-# eat the exit code (dash has no PIPESTATUS). The gate fails if any of the three did.
+# Exit status: pytest/black/flake8/isort each run to a file first, so the pipe into tail
+# cannot eat the exit code (dash has no PIPESTATUS). The gate fails if any of them did.
 ssh "$SSH_HOST" "$DK run --rm --user '$RUN_UID:$RUN_GID' \
   --tmpfs /tmp:rw,size=512m \
   -e HOME=/tmp -e TMPDIR=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
@@ -187,10 +187,16 @@ ssh "$SSH_HOST" "$DK run --rm --user '$RUN_UID:$RUN_GID' \
     FL_EXIT=\$?
     cat /tmp/flake8.out
     echo \"flake8 exit: \$FL_EXIT\"
-    if [ \$PY_EXIT -eq 0 ] && [ \$BK_EXIT -eq 0 ] && [ \$FL_EXIT -eq 0 ]; then
+    # isort runs in the publish hooks but was missing here, so import order could pass this
+    # gate and fail publish -- the exact surprise a gate exists to prevent.
+    isort --check-only --profile black -l 88 $LINT > /tmp/isort.out 2>&1
+    IS_EXIT=\$?
+    cat /tmp/isort.out
+    echo \"isort exit: \$IS_EXIT\"
+    if [ \$PY_EXIT -eq 0 ] && [ \$BK_EXIT -eq 0 ] && [ \$FL_EXIT -eq 0 ] && [ \$IS_EXIT -eq 0 ]; then
         echo \"gate: PASS\"
     else
-        echo \"gate: FAIL (pytest=\$PY_EXIT black=\$BK_EXIT flake8=\$FL_EXIT)\"
+        echo \"gate: FAIL (pytest=\$PY_EXIT black=\$BK_EXIT flake8=\$FL_EXIT isort=\$IS_EXIT)\"
         exit 1
     fi
   '"

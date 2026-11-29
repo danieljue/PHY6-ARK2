@@ -27,10 +27,10 @@ import logging
 from appsettings.src.config import AppConfig, AppConfigType
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect, render
-from user.src.user_config import UserConfig
 from ui.src import appsettings, seatbelt
 from ui.src.appsettings import coerce_post
 from ui.views import ShellView
+from user.src.user_config import UserConfig
 
 logger = logging.getLogger(__name__)
 
