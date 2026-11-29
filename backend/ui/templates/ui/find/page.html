@@ -105,9 +105,9 @@
     {% if result.channel_match %}
       <section class="channel-match">
         <p class="statline">
-          No video matched, but a channel here has that name. The archive keeps it with its
-          spaces — “{{ result.channel_match.channel_name }}” — so the words have to be typed
-          apart for the index to find it. Searching the name as it is stored finds it:
+          One channel in the archive answers to that name. It is stored as
+          “{{ result.channel_match.channel_name }}” — with its spaces, which is why a single
+          run-together word could not match it. Nothing above was a video result.
         </p>
         <p class="channel-card">
           <a href="{% url 'ui:channel' result.channel_match.channel_id %}">{{ result.channel_match.channel_name }}</a>
@@ -126,7 +126,7 @@
         {% endif %}
         — or <a href="{% url 'ui:queue' %}">look at what is waiting to download</a>.
       </p>
-    {% else %}
+    {% elif not result.channel_match %}
       <p class="statline">
         Every word has to appear, so fewer or different words usually help. A video that is
         not here yet may be in <a href="{% url 'ui:queue' %}">the download queue</a>.
