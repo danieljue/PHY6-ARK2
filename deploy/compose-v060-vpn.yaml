@@ -157,6 +157,19 @@ services:
     # attribute change, no sniffing of the shared namespace. Ownership of
     # /youtube stays 0:0 and is NOT chowned anywhere - these flags change
     # process powers only, never file metadata.
+    # PHY6 THE UID, AT LAST - and it needed no chown.
+    # 568 is `apps`, TrueNAS's own unprivileged service account ("Unprivileged Apps
+    # User", /var/empty, nologin). The archive's dataset carries an inherited NFSv4
+    # ACL whose entries are `user:apps:rwxpDdaARWcCos` and, for the admin account, a
+    # every file and directory under /youtube and /cache - so apps already has full
+    # control there, and this line is the whole change. It was measured, not assumed:
+    # as 568:568 with cap_drop ALL, this image listed a real channel, read a real
+    # 192 MB mp4 with ffprobe, wrote and renamed a `.part`, created and removed a
+    # channel directory, opened the sqlite db O_RDWR, and appended to /cache/logs/ta.log.
+    # Do NOT use uid 1000 here: on this NAS 1000 is the administrator account, and
+    # it is also in builtin_users - the app would inherit an administrator identity.
+    # Rollback: remove this line, `up -d ta ta-worker`; nothing on disk changed.
+    user: "568:568"
     security_opt:
       # A setuid/setgid binary inside the container can no longer escalate
       # past the uid it starts as. Without this, any suid-root file the
@@ -282,6 +295,10 @@ services:
     # its schedule state lives in redis/ES, not in a celerybeat file on the
     # rootfs - the reason read_only is safe for the worker tier too.
     # Ownership of /youtube and /cache is NOT changed by any of this.
+    # uid 568 = `apps`, the same unprivileged account the web tier uses (see the
+    # long note there); the inherited ACL on both mounts already grants it, so the
+    # worker needs no ownership change either.
+    user: "568:568"
     security_opt:
       - "no-new-privileges:true"
     cap_drop:
