@@ -1,0 +1,20 @@
+{% extends "ui/base.html" %}
+
+{% block title %}{{ section }} -- not built yet{% endblock %}
+
+{% block main %}
+  <div class="page-head"><h1>{{ section }} is not built yet</h1></div>
+  <p class="notice">The route and its navigation entry exist so that the screen can be added
+    without touching the shell. Nothing here reads or writes anything.</p>
+  <p>Everything else still works: <a href="{% url 'ui:queue' %}">queue</a>,
+    <a href="{% url 'ui:find' %}">find</a>, <a href="{% url 'ui:library' %}">library</a>,
+    <a href="{% url 'ui:continue' %}">continue</a>.</p>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Why a stub</h2>
+    <p>A nav link that fails is worse than a nav link that is honest. Replace the route's
+      view when the screen is built; the name does not change.</p>
+  </section>
+{% endblock %}

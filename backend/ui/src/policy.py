@@ -48,6 +48,22 @@ ALLOWED_NON_SAFE = {
     # The transcript pipeline's settings. Writes three caption keys in the existing config
     # document that the downloader reads per video; no new keys, nothing removed.
     "ui:asr_settings": frozenset({"POST"}),
+    # Signing in and out: a session write, never a data write. Declared here so the login
+    # screen can be built without editing the audit -- which is the point of declaring the
+    # route set up front rather than growing it one page at a time.
+    "ui:login": frozenset({"POST"}),
+    "ui:logout": frozenset({"POST"}),
+    # Settings read and rewrite the app's own configuration document. Same keys the API
+    # already writes; nothing is removed, nothing on disk is touched.
+    "ui:settings_app": frozenset({"POST"}),
+    "ui:settings_user": frozenset({"POST"}),
+    "ui:settings_schedule": frozenset({"POST"}),
+    # Maintenance asks for work that ADDS output: create job records from the import
+    # folders, re-read metadata from the index, write a backup file. None of these removes a
+    # row, a file or a byte, which is why they are here and not behind the confirmation gate.
+    "ui:settings_imports": frozenset({"POST"}),
+    "ui:settings_resync": frozenset({"POST"}),
+    "ui:settings_backup": frozenset({"POST"}),
 }
 
 # route name -> the non-safe methods it may answer to, but ONLY because the view calls

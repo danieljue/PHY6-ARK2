@@ -52,6 +52,22 @@ EXPECTED_ROUTES = {
     # The apply half of curation: a quarantine move behind a minted token. Listed gated,
     # not allowed, because it takes media out of the library even though it destroys nothing.
     "ui:curate_apply": POST_ONLY,
+    # The screens that let this shell stand alone. GET pages first, then the writes each one
+    # needs; every write below appears in the allow-list, not the gated list, because none of
+    # them can remove a row, a file or a byte.
+    "ui:login": SAFE_PLUS_POST,
+    "ui:logout": POST_ONLY,
+    "ui:channels": SAFE,
+    "ui:playlists": SAFE,
+    "ui:playlist": SAFE,
+    "ui:settings_app": SAFE_PLUS_POST,
+    "ui:settings_user": SAFE_PLUS_POST,
+    "ui:settings_dashboard": SAFE,
+    "ui:settings_schedule": SAFE_PLUS_POST,
+    "ui:settings_actions": SAFE,
+    "ui:settings_imports": POST_ONLY,
+    "ui:settings_resync": POST_ONLY,
+    "ui:settings_backup": POST_ONLY,
 }
 
 
@@ -88,6 +104,16 @@ def test_the_allow_list_names_exactly_the_additive_routes():
         "ui:video_transcribe": frozenset({"POST"}),
         "ui:queue_download": frozenset({"POST"}),
         "ui:asr_settings": frozenset({"POST"}),
+        # Session writes.
+        "ui:login": frozenset({"POST"}),
+        "ui:logout": frozenset({"POST"}),
+        # Settings and maintenance: config keys and additive work.
+        "ui:settings_app": frozenset({"POST"}),
+        "ui:settings_user": frozenset({"POST"}),
+        "ui:settings_schedule": frozenset({"POST"}),
+        "ui:settings_imports": frozenset({"POST"}),
+        "ui:settings_resync": frozenset({"POST"}),
+        "ui:settings_backup": frozenset({"POST"}),
     }
 
 

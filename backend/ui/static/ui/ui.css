@@ -719,3 +719,11 @@ mark {
     justify-content: flex-end;
   }
 }
+
+/* Sign-out is a POST form, not a link, so it needs the link's clothes. No script involved:
+   a button inside a form is already the right affordance for "this changes something". */
+.shell-nav .nav-signout { display: inline; margin: 0; }
+.shell-nav .nav-signout button {
+  background: none; border: 0; padding: 0; font: inherit; color: inherit;
+  cursor: pointer; text-decoration: underline;
+}

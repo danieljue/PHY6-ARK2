@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{% block title %}Archive{% endblock %} | PHY6 ARK2</title>
     {% comment %}
-      The theme file is the SPA's, so the shell inherits the colours this archive already
-      uses instead of inventing a second palette.
+      The theme used to be served from the React app's build output (/css/dark.css). It lives
+      in the shell now: a shell that borrows its stylesheet from the interface it is replacing
+      goes unstyled the moment that interface is deleted.
     {% endcomment %}
-    <link rel="stylesheet" href="/css/dark.css" />
+    <link rel="stylesheet" href="{% static 'ui/theme/dark.css' %}" />
     <link rel="stylesheet" href="{% static 'ui/ui.css' %}" />
   </head>
   <body class="shell">
@@ -25,6 +26,8 @@
         <a href="{% url 'ui:find' %}" {% if request.resolver_match.url_name == 'find' %}class="on"{% endif %}>Find</a>
         <a href="{% url 'ui:words' %}" {% if request.resolver_match.url_name == 'words' %}class="on"{% endif %}>Words</a>
         <a href="{% url 'ui:library' %}" {% if request.resolver_match.url_name == 'library' %}class="on"{% endif %}>Library</a>
+        <a href="{% url 'ui:channels' %}" {% if request.resolver_match.url_name == 'channels' %}class="on"{% endif %}>Channels</a>
+        <a href="{% url 'ui:playlists' %}" {% if request.resolver_match.url_name == 'playlists' %}class="on"{% endif %}>Playlists</a>
         <a href="{% url 'ui:continue' %}" {% if request.resolver_match.url_name == 'continue' %}class="on"{% endif %}>Continue</a>
         {% if request.user.is_staff %}
           <a href="{% url 'ui:asr' %}" {% if request.resolver_match.url_name == 'asr' %}class="on"{% endif %}>Transcribing</a>
@@ -33,7 +36,14 @@
           <a href="{% url 'ui:posture' %}" {% if request.resolver_match.url_name == 'posture' %}class="on"{% endif %}>Posture</a>
           <a href="{% url 'ui:curate' %}" {% if request.resolver_match.url_name == 'curate' %}class="on"{% endif %}>Curate</a>
         {% endif %}
-        <a href="/settings">Settings</a>
+        <a href="{% url 'ui:settings_app' %}" {% if 'settings' in request.resolver_match.url_name|default:'' %}class="on"{% endif %}>Settings</a>
+        {% comment %}
+          Signing out is a POST, not a link: a GET that ends a session can be triggered by any
+          page that embeds the URL. No script is needed to make a form look like a link.
+        {% endcomment %}
+        <form method="post" action="{% url 'ui:logout' %}" class="nav-signout">
+          {% csrf_token %}<button type="submit">Sign out</button>
+        </form>
         <a class="ui-switch" href="/" title="The original React interface">Old UI</a>
       </nav>
       <div class="shell-session">

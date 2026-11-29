@@ -36,6 +36,14 @@ urlpatterns = [
     path("integrity/", include("ui.urls_integrity")),
     path("posture/", include("ui.urls_posture")),
     path("curate/", include("ui.urls_curate")),
+    # The screens that make this shell complete rather than a companion to the SPA. Each is
+    # its own module for the usual reason: a package owns files, never a shared one.
+    path("auth/", include("ui.urls_auth")),
+    path("channels/", include("ui.urls_channels")),
+    path("playlists/", include("ui.urls_playlists")),
+    path("settings/", include("ui.urls_settings_app")),
+    path("settings/", include("ui.urls_settings_ops")),
+    path("settings/", include("ui.urls_settings_actions")),
     path("", include("ui.urls_transcript_file")),
     path("act/", include("ui.urls_gate")),
 ]
