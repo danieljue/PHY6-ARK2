@@ -8,6 +8,15 @@
   --content-max: 1440px;
   --rail-width: 300px;
   --gap: 1.5rem;
+
+  /* The reading font, and the reason this variable exists at all: the classic theme sets
+     `--main-font` to a *colour* (#eeeeee), so using it as a font stack was silently
+     invalid and the shell fell back to the browser's default serif. A system stack reads
+     well at these sizes, costs no request, and cannot flash: SF on Apple, Segoe on
+     Windows, Roboto on Android. */
+  --shell-font: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --shell-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 * {
@@ -21,9 +30,13 @@ body.shell {
   flex-direction: column;
   background-color: var(--main-bg, #01202e);
   color: var(--accent-font-light, #e8e8e8);
-  font-family: var(--main-font, system-ui, -apple-system, Segoe UI, sans-serif);
-  font-size: 15px;
-  line-height: 1.45;
+  font-family: var(--shell-font);
+  /* 16 px, not 15: below that Segoe's x-height starts closing up at arm's length, and it is
+     also the threshold under which phones zoom a form field on focus (story D1). */
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 a {
@@ -154,6 +167,9 @@ select:focus-visible {
 .page-head h1 {
   font-size: 1.4rem;
   margin: 0;
+  /* Balanced, not greedy: a two-word last line is what makes a headline of 12 words hard to
+     scan on a phone (story D1). Supported widely now, ignored where it is not. */
+  text-wrap: balance;
 }
 
 .page-sub {
@@ -185,6 +201,9 @@ select:focus-visible {
 .filters button,
 .switch {
   font: inherit;
+  /* A field below 16 px makes iOS zoom the whole page on focus, and the zoom does not come
+     back (story D1, one-handed). `font: inherit` alone does not guarantee it here. */
+  font-size: 1rem;
   padding: 0.3rem 0.45rem;
   color: inherit;
   background-color: var(--highlight-bg, #032a3d);
@@ -423,7 +442,7 @@ table.rows tr:hover td {
 }
 
 .meta .id {
-  font-family: monospace;
+  font-family: var(--shell-mono);
   opacity: 0.6;
 }
 
@@ -438,6 +457,35 @@ table.rows tr:hover td {
   margin: 0;
   padding: 0;
   max-width: 68ch;
+}
+
+/* Watch and read at once (story A1). The player holds still while the words scroll, because
+   the transcript is long and the video is one fixed rectangle; below 1100 px they stack and
+   the player stops being sticky, since there is no room beside it to keep anything. */
+.watch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 0 1.5rem;
+  align-items: start;
+  margin: 0.75rem 0 0;
+}
+
+.watch-media {
+  position: sticky;
+  top: 0.5rem;
+  min-width: 0;
+}
+
+.watch-words {
+  min-width: 0;
+}
+
+.player {
+  display: block;
+  width: 100%;
+  max-height: 68vh;
+  background: #000;
+  border-radius: 4px;
 }
 
 .cue {
@@ -473,6 +521,9 @@ table.rows tr:hover td {
 
 .cue .said {
   min-width: 0;
+  /* Avoids a single orphan word on the last line, which is exactly the line a reader
+     follows when they are scanning for where they were. */
+  text-wrap: pretty;
 }
 
 mark {
@@ -541,6 +592,18 @@ mark {
 /* Touch: 44 px is the smallest thing a thumb reliably hits, and the timestamp is the
    control Tom uses most on a phone (story D1). */
 @media (max-width: 1100px) {
+  .watch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .watch-media {
+    position: static;
+  }
+
+  .player {
+    max-height: 45vh;
+  }
+
   .cue {
     grid-template-columns: 4rem minmax(0, 1fr);
     padding-top: 0.45rem;

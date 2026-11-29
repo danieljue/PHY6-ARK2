@@ -89,6 +89,9 @@ def archive(monkeypatch):
     )
     monkeypatch.setattr(catalog, "asr_state", lambda video_id: {"state": "none"})
     monkeypatch.setattr(
+        catalog, "media_present", lambda doc, media_root="/youtube": True
+    )
+    monkeypatch.setattr(
         catalog,
         "nominate",
         lambda doc, requested_by="ui": calls["nominated"].append(
@@ -220,6 +223,56 @@ def test_a_video_the_archive_does_not_have_is_a_404_that_says_so(
 
     assert response.status_code == 404
     assert "does not have a video" in response.content.decode()
+
+
+# --- the player (A1: watch and read at once) ------------------------------------------
+
+
+def test_the_page_carries_a_player_pointed_at_the_ranged_endpoint(
+    client, staff, archive
+):
+    client.force_login(staff)
+
+    body = client.get(
+        reverse("ui:video", kwargs={"video_id": "dQw4w9WgXcQ"})
+    ).content.decode()
+
+    assert '<video class="player" controls preload="metadata"' in body
+    assert 'src="/media/stream/UC123/dQw4w9WgXcQ.mp4"' in body
+    assert 'poster="/media/thumb/video/dQw4w9WgXcQ.jpg"' in body
+    assert "<script" not in body  # the player is the browser's, not ours
+
+
+def test_a_cited_second_opens_the_player_there(client, staff, archive):
+    """No JavaScript seeks this: the media fragment does, on load."""
+    client.force_login(staff)
+
+    body = client.get(
+        reverse("ui:video", kwargs={"video_id": "dQw4w9WgXcQ"}) + "?t=65"
+    ).content.decode()
+
+    assert 'src="/media/stream/UC123/dQw4w9WgXcQ.mp4#t=65"' in body
+    assert "Playing from 1:05" in body
+    assert "start from the beginning" in body
+
+
+def test_the_player_is_absent_when_the_file_is_not_on_disk(
+    client, staff, archive, monkeypatch
+):
+    """The index is a claim; the disk is the fact (story B4). A player for a missing file is
+    a broken rectangle that teaches nothing."""
+    monkeypatch.setattr(
+        catalog, "media_present", lambda doc, media_root="/youtube": False
+    )
+    client.force_login(staff)
+
+    body = client.get(
+        reverse("ui:video", kwargs={"video_id": "dQw4w9WgXcQ"})
+    ).content.decode()
+
+    assert "<video" not in body
+    assert "is not on disk" in body
+    assert "UC123/dQw4w9WgXcQ.mp4" in body  # names the file that is missing
 
 
 # --- no words yet: four states, four sentences (A4, A5) ------------------------------

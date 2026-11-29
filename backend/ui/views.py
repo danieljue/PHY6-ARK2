@@ -270,6 +270,7 @@ class VideoView(ShellView):
             )
 
         loaded = catalog.load_transcript(doc)
+        media_ok = catalog.media_present(doc)
         cues = transcripts.parse(loaded["text"]) if loaded["text"] else []
         shown = transcripts.search(cues, query) if query else cues
 
@@ -309,9 +310,11 @@ class VideoView(ShellView):
                 "summary": transcripts.summarise(cues),
                 "query": query,
                 "at": at,
+                "at_stamp": transcripts.timestamp(at) if at is not None else None,
                 "current": current,
                 "transcript_error": loaded["error"],
                 "has_track": bool(doc["subtitles"]),
+                "playable": media_ok,
                 "state": state,
                 "can_nominate": request.user.is_staff,
                 "back_to": request.get_full_path(),

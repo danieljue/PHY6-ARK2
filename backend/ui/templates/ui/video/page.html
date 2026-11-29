@@ -20,6 +20,36 @@
     </p>
   </div>
 
+  {% comment %}
+    Story A1: watch and read at the same time. The player is a plain <video> pointed at the
+    ranged streaming endpoint this app already had, so it starts, seeks and scrubs with no
+    JavaScript; `#t=` is the media fragment that opens it at the cited second. Sticky on wide
+    screens because the transcript is long and the video is not.
+  {% endcomment %}
+  <div class="watch">
+    <div class="watch-media">
+      {% if playable %}
+        <video class="player" controls preload="metadata"
+               poster="/media/thumb/video/{{ doc.youtube_id }}.jpg"
+               src="/media/stream/{{ doc.media_url }}{% if at %}#t={{ at }}{% endif %}">
+          <p>This browser cannot play the file.
+            <a href="/media/stream/{{ doc.media_url }}">Download it instead</a>.</p>
+        </video>
+      {% elif doc.media_url %}
+        <p class="notice bad">
+          The index says this video was archived, but the file
+          <code>{{ doc.media_url }}</code> is not on disk — so there is nothing to play.
+        </p>
+      {% else %}
+        <p class="notice">The index has no media file for this video, so there is nothing to play.</p>
+      {% endif %}
+      {% if at_stamp %}
+        <p class="row-note">Playing from {{ at_stamp }}.
+          <a href="{% url 'ui:video' doc.youtube_id %}">start from the beginning</a></p>
+      {% endif %}
+    </div>
+    <div class="watch-words">
+
   {% if transcript_error %}
     <p class="notice bad">{{ transcript_error }}</p>
   {% endif %}
@@ -83,6 +113,9 @@
       {% endif %}
     {% endif %}
   {% endif %}
+
+    </div>
+  </div>
 
   {% if doc.description %}
     <details class="desc">

@@ -258,6 +258,21 @@ def load_transcript(doc: dict, media_root: str = "/youtube") -> dict:
     }
 
 
+def media_present(doc: dict, media_root: str = "/youtube") -> bool:
+    """Whether the playable file is on disk *now* (story B4).
+
+    The index says a video was archived; the disk is where that is either true or not. One
+    stat is cheap next to a page that shows a player for a file somebody deleted by hand.
+    """
+    rel = doc.get("media_url") or ""
+    if not rel:
+        return False
+    try:
+        return os.path.isfile(media_path(rel, media_root))
+    except ValueError:
+        return False
+
+
 def transcript_exists(doc: dict, media_root: str = "/youtube") -> bool:
     rel = next(
         (t.get("media_url") for t in doc.get("subtitles") or [] if t.get("media_url")),
