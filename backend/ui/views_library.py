@@ -50,7 +50,9 @@ class LibraryView(ShellView):
         counted = _counted(totals, rows, params, windowed)
         pages = max(1, -(-counted // library.PAGE_SIZE))
         start = (params["page"] - 1) * library.PAGE_SIZE
-        shown = rows[start : start + library.PAGE_SIZE] if windowed else rows
+        # Always cut the page here: the aggregation answered with buckets up to the end of
+        # this page (see `library.body`), never with a slice of its own.
+        shown = rows[start : start + library.PAGE_SIZE]
 
         page = {
             "rows": shown,

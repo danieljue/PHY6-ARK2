@@ -116,7 +116,10 @@ def test_the_query_is_one_terms_aggregation_over_channels():
     terms = body["aggs"]["channels"]["terms"]
     assert terms["field"] == "channel.channel_id"
     assert terms["size"] == library.PAGE_SIZE
-    assert terms["from"] == 0
+    # A `terms` aggregation has no `from`. Asking for one is a 400 from the cluster, and it
+    # was in here for a deploy because the test read this dict instead of the cluster's
+    # answer. The page is cut in Python; see `library.body`.
+    assert "from" not in terms
     assert terms["order"][0] == {"_count": "desc"}
 
     subs = body["aggs"]["channels"]["aggs"]
@@ -149,12 +152,36 @@ def test_the_videos_without_a_transcript_are_counted_once_for_the_whole_archive(
 
 
 def test_the_window_moves_with_the_page_for_a_size_order():
+    """Depth, not offset: the bucket list is fetched to the end of the page and cut here."""
     first = library.body("size", False, 1)["aggs"]["channels"]["terms"]
     third = library.body("size", False, 3)["aggs"]["channels"]["terms"]
 
-    assert first["from"] == 0
-    assert third["from"] == 2 * library.PAGE_SIZE
-    assert third["size"] == library.PAGE_SIZE
+    assert "from" not in first and "from" not in third
+    assert first["size"] == library.PAGE_SIZE
+    assert third["size"] == 3 * library.PAGE_SIZE
+
+
+def test_a_terms_aggregation_is_only_asked_for_things_it_has():
+    """The allow-list Elasticsearch actually accepts inside `terms`. A field invented here
+    fails at the cluster with a 400 that no unit test reading the dict can see."""
+    legal = {
+        "field",
+        "size",
+        "order",
+        "min_doc_count",
+        "shard_size",
+        "missing",
+        "include",
+        "exclude",
+        "execution_hint",
+        "collect_mode",
+        "script",
+    }
+    for sort in library.SORTS:
+        for needs in (False, True):
+            for page in (1, 3):
+                terms = library.body(sort, needs, page)["aggs"]["channels"]["terms"]
+                assert set(terms) <= legal, (sort, needs, page, set(terms) - legal)
 
 
 def test_the_needs_order_sorts_by_the_missing_count():
@@ -163,7 +190,7 @@ def test_the_needs_order_sorts_by_the_missing_count():
     assert terms["order"][0] == {"without_transcript": "desc"}
     # The filter has to see the whole order, so the aggregation is asked for the window.
     assert terms["size"] == library.MAX_BUCKETS
-    assert terms["from"] == 0
+    assert "from" not in terms
 
 
 def test_the_newest_order_sorts_by_the_max_download():

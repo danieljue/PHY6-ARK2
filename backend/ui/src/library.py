@@ -111,7 +111,17 @@ def body(sort: str = DEFAULT_SORT, needs: bool = False, page: int = 1) -> dict:
     if sort not in _ORDER:
         raise ValueError(f"unknown sort {sort!r}")
     page = max(1, int(page))
-    windowed = uses_window(sort, needs)
+
+    # A `terms` aggregation has no `from`: that is a real parameter of a search body and a
+    # fiction inside a bucket list, and an Elasticsearch that is asked for it answers 400
+    # ("[terms] unknown field [from]") -- which is how this page first failed live while its
+    # unit tests passed, because the tests were reading the dict this function returns
+    # rather than what a cluster does with it. So the buckets are fetched up to the end of
+    # the requested page and the page is cut in Python, with `_key` as the tiebreak so the
+    # order is stable across requests. Cost grows with depth and stops at MAX_BUCKETS.
+    depth = (
+        MAX_BUCKETS if uses_window(sort, needs) else min(MAX_BUCKETS, page * PAGE_SIZE)
+    )
 
     return {
         "size": 0,
@@ -120,8 +130,7 @@ def body(sort: str = DEFAULT_SORT, needs: bool = False, page: int = 1) -> dict:
             "channels": {
                 "terms": {
                     "field": _FIELD,
-                    "size": MAX_BUCKETS if windowed else PAGE_SIZE,
-                    "from": 0 if windowed else (page - 1) * PAGE_SIZE,
+                    "size": depth,
                     "min_doc_count": 1,
                     "order": _ORDER[sort],
                 },
