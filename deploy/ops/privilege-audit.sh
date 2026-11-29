@@ -83,10 +83,22 @@ for f in deploy/ops/*.sh deploy.sh; do
 done
 
 echo
-printf '%-44s %-5s %-10s %s\n' "Dockerfile" "-" "USER" \
-    "$(grep -qE '^[[:space:]]*USER[[:space:]]' Dockerfile 2>/dev/null &&
-        printf '%s' "${GRN}ok${OFF} ($(grep -E '^[[:space:]]*USER' Dockerfile | head -1 | awk '{print $2}'))" ||
-        printf '%s' "${YEL}review${OFF} (no USER: the container runs as uid 0)")"
+# The uid a deployment ACTUALLY runs as comes from compose, not from the Dockerfile: an image
+# with no USER line can still be started as an unprivileged account by `user: "568:568"`. An
+# audit that reads only the Dockerfile keeps reporting "runs as uid 0" after the deployment was
+# fixed, which is worse than no check -- it teaches people to skip the line.
+compose_users=$(grep -rE "^[[:space:]]+user:[[:space:]]*.?[0-9]+:[0-9]+" deploy/*.yaml 2>/dev/null |
+    sed -e "s/.*user:[[:space:]]*//" -e "s/[\"']//g" | sort -u | tr "\n" " ")
+if grep -qE "^[[:space:]]*USER[[:space:]]" Dockerfile 2>/dev/null; then
+    printf '%-44s %-5s %-10s %s\n' "Dockerfile" "-" "USER" \
+        "${GRN}ok${OFF} ($(grep -E "^[[:space:]]*USER" Dockerfile | head -1 | awk "{print \$2}"))"
+elif [ -n "$compose_users" ]; then
+    printf '%-44s %-5s %-10s %s\n' "Dockerfile" "-" "USER" \
+        "${GRN}ok${OFF} (no USER in the image; compose runs it as ${compose_users% })"
+else
+    printf '%-44s %-5s %-10s %s\n' "Dockerfile" "-" "USER" \
+        "${YEL}review${OFF} (no USER in the image and no compose user: runs as uid 0)"
+fi
 printf '%-44s %-5s %-10s %s\n' "deploy/*.yaml" "-" "privileged" \
     "$(grep -rqE 'privileged:[[:space:]]*true' deploy/*.yaml 2>/dev/null &&
         printf '%s' "${RED}found${OFF}" || printf '%s' "${GRN}ok${OFF} (none)")"
