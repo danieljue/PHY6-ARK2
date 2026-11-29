@@ -28,8 +28,8 @@ import pytest
 from django.conf import settings
 from django.urls import include, path, reverse
 from ui import urls as ui_urls
-from ui.src import destructive, gate, policy, seatbelt, status
 from ui import urls_status, views_status
+from ui.src import destructive, gate, policy, seatbelt, status
 
 pytestmark = pytest.mark.django_db
 
