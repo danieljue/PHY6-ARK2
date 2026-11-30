@@ -1091,3 +1091,65 @@ mark {
 .live-block .live-bar {
   max-width: 16rem;
 }
+
+/* Continue watching: a horizontal strip of the reader's own positions. No
+   record, no strip: the section is not rendered at all when the position
+   store is empty, and a strip the page could not read is a sentence, not
+   silence. The bar is the only playhead this archive has. */
+.cw-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.cw-card {
+  width: 12rem;
+  margin: 0 0 0.5rem;
+}
+
+.cw-thumb img {
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  display: block;
+}
+
+.cw-thumb-none {
+  display: block;
+  aspect-ratio: 16 / 9;
+  text-align: center;
+  line-height: 6.75rem;
+  font-size: var(--fs-h2, 2rem);
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 4px;
+}
+
+.cw-title {
+  margin: 0.25rem 0 0;
+  font-size: var(--fs-sm, 0.9rem);
+}
+
+.cw-meta,
+.cw-pos {
+  margin: 0.1rem 0 0;
+  font-size: var(--fs-xs, 0.8rem);
+  opacity: 0.75;
+}
+
+.cw-bar {
+  width: 100%;
+  height: 3px;
+  margin: 0.4rem 0 0.15rem;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.cw-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent-font-dark, #ff4fd8);
+}

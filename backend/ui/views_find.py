@@ -130,26 +130,11 @@ def _with_view(qs: str, view: str) -> str:
 def _grid_rows(result: dict | None) -> list[dict]:
     """The rows the grid prints, shaped once so the shared `_grid.html` partial does
     not care which list fed it. Built only in the grid state; a `None` result (the
-    empty box, a failed search) is no grid at all."""
+    empty box, a failed search) is no grid at all. The mapping itself lives in
+    `ui.src.find.grid_rows`, shared with the channel page's grid."""
     if not result:
         return []
-    shaped = []
-    for row in result["rows"]:
-        shaped.append(
-            {
-                "youtube_id": row["youtube_id"],
-                "title": row["title"],
-                # Only read in the grid state; this is the whole privacy trade
-                # (docs/UI-FIXES.md #5) and the page says it beside the toggle.
-                "thumb": row.get("vid_thumb_url"),
-                "duration": row.get("duration_str")
-                or ("length unknown" if not row.get("duration") else None),
-                "size_text": row.get("size_text"),
-                "date_downloaded": row.get("date_downloaded"),
-                "has_transcript": row.get("has_transcript"),
-            }
-        )
-    return shaped
+    return find.grid_rows(result["rows"])
 
 
 def _refused(request, message: str, status: int):

@@ -408,8 +408,23 @@ def test_the_logs_link_reverses():
 
 
 def test_the_nav_hides_the_logs_link_from_visitors_who_cannot_follow_it(
-    client, plain, logfile
+    client, plain, monkeypatch
 ):
+    # The home page became a real screen that reads the index (and the strip's
+    # Redis store, which fails to its sentence in-process here); the claim of
+    # this test is only about the nav, so the index is answered empty in-process.
+    from common.src.es_connect import ElasticWrap
+
+    empty = (
+        {"hits": {"total": {"value": 0, "relation": "eq"}, "hits": []}},
+        200,
+    )
+
+    def empty_answer(*args, **kwargs):
+        return empty
+
+    monkeypatch.setattr(ElasticWrap, "get", empty_answer)
+    monkeypatch.setattr(ElasticWrap, "post", empty_answer)
     client.force_login(plain)
 
     response = client.get(reverse("ui:home"))

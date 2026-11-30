@@ -176,6 +176,16 @@ CEILINGS = {
     # does -- zlib's output length moves by tens of bytes between builds for
     # byte-identical input.
     "logs": {"gzip": 4_480, "reads": 0},
+    # The home page joined the shell as a real screen (the front door stopped
+    # being a redirect to the queue). One `ta_video` search -- the 50 newest plus
+    # the channel cardinality that rides in the same body; the continue-watching
+    # strip's Redis read is stubbed here to its empty state, which is the honest
+    # default (the live store currently holds no positions, so the strip is
+    # ABSENT on the page people load, and the ceiling is measured in that state;
+    # a Redis that answers with records, or one that fails with its sentence,
+    # grows the page and is this ceiling's own next test). Measured 2,859 bytes;
+    # 2,950 is that plus the ~90 B of slack every ceiling here carries.
+    "home": {"gzip": 2_950, "reads": 1},
 }
 
 #: Every page together, gzipped, as one number. Individual ceilings stop a page from
@@ -207,7 +217,11 @@ CEILINGS = {
 # card, row bars and captions, the two poller templates, the second script tag):
 # queue measured 4,241, whole shell 29,633, and 29,730 is that plus the usual
 # ~90 B of slack. The other pages moved by single bytes of zlib drift.
-TOTAL_GZIP_BUDGET = 29_730
+# Raised from 29,730 when the home page became a real screen and every page's
+# nav grew its Home link (the brand now leads home too): home measured 2,859 in
+# the empty-strip state, the ten other pages each grew a few bytes of nav, and
+# the eleven together measured 32,562 -- 32,650 is that plus the usual ~90 B.
+TOTAL_GZIP_BUDGET = 32_650
 
 PAGES = tuple(CEILINGS)
 
@@ -607,6 +621,21 @@ def _video_answer(body: dict) -> dict:
 def _start_time(monkeypatch):
     """StartTimeMiddleware stamps settings.TA_START; without it every response is a 500."""
     monkeypatch.setattr(settings, "TA_START", "0", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _home_positions_empty(monkeypatch):
+    """The home page's continue-watching store, answered empty in-process.
+
+    The strip's one read is Redis, not Elasticsearch, and the socket is gone in
+    this harness. Stubbed to the empty state, which is what the live store holds
+    today (zero `{user_id}:progress:*` keys) and therefore the state the home
+    ceiling is measured in. Patching the home module's own seam -- not
+    `RedisArchivist` -- leaves every other reader of Redis exactly as it was.
+    """
+    from ui.src import home as home_data
+
+    monkeypatch.setattr(home_data, "positions", lambda user_id: ([], None))
 
 
 @pytest.fixture

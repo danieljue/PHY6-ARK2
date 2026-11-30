@@ -1,0 +1,158 @@
+{% extends "ui/base.html" %}
+{% load ui %}
+
+{% block title %}Home{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <h1>The archive</h1>
+    <p class="page-sub">
+      The newest things it kept, and — when the record exists — where you left off.
+    </p>
+  </div>
+
+  {% if continue.rows or continue.error %}
+    <section class="cw">
+      <h2>Continue watching</h2>
+      {% if continue.error %}
+        {% comment %}
+          A strip the page could not read is said out loud, not hidden: silence
+          would read as "nothing half-watched", which the page does not know.
+        {% endcomment %}
+        <p class="notice bad">{{ continue.error }}</p>
+      {% endif %}
+      {% if continue.rows %}
+        <ul class="cw-strip">
+          {% for row in continue.rows %}
+            <li class="cw-card">
+              {% if row.thumb %}
+                <a class="cw-thumb" href="{{ row.href }}">
+                  <img src="{{ row.thumb }}" alt="" loading="lazy" referrerpolicy="no-referrer" />
+                </a>
+              {% else %}
+                <a class="cw-thumb cw-thumb-none" href="{{ row.href }}" aria-hidden="true">{{ row.title|slice:":1" }}</a>
+              {% endif %}
+              <p class="cw-title"><a href="{{ row.href }}">{{ row.title }}</a></p>
+              <p class="cw-meta">{{ row.channel_text }}</p>
+              {% if row.has_bar %}
+                {% comment %}
+                  The bar is the position the reader's own Redis record holds, against
+                  the duration the index carries. It is the only playhead this archive
+                  has; the index itself stores none.
+                {% endcomment %}
+                <div class="cw-bar" role="presentation"><span style="width: {{ row.pct }}%"></span></div>
+              {% endif %}
+              {% if row.has_pos %}
+                <p class="cw-pos">left at {{ row.at|duration }} of {{ row.duration|duration }}</p>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <p class="statline">
+    The archive holds {{ counts.videos_text }} video{{ counts.videos|pluralize }}
+    {% if counts.channels %}from {{ counts.channels_text }} channels{% endif %}
+    · page {{ listing.page }} of {{ listing.pages }} · newest download first
+  </p>
+
+  <p class="view-toggle">
+    {% comment %}
+      The view toggle, stating the fallback's cost the way find's does: posters are
+      served from this archive's own cache, and a video whose file the cache does
+      not have is still fetched from i.ytimg.com -- which learns your IP address.
+      Grid is this page's default because the cache landed; the table asks nothing
+      outside this server.
+    {% endcomment %}
+    View:
+    <a href="?{{ table_qs }}"{% if view != 'grid' %} class="on" aria-current="page"{% endif %}>table</a>
+    <a href="?{{ grid_qs }}"{% if view == 'grid' %} class="on" aria-current="page"{% endif %}>thumbnails</a>
+    <span class="row-note">
+      Thumbnails are served from this archive's own cache; a video without a cached
+      one is fetched from i.ytimg.com, which learns your IP address. The table asks
+      nothing outside this server.
+    </span>
+  </p>
+
+  {% if view == 'grid' %}
+    {% include "ui/_grid.html" %}
+  {% else %}
+    <table class="rows">
+      <thead>
+        <tr>
+          <th class="col-title">Title</th>
+          <th class="col-channel">Channel</th>
+          <th class="col-len">Length</th>
+          <th class="col-added">Added</th>
+          <th class="col-status">Words</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in listing.rows %}
+          <tr>
+            <td class="col-title">
+              {% if row.youtube_id %}
+                <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title }}</a>
+              {% else %}{{ row.title }}{% endif %}
+              {% if row.vid_type != 'videos' %}<div class="row-note">{{ row.vid_type }}</div>{% endif %}
+            </td>
+            <td class="col-channel">
+              {% if row.channel_id %}
+                <a href="{% url 'ui:channel' row.channel_id %}">{{ row.channel_text }}</a>
+              {% else %}{{ row.channel_text }}{% endif %}
+            </td>
+            <td class="col-len">
+              {% if row.duration %}{{ row.duration|duration }}{% else %}length unknown{% endif %}
+            </td>
+            <td class="col-added">{{ row.date_downloaded|epochdate|default:"—" }}</td>
+            <td class="col-status">
+              {% if row.has_transcript %}
+                <span class="badge">words</span>
+              {% else %}
+                <span class="badge ignore">no transcript</span>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
+
+  <nav class="pager">
+    {% if listing.page > 1 %}
+      <a href="?{{ prev_qs }}">← previous</a>
+    {% else %}<span class="off">← previous</span>{% endif %}
+    <span>page {{ listing.page }} of {{ listing.pages }}</span>
+    {% if listing.next_possible %}
+      <a href="?{{ next_qs }}">next →</a>
+    {% else %}<span class="off">next →</span>{% endif %}
+  </nav>
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>What this page is</h2>
+    <p class="rail-note">
+      The newest downloads first, {{ page_size }} a page. The continue-watching strip
+      above is this reader's own playback positions, read from the archive's store —
+      and the index itself stores no playhead, so an empty strip means no positions
+      are stored, not that nothing is half-watched. Those records expire.
+    </p>
+    <p class="rail-note">
+      It counts what this archive kept: {{ counts.videos_text }} videos
+      {% if counts.channels %}across {{ counts.channels_text }} channels{% endif %}.
+      It cannot see what a channel published today.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>Elsewhere</h2>
+    <ul class="links">
+      <li><a href="{% url 'ui:find' %}">Find in the archive</a></li>
+      <li><a href="{% url 'ui:queue' %}">The download queue</a></li>
+      <li><a href="{% url 'ui:continue' %}">Unfinished</a></li>
+    </ul>
+  </section>
+{% endblock %}

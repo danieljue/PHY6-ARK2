@@ -32,6 +32,8 @@ from download.src import queue_page
 from download.src.auto import auto_download_enabled, set_auto_download
 from ui.src import catalog
 from ui.src import comments as comment_threads
+from ui.src import find
+from ui.src import home as home_data
 from ui.src import sorting
 from ui.src import transcript as transcripts
 
@@ -132,10 +134,90 @@ def _query_string(params: dict, **overrides) -> str:
 
 
 class HomeView(ShellView):
-    """The shell's front door. One real screen exists, so it points at it."""
+    """The front door: the newest downloads, and the reader's own continue-watching.
+
+    Two reads, no third (see `ui.src.home`): one `ta_video` search for the newest
+    50 downloads with the channel cardinality riding in the same body, and one
+    Redis read of this reader's `{user_id}:progress:*` records. The strip is
+    rendered *absent* when Redis answers with nothing -- an empty strip means "no
+    positions stored", and a Redis that does not answer is a sentence in the rail,
+    not silence that reads as "nothing half-watched".
+    """
 
     def get(self, request):
-        return redirect("ui:queue")
+        # The view toggle is find's `?view=grid|table` gate. The default here is
+        # **grid** because posters are served from this archive's own cache
+        # (`ui.src.thumbs.serve_url` via the `/v2/thumb/` route): the cost that
+        # made thumbnails opt-in everywhere else -- the i.ytimg.com hotlink that
+        # told Google who was looking -- now applies only to a video whose file
+        # the cache does not have, and the toggle's copy says exactly that. This
+        # default is a consequence of the thumb cache landing, not a taste choice.
+        try:
+            view = sorting.parse_view(request.GET, default="grid")
+        except ValueError as refusal:
+            return _refused(request, str(refusal), 400)
+        try:
+            page = home_data.parse_page(request.GET)
+        except ValueError as refusal:
+            return _refused(request, str(refusal), 400)
+
+        try:
+            listing = home_data.recent(page)
+        except catalog.Unavailable as refusal:
+            # Visible, not swallowed (R5): a home page that did not run must not
+            # paint like an archive with nothing in it.
+            logger.warning(f"[ui] home refused: {refusal}")
+            return _refused(request, str(refusal), 503)
+
+        records, redis_error = home_data.positions(request.user.id)
+        strip, strip_error = home_data.continue_rows(records)
+        if not strip and not strip_error:
+            strip = None
+
+        return render(
+            request,
+            "ui/home/page.html",
+            {
+                "view": view,
+                "listing": listing,
+                "grid_rows": find.grid_rows(listing["rows"]),
+                "continue": {
+                    "rows": strip or [],
+                    # A failed Redis or a failed strip search: the sentence, kept
+                    # out of the way of the grid that did answer.
+                    "error": redis_error or strip_error,
+                },
+                "counts": {
+                    "videos": listing["total"],
+                    "videos_text": catalog.thousands(listing["total"]),
+                    "channels": listing["channels_seen"],
+                    "channels_text": catalog.thousands(listing["channels_seen"]),
+                },
+                "prev_qs": _home_qs(view, max(1, listing["page"] - 1)),
+                "next_qs": _home_qs(
+                    view, listing["page"] + 1 if listing["next_possible"] else None
+                ),
+                "table_qs": _home_qs("table", 1),
+                "grid_qs": _home_qs("grid", 1),
+                "page_size": home_data.PAGE_SIZE,
+            },
+        )
+
+
+def _home_qs(view: str, page: int | None) -> str:
+    """A home address that carries the view and the page, and nothing else.
+
+    The grid is this page's default (a consequence of the thumb cache -- see
+    `HomeView.get`), so `view=grid` is left off the way find leaves `view=table`
+    off; a page two in the grid state does not quietly fall back to the table,
+    and a table page two carries its state with it.
+    """
+    pairs = []
+    if view != "grid":
+        pairs.append(f"view={view}")
+    if page and page > 1:
+        pairs.append(f"page={page}")
+    return "&".join(pairs)
 
 
 class QueueView(ShellView):
@@ -626,23 +708,11 @@ def _channel_qs(needs: bool, page: int, sort: str, direction: str, view: str) ->
 
 
 def _channel_grid_rows(listing: dict) -> list[dict]:
-    """The listing's rows shaped for `ui/_grid.html`, only read in the grid state."""
-    shaped = []
-    for row in listing["rows"]:
-        shaped.append(
-            {
-                "youtube_id": row["youtube_id"],
-                "title": row["title"],
-                # YouTube-hosted; the opt-in gate and the toggle copy are the whole
-                # privacy story (docs/UI-FIXES.md #5).
-                "thumb": row.get("vid_thumb_url"),
-                "duration": row.get("duration_str"),
-                "size_text": None,
-                "date_downloaded": row.get("date_downloaded"),
-                "has_transcript": row.get("has_transcript"),
-            }
-        )
-    return shaped
+    """The listing's rows shaped for `ui/_grid.html`, only read in the grid state.
+    The mapping is `ui.src.find.grid_rows`, the one both grids share: channel rows
+    carry the same shape and no `size_text`, which the helper passes through as
+    `None`."""
+    return find.grid_rows(listing["rows"])
 
 
 def _refused(request, message: str, status: int, doc: dict | None = None):
