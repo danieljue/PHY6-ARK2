@@ -106,8 +106,12 @@ CEILINGS = {
     # copy (docs/UI-FIXES.md #5), which is on the page in both states so the trade is
     # stated before the reader chooses. The grid itself adds nothing to this default
     # measurement: no thumbnail URL is rendered unless the address asks for ?view=grid.
-    # Ceiling raised to 3,560 -- above the measurement, same slack rule as before.
-    "find": {"gzip": 3_560, "reads": 1},
+    # Ceiling raised to 3,650: the toggle copy now says posters come from the archive's
+    # own cache (it said i.ytimg.com, which stopped being true when the thumb route
+    # landed) and that sentence is 9 bytes wider. Measured 3,556 on the merged tree;
+    # 3,560 was measured + 4, which is the fitted-ceiling trap this file has already
+    # paid for twice.
+    "find": {"gzip": 3_650, "reads": 1},
     # measured 2,378 bytes and 1 read, then 2,894 after the "Needs a transcript" column:
     # one number and one link per channel, from the sub-aggregation the page already fetched
     # (still 1 read). The growth is a column of facts, not a second query.
