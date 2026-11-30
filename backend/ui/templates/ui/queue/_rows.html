@@ -59,7 +59,7 @@
           </td>
           <td class="col-channel">{{ row.channel_name|default:"—" }}</td>
           <td class="col-len">{{ row.dur_seconds|duration }}</td>
-          <td class="col-added">{{ row.timestamp|default_if_none:""|slice:":10"|default:"—" }}</td>
+          <td class="col-added">{{ row.timestamp|epochdate|default:"—" }}</td>
           <td>
             {% comment %}
               A form, not a fetch: it works with scripting off, carries the CSRF token

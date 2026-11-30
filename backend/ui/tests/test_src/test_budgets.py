@@ -78,7 +78,13 @@ CEILINGS = {
     # checkbox per pending/ignored row -- the measured page has 50 of them -- plus the
     # bulk bar above the table: three POST buttons with their stated effects, the
     # operator's filters riding hidden, and a per-click note). No second read.
-    "queue": {"gzip": 3_930, "reads": 3},
+    # Measured 3,947 once the page said what it can now do: the rail's sentence states
+    # the three gestures (start, reorder, page-to-front) and where ignore/remove live
+    # instead, the Added column renders the epoch the index actually holds as a date,
+    # and the count is grouped by intcomma. 4,040 is that measurement plus the ~90 B
+    # slack -- the same rule as every ceiling here; the 3,839 before it was measured
+    # with the rail's older, now-false sentence.
+    "queue": {"gzip": 4_040, "reads": 3},
     # measured 3,057 bytes and 1 read, and 3,276 by the time the nav and row actions had
     # settled. The shell then gained two things that ride on every page -- a favicon link and
     # the house mark (the section sign) in the header -- measured at 3,342 together, so 66
@@ -181,11 +187,12 @@ CEILINGS = {
 # container has no log file, and the full-tail weight is bounded by the per-page
 # ceiling above, which is the number that scales with the tail, not this total. The
 # whole-shell number exists to catch the index-driven screens creeping together; the
-# logs page carries no Elasticsearch read at all. Measured together after the merge at
-# 29,244 -- queue 3,853, find 3,548, library 3,230, continue 3,002, asr 2,804, video
-# 3,589, curate 2,737, posture 2,313, words 2,562, logs 1,606 -- with the same ~90 B of
-# slack every ceiling here carries.
-TOTAL_GZIP_BUDGET = 29_340
+# logs page carries no Elasticsearch read at all. Measured together at 29,328 -- queue
+# 3,946, find 3,547, library 3,228, continue 3,000, asr 2,805, video 3,588, curate
+# 2,730, posture 2,318, words 2,561, logs 1,605 -- with the same ~90 B of slack every
+# ceiling here carries. The queue grew after the merge because its rail stopped
+# claiming the page cannot act on a row; that sentence was worth 94 bytes.
+TOTAL_GZIP_BUDGET = 29_420
 
 PAGES = tuple(CEILINGS)
 

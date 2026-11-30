@@ -368,6 +368,12 @@ table.rows tr:hover td {
   background-color: rgba(255, 255, 255, 0.03);
 }
 
+/* A row's action is a two-word button: "Download now" broke across two lines in
+   the last column and read as two buttons. The label is one phrase, so keep it one. */
+table.rows td .btn {
+  white-space: nowrap;
+}
+
 .col-status {
   width: 8.5rem;
 }

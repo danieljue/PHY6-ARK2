@@ -31,7 +31,7 @@ ROWS = [
         "channel_id": "UC123",
         "status": "pending",
         "vid_type": "videos",
-        "timestamp": "2026-11-20T10:00:00",
+        "timestamp": 1795168800,
         "published": "2026-11-18T00:00:00",
         "dur_seconds": 3321,
         "auto_start": True,
@@ -44,7 +44,7 @@ ROWS = [
         "channel_id": "UC234",
         "status": "ignore",
         "vid_type": "videos",
-        "timestamp": "2026-11-21T10:00:00",
+        "timestamp": 1795255200,
         "published": "2026-11-19T00:00:00",
         "dur_seconds": 600,
         "auto_start": False,
@@ -57,7 +57,7 @@ ROWS = [
         "channel_id": "UC234",
         "status": "downloaded",
         "vid_type": "videos",
-        "timestamp": "2026-11-22T10:00:00",
+        "timestamp": 1795341600,
         "published": "2026-11-20T00:00:00",
         "dur_seconds": 900,
         "auto_start": False,
@@ -761,3 +761,16 @@ def test_the_per_row_download_forms_survive_the_bulk_column(client, staff, stubb
     body = client.get("/v2/queue/").content.decode()
 
     assert body.count("Download now") == 2
+
+
+def test_the_added_column_renders_a_date_not_an_epoch(client, staff, stubbed):
+    """The queue's `timestamp` is an epoch int in the index, not the ISO string these
+    fixtures used to carry. The deployed page proved the difference: the column read
+    `1795825017` while every test passed, because the fixture had been kinder than the
+    mapping. A fixture that disagrees with live data is a test of the fixture."""
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert "2026-11-20" in body
+    assert "1795168800" not in body
