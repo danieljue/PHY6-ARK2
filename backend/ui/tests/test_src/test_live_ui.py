@@ -415,3 +415,41 @@ def test_the_route_sends_every_field_the_poller_reads(client, staff, monkeypatch
         "frag",
         "eta_human",
     }, f"the route sends fields nothing reads: {sent - read}"
+
+
+def test_an_idle_page_still_carries_the_skeleton(
+    client, staff, monkeypatch, stubbed_queue
+):
+    """A page that loads while nothing downloads must still be able to grow a block.
+
+    The container and the two <template>s used to live inside `if live.rows`, so an
+    idle page gave the poller nowhere to clone into: the bar never appeared for a
+    download that started after the page loaded, and the "Nothing is transferring"
+    sentence stayed on screen claiming a false thing.
+    """
+    monkeypatch.setattr(live_ui, "active", lambda: _snapshot([]))
+    client.force_login(staff)
+    body = client.get(reverse("ui:queue")).content.decode()
+
+    assert "data-live-blocks" in body
+    assert 'id="live-tpl"' in body
+    assert 'id="live-row-tpl"' in body
+    assert "data-live-empty>" in body  # and visible: nothing is downloading
+
+    row = live_ui._row(_record(), FIXED)
+    monkeypatch.setattr(live_ui, "active", lambda: _snapshot([row]))
+    busy = client.get(reverse("ui:queue")).content.decode()
+    assert "data-live-empty hidden>" in busy
+    assert 'id="live-tpl"' in busy
+
+
+def test_the_poller_is_the_thing_that_hides_the_empty_sentence():
+    from pathlib import Path
+
+    import ui
+
+    src = (Path(ui.__file__).parent / "static" / "ui" / "progress.js").read_text(
+        encoding="utf-8"
+    )
+    assert 'querySelector("[data-live-empty]")' in src
+    assert "empty.hidden = live.rows.length > 0" in src

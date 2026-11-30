@@ -98,6 +98,9 @@
         if (!ids.has(block.getAttribute("data-live-block"))) block.remove();
       });
     }
+    /* The sentence is only true while it is empty; the poller is what keeps it so. */
+    const empty = document.querySelector("[data-live-empty]");
+    if (empty) empty.hidden = live.rows.length > 0;
     live.rows.forEach(updateBlock);
     live.rows.forEach(updateRow);
     rowCells().forEach((cell) => {

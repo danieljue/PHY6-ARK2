@@ -12,8 +12,16 @@
     answer reads as unknown -- never as zero.
   {% endcomment %}
   {% if live.ok %}
-    {% if live.rows %}
-      <div data-live-blocks>
+    {% comment %}
+      The container, the skeleton and the empty sentence are ALWAYS rendered. The
+      first version put them inside {% templatetag openblock %} if live.rows
+      {% templatetag closeblock %}, so a page loaded while the queue was idle had nothing for the
+      poller to clone into and kept saying "Nothing is transferring" after a
+      download began -- a sentence that was true when the page loaded and false
+      three seconds later. The poller hides the sentence when a block exists.
+    {% endcomment %}
+    <p class="rail-note" data-live-empty{% if live.rows %} hidden{% endif %}>Nothing is transferring right now.</p>
+    <div data-live-blocks>
         {% for rec in live.rows %}
           <div class="live-block" data-live-block="{{ rec.id }}">
             <a href="{{ rec.href }}">{{ rec.title }}</a>
@@ -36,9 +44,6 @@
         ><div class="live-bar" data-live="" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div
         ><div class="row-note live-caption" data-live-caption=""></div
       ></template>
-    {% else %}
-      <p class="rail-note">Nothing is transferring right now.</p>
-    {% endif %}
     {% if live.paused %}<p class="rail-note bad">{{ live.paused }}</p>{% endif %}
   {% else %}
     <p class="rail-note bad">The progress store did not answer, so this is unknown — not zero.</p>
