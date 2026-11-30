@@ -345,7 +345,12 @@ services:
       ./beat_auto_spawn.sh &
       exec celery -A task.celery worker
       --loglevel=INFO
-      --concurrency 4
+      # Doubled 4 -> 8 (owner, 2026-11-30). This is task concurrency, not download
+      # concurrency: the download run stays serial and is paced by videos_per_hour /
+      # pause_one_in. Eight children let supplements, thumbnails and the queue run beside
+      # each other instead of queueing behind one long download. Each child is capped at
+      # 150 MB (--max-memory-per-child) and the host has 53 GB available.
+      --concurrency 8
       --max-tasks-per-child 5
       --max-memory-per-child 150000'
     healthcheck:

@@ -92,7 +92,13 @@ class AppConfig:
         "downloads": {
             "dl_order": None,
             "limit_speed": None,
-            "sleep_interval": 10,
+            # Owner's decision 2026-11-30: the three throughput numbers are doubled
+            # (hourly ceiling 12 -> 24, a long pause on 1 video in 8 -> in 16, and the
+            # inter-video sleep 10 s -> 5 s). Request-level spacing (sleep_requests,
+            # sleep_subtitles) is deliberately NOT halved: those decide how hard a single
+            # video looks, which is the fastest way to be read as a scraper. Reverting is a
+            # settings edit, no deploy -- AppConfig.update_config, or the /v2/settings form.
+            "sleep_interval": 5,
             # May the scheduler start a run by itself? A person starting one is always
             # allowed; this only governs the beat and the auto-start chains. See
             # download/src/auto.py.
@@ -102,8 +108,8 @@ class AppConfig:
             # from YouTube's side.
             "sleep_requests": 2,
             "sleep_subtitles": 3,
-            "pause_one_in": 8,
-            "videos_per_hour": 12,
+            "pause_one_in": 16,
+            "videos_per_hour": 24,
             "autodelete_days": None,
             "format": None,
             "format_sort": None,

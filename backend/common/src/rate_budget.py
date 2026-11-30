@@ -21,7 +21,9 @@ from common.src.ta_redis import RedisBase
 logger = logging.getLogger(__name__)
 
 WINDOW_KEY = "phy6:downloads:window"
-DEFAULT_PER_HOUR = 12
+#: The fallback when the config document has no `videos_per_hour`. Kept equal to the
+#: shipped default (24) so an absent key does not silently throttle twice as hard.
+DEFAULT_PER_HOUR = 24
 
 
 class RateBudget(RedisBase):
