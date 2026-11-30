@@ -231,6 +231,11 @@ def _one_card(record: dict, shaped: dict) -> dict:
             pct = None
     return {
         **row,
+        # `find.rows` carries the poster as `vid_thumb_url`; the strip's template --
+        # like the grid's -- reads `thumb`. Without this line every card fell back to
+        # its initial, which is what the screenshot showed and no test caught: the
+        # fixture set `thumb` directly, so the mapping was never exercised.
+        "thumb": row.get("vid_thumb_url"),
         "at": at,
         "pct": pct,
         "has_bar": pct is not None,

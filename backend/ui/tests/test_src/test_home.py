@@ -372,3 +372,35 @@ def test_posters_come_from_the_cache_and_hotlink_only_when_the_file_is_absent(
     assert f"/v2/thumb/{_video_id(0)}.jpg" in text
     # The cache does not have the next: the honest hotlink fallback, no-referrer.
     assert "https://i.ytimg.com" in text
+
+
+def test_a_continue_card_carries_the_poster_the_row_shaped(monkeypatch):
+    """The strip's template reads `thumb`; `find.rows` calls it `vid_thumb_url`.
+
+    Every card fell back to its initial on the deployed page because nothing mapped
+    the one to the other, and the test fixture set `thumb` itself, so the missing
+    mapping was never exercised. Assert the card carries the shaped poster.
+    """
+    from ui.src import home as home_src
+
+    hit = {
+        "_id": "aaaaaaaaaaa",
+        "_source": {
+            "youtube_id": "aaaaaaaaaaa",
+            "title": "t",
+            "vid_type": "videos",
+            "vid_thumb_url": "https://i.ytimg.com/vi/aaaaaaaaaaa/mqdefault.jpg",
+            "player": {"duration": 600, "duration_str": "10:00"},
+        },
+    }
+    monkeypatch.setattr(
+        home_src, "_ids_answer", lambda ids: ({"hits": {"hits": [hit]}}, None)
+    )
+    cards, problem = home_src.continue_rows(
+        [{"youtube_id": "aaaaaaaaaaa", "position": 150, "watched": False}]
+    )
+
+    assert problem is None
+    assert cards[0]["thumb"] == hit["_source"]["vid_thumb_url"]
+    assert cards[0]["pct"] == 25
+    assert cards[0]["href"].endswith("/?t=150")

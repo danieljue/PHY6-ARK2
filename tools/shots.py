@@ -24,7 +24,10 @@ HOST = urlparse(BASE).hostname or "localhost"
 OUT = os.path.join("assets", "v2")
 
 SHOTS = [
-    # No "home": HomeView redirects to the queue, so that shot was a duplicate.
+    # Home is a page again: the newest downloads, the reader's continue strip when
+    # the store has positions, and -- grid view by default -- posters served from
+    # this archive's own cache.
+    ("home", f"{PREFIX}/"),
     ("find", f"{PREFIX}/find/?q=torque"),
     ("queue", f"{PREFIX}/queue/"),
     ("library", f"{PREFIX}/library/"),
