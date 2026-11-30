@@ -9,7 +9,10 @@
  */
 (() => {
   "use strict";
-  const me = document.currentScript;
+  /* document.currentScript is null inside a module -- and this file is loaded as
+   * one, so reading the endpoint from it made the whole poller a no-op that threw
+   * nothing and logged nothing. Ask the document for the tag that carries it. */
+  const me = document.querySelector("script[data-endpoint]");
   if (!me || !me.dataset.endpoint) return;
   const url = me.dataset.endpoint;
   const rowCells = () => Array.from(document.querySelectorAll("td[data-row]"));

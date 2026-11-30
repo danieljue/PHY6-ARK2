@@ -7,6 +7,7 @@ renders is what the poller steps forward: the same ids, the same caption sentenc
 the route answering JSON with no-store to nobody but staff.
 """
 
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -313,3 +314,29 @@ def test_the_progress_script_is_queued_only_from_the_queue_page():
         )
     ]
     assert carriers == ["queue/page.html"]
+
+
+def test_the_poller_can_see_its_own_endpoint():
+    """A module script has no document.currentScript, so the first version read
+    `undefined`, returned, and left a bar that never moved -- with no error in the
+    console and every server-side test green. The endpoint must come from a query
+    of the document, and that is a thing to assert, not to remember.
+    """
+    from pathlib import Path
+
+    import ui
+
+    src = (Path(ui.__file__).parent / "static" / "ui" / "progress.js").read_text(
+        encoding="utf-8"
+    )
+    # Judge the code, not the prose: the comment above the fix has to name the trap,
+    # and a grep that counts comments fails on its own explanation.
+    code = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+    code = re.sub(r"^\s*//.*$", "", code, flags=re.M)
+    assert "document.currentScript" not in code
+    assert 'querySelector("script[data-endpoint]")' in code
+    # the tag it reads is the one the page renders, as a module
+    page = (
+        Path(ui.__file__).parent / "templates" / "ui" / "queue" / "page.html"
+    ).read_text(encoding="utf-8")
+    assert 'type="module"' in page and "data-endpoint=" in page
