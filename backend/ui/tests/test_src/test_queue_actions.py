@@ -777,3 +777,19 @@ def test_the_added_column_renders_a_date_not_an_epoch(client, staff, stubbed):
 
     assert "2026-11-20" in body
     assert "1795168800" not in body
+
+
+def test_the_live_endpoint_reaches_the_poller_by_name(client, staff, stubbed):
+    """The attribute is read by progress.js, so it must be a real path, not "".
+
+    An `as` assignment at a child template's top level never executes -- Django
+    renders only the blocks it inherits -- which is how the first version shipped
+    `data-endpoint=""`: every test agreed the tag existed, the poller fetched the
+    page itself, and the bar never moved. This asks the page for the value.
+    """
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert 'data-endpoint="/v2/queue/live/"' in body
+    assert 'data-endpoint=""' not in body
