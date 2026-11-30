@@ -46,6 +46,7 @@ urlpatterns = [
     path("settings/", include("ui.urls_settings_ops")),
     path("settings/", include("ui.urls_settings_actions")),
     path("", include("ui.urls_transcript_file")),
+    path("thumb/", include("ui.urls_thumbs")),
     path("act/", include("ui.urls_gate")),
 ]
 

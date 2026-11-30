@@ -1,12 +1,12 @@
 {% load ui %}
 {% comment %}
   The thumbnail grid, shared by the two screens that list videos (find, channel).
-  Only ever drawn when the address asked for `?view=grid` (docs/UI-FIXES.md #5): every
-  <img> here points at i.ytimg.com, so each one tells Google the reader's IP and which
-  video they are looking at. That is why every image carries referrerpolicy="no-referrer"
-  and loading="lazy", why the default is the table, and why the toggle beside the choice
-  states the cost in words. A row without a thumbnail URL gets its initial, not a
-  broken-image glyph and not an empty box.
+  Posters are served from this archive's own cache; only a video the cache has no file
+  for falls back to an i.ytimg.com hotlink -- which tells Google the reader's IP and
+  which video they are looking at. That is why every image carries
+  referrerpolicy="no-referrer" and loading="lazy", why the default is the table, and why
+  the toggle beside the choice states the cost in words. A row without a usable id gets
+  its initial, not a broken-image glyph and not an empty box.
 {% endcomment %}
 <ul class="vid-grid">
   {% for row in grid_rows %}

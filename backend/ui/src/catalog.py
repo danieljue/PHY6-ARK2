@@ -19,6 +19,7 @@ import re
 from common.src import asrqueue
 from common.src.es_connect import ElasticWrap
 from common.src.sidecar import media_path
+from ui.src import thumbs
 
 #: The same alphabet the API uses for ids. An id reaches an Elasticsearch path and, in
 #: `load_transcript`, a filesystem path -- so it is checked once, here, at the boundary.
@@ -156,8 +157,13 @@ def _rows(hits: list) -> list[dict]:
                 "duration_str": player.get("duration_str"),
                 "date_downloaded": doc.get("date_downloaded"),
                 "published": doc.get("published"),
-                # YouTube-hosted; only the opt-in grid reads it (docs/UI-FIXES.md #5).
-                "vid_thumb_url": doc.get("vid_thumb_url") or None,
+                # Served from the archive's own cache (`ui.src.thumbs`); the document's
+                # hotlink only when the cached file is absent (handover decision,
+                # 2026-11-30).
+                "vid_thumb_url": thumbs.serve_url(
+                    hit.get("_id") or doc.get("youtube_id"),
+                    fallback=doc.get("vid_thumb_url"),
+                ),
                 "has_transcript": bool(doc.get("subtitles")),
                 "channel_name": (doc.get("channel") or {}).get("channel_name"),
             }
@@ -252,9 +258,13 @@ def channel_doc(channel_id: str) -> dict:
     return {
         "channel_id": doc.get("channel_id") or channel_id,
         "channel_name": doc.get("channel_name") or None,
-        # Usually YouTube-hosted, like the video thumbnails: the page renders it with
-        # referrerpolicy="no-referrer" and never inside a list of many.
-        "thumb_url": doc.get("channel_thumb_url") or None,
+        # Served from the archive's own cache (`ui.src.thumbs`); the document's own
+        # hotlink stays as the fallback when the cached file is absent, and "" costs
+        # the page its image, not its facts.
+        "thumb_url": thumbs.channel_art_url(
+            doc.get("channel_id") or channel_id,
+            fallback=doc.get("channel_thumb_url"),
+        ),
     }
 
 

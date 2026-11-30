@@ -49,6 +49,10 @@ EXPECTED_ROUTES = {
     "ui:transcript_vtt": SAFE,
     "ui:transcript_srt": SAFE,
     "ui:transcript_txt": SAFE,
+    # The archive's own poster cache, served read-only: one cached file per request,
+    # no index read, nothing written. GET is the whole claim.
+    "ui:thumb": SAFE,
+    "ui:channel_thumb": SAFE,
     "ui:gate_ignore_preview": SAFE,
     "ui:gate_delete_preview": SAFE,
     "ui:gate_ignore": POST_ONLY,

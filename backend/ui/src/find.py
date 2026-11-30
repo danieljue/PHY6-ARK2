@@ -32,6 +32,7 @@ import logging
 from urllib.parse import urlencode
 
 from common.src.es_connect import ElasticWrap
+from ui.src import thumbs
 from ui.src.catalog import VIDEO_INDEX, Unavailable
 
 logger = logging.getLogger(__name__)
@@ -199,7 +200,11 @@ def channel_match(q: str):
     return {
         "channel_id": channel_id,
         "channel_name": channel_name,
-        "thumb_url": doc.get("channel_thumb_url") or None,
+        # Served from the archive's own cache (`ui.src.thumbs`); the document's hotlink
+        # is the fallback when the cached file is absent.
+        "thumb_url": thumbs.channel_art_url(
+            channel_id, fallback=doc.get("channel_thumb_url")
+        ),
         "views": doc.get("channel_views"),
         "subs": doc.get("channel_subs"),
         "description": doc.get("channel_description") or None,
@@ -461,9 +466,13 @@ def rows(hits) -> list[dict]:
                 "vid_type": doc.get("vid_type") or "videos",
                 "duration": player.get("duration"),
                 "duration_str": player.get("duration_str"),
-                # YouTube-hosted (i.ytimg.com): the grid is the only reader, and it is
-                # opt-in per docs/UI-FIXES.md #5 for exactly that reason.
-                "vid_thumb_url": doc.get("vid_thumb_url") or None,
+                # Served from the archive's own cache (`ui.src.thumbs`), the document's
+                # own hotlink only when the cached file is absent -- the opt-in grid no
+                # longer tells Google who is looking (handover decision, 2026-11-30).
+                "vid_thumb_url": thumbs.serve_url(
+                    doc.get("youtube_id") or hit.get("_id"),
+                    fallback=doc.get("vid_thumb_url"),
+                ),
                 "media_size": doc.get("media_size"),
                 # One formatter for both screens; `None` reads "unknown", not "0 B".
                 "size_text": human_size(doc.get("media_size")),

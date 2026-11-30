@@ -6,7 +6,7 @@ always the same three cases: seconds, minutes, hours.
 
 from django import template
 from django.utils.safestring import mark_safe
-from ui.src import seatbelt, sorting, timecode
+from ui.src import seatbelt, sorting, thumbs, timecode
 
 register = template.Library()
 
@@ -37,6 +37,32 @@ def read_only() -> bool:
     container gets the truth rather than the environment the worker started with.
     """
     return seatbelt.read_only()
+
+
+@register.simple_tag
+def thumb_src(row) -> str:
+    """The URL a grid poster renders, one rule for every seam that builds one.
+
+    `row` is a shaped grid row (the grids pass rows) or a bare id string; either way
+    `ui.src.thumbs.serve_url` answers the archive's own `/v2/thumb/...` URL when the
+    cache has the file, else the i.ytimg.com hotlink (the honest fallback), else ""
+    when there is no id -- the template's no-thumb branch takes that.
+
+    This tag stats one file per row (`os.path.exists` inside `serve_url`), which is
+    fine at 50 rows a page -- and it is exactly why the row shapers, not the view,
+    carry the cost: the view must stay one price whether or not the grid is drawn.
+    """
+    if isinstance(row, str):
+        return thumbs.serve_url(row)
+    return thumbs.serve_url((row or {}).get("youtube_id"))
+
+
+@register.simple_tag
+def channel_thumb_src(channel_id, kind: str = "thumb", fallback=None) -> str:
+    """The channel page's artwork URL, same one rule as `thumb_src`: the cached file
+    when it exists, else the document's own hotlink (`fallback`), else "".
+    """
+    return thumbs.channel_art_url(channel_id, kind=kind, fallback=fallback)
 
 
 @register.filter

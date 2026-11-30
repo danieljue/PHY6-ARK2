@@ -147,9 +147,10 @@
     <p class="view-toggle">
       {% comment %}
         The thumbnail view is opt-in, and the toggle says what it costs every time it is
-        drawn (docs/UI-FIXES.md #5): a thumbnail URL points at i.ytimg.com, so rendering
-        one tells Google the reader's IP and which video they are looking at. The table
-        -- the default -- asks nothing outside this server. The address carries
+        drawn (docs/UI-FIXES.md #5): posters are served from this archive's own cache,
+        and a video the cache has no file for is still fetched from i.ytimg.com -- that
+        fallback tells Google the reader's IP and which video they are looking at. The
+        table -- the default -- asks nothing outside this server. The address carries
         ?view=grid, so the choice is a link a reader can bookmark, not a client-side
         preference.
       {% endcomment %}
@@ -157,9 +158,9 @@
       <a href="?{{ table_qs }}"{% if view != 'grid' %} class="on" aria-current="page"{% endif %}>table</a>
       <a href="?{{ grid_qs }}"{% if view == 'grid' %} class="on" aria-current="page"{% endif %}>thumbnails</a>
       <span class="row-note">
-        Thumbnails are fetched from i.ytimg.com: choosing them tells Google your IP
-        address and which video you are looking at. The table asks nothing outside this
-        server.
+        Thumbnails are served from this archive's own cache; a video without a cached
+        one is fetched from i.ytimg.com, which learns your IP address. The table asks
+        nothing outside this server.
       </span>
     </p>
 
