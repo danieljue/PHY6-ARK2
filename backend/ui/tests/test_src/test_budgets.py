@@ -91,7 +91,10 @@ CEILINGS = {
     # harness the progress store does not answer, so the card reads "did not
     # answer" -- the lightest state the page can render. 4,330 is that plus the
     # ~90 B of slack every ceiling here carries.
-    "queue": {"gzip": 4_330, "reads": 3},
+    # Re-measured on the tree where the live bar and the home page both landed: queue
+    # 4,251 (the poller's two templates, the bars, their captions, the empty sentence's
+    # hidden flag), so 4,350 is measured + ~99. The whole shell is 32,557 of 32,650.
+    "queue": {"gzip": 4_350, "reads": 3},
     # measured 3,057 bytes and 1 read, and 3,276 by the time the nav and row actions had
     # settled. The shell then gained two things that ride on every page -- a favicon link and
     # the house mark (the section sign) in the header -- measured at 3,342 together, so 66
