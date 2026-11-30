@@ -41,7 +41,7 @@ this an archive you can *ask questions of* is this tree's own. That is why the v
 is ours (`v1.0.0`) and upstream's base is recorded as ancestry (`settings.TA_UPSTREAM_VERSION`
 = `v0.6.0`) rather than treated as a release we are following.
 
-<img src="assets/v2/find.png" alt="Searching the archive — 2,574 matches, each with the second it was said" width="900">
+<img src="assets/v2/find.png" alt="Searching the archive — every match, each with the second it was said" width="900">
 
 **Release tags.** `v1.0.0` is this project's own release. Upstream's tags stay in the history
 untouched — `v0.6.0` is their commit, kept for attribution, not a release this tree follows.
@@ -94,27 +94,28 @@ that promise in place: a second template gaining a `<script>`, or the file growi
 byte ceiling or importing anything, fails the build.
 
 Pages are measured rather than asserted: per-page gzip budgets are enforced by
-`test_budgets.py` (~2.8–4.6 KB gzipped each, 24 KB total for the shell), against the SPA's
+`test_budgets.py` (~2.3–4.5 KB gzipped each, 29 KB total for the shell), against the SPA's
 154 KB of JavaScript — and pages render in single-digit milliseconds.
 
 | | |
 |---|---|
 | <img src="assets/v2/queue.png" alt="The download queue" width="430"> | <img src="assets/v2/video.png" alt="A video page — every transcript line links to that second" width="430"> |
-| The queue: priorities, per-item actions, filters as dropdowns | The transcript: every line is a link to that second |
+| The queue: bulk actions, per-item actions, filters as dropdowns | The transcript: every line is a link to that second |
 | <img src="assets/v2/channels.png" alt="Channels" width="430"> | <img src="assets/v2/status.png" alt="Status" width="430"> |
 | Channels, with what is missing at a glance | Status: what the stack is doing, and why |
 
 The shell covers continue-watching, the video page with its cue-level transcript, channels,
-search, the download queue and its priority rail, playlists, settings, the transcription
-queue, and the curate / gate / posture / integrity screens
+search, the download queue and its priority rail, playlists, settings (which now writes
+all 31 of the application's config keys, plus 12 per-user ones), the transcription queue,
+the log tail, and the curate / gate / posture / integrity screens
 (`backend/ui/templates/ui/`, `urls*.py`).
 
-**What the shell does not do yet**, measured rather than guessed: its settings page writes
-**11 of the 31 keys** in the config document — the pacing controls and the subtitle-ingest
-keys among the missing — the playlist and channel pages are read-only, the queue has no bulk
-actions, and a video page has no comments. Those still live in the original interface, which
-is why that interface is still shipped. `docs/audit/` holds the element-by-element comparison
-and `docs/CUTOVER-V2.md` the order in which the gaps close.
+**What the shell does not do yet**, measured rather than guessed: the playlist and channel
+pages are read-only (the owner has since opened that, so it is a queue item, not a policy),
+Google Cast is absent from the watch page, and grid thumbnails are hotlinked from
+`i.ytimg.com` rather than served from the archive. Those still live in the original
+interface, which is why that interface is still shipped. `docs/audit/` holds the
+element-by-element comparison and `docs/CUTOVER-V2.md` the order in which the gaps close.
 
 ## Ask it what was said
 

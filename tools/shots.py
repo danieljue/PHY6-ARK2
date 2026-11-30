@@ -30,6 +30,7 @@ SHOTS = [
     ("library", f"{PREFIX}/library/"),
     ("channels", f"{PREFIX}/channels/"),
     ("status", f"{PREFIX}/status/"),
+    ("logs", f"{PREFIX}/logs/"),
     ("asr", f"{PREFIX}/asr/"),
 ]
 

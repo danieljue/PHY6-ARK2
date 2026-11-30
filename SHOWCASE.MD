@@ -21,8 +21,10 @@ the citation.* Click a line and playback starts at that second; the URL is the e
 
 <img src="assets/v2/queue.png" alt="The download queue" width="900">
 
-Priority stamps, per-item actions, and filters that are dropdowns — they submit on change with
-JavaScript, and the Apply button works without it.
+Bulk actions on a selection, the same three gestures on a whole page (“move this page to the
+top”), per-item actions, and filters that are dropdowns — they submit on change with
+JavaScript, and the Apply button works without it. Ticking is per click: no script remembers
+it across pages, so nothing you did not ask for is acted on later.
 
 ## Channels
 
@@ -37,6 +39,15 @@ Subscribed channels with what is already held and what is missing, so an empty s
 
 Runs report why they stopped — allowance spent, disk floor, stop pressed, YouTube pushing
 back — because a refused write reported as success is how archives quietly rot.
+
+## The log, without leaving the shell
+
+<img src="assets/v2/logs.png" alt="The durable log, read in the tail" width="900">
+
+Server-rendered from the rotating file the app and the worker both write: 100, 500 or 2000
+lines, a substring filter, a level, and an opt-in refresh that is a `<meta>` tag rather than a
+timer. Staff-only and read-only, and the page says which size it actually used — a malformed
+URL cannot make it claim a tail it did not serve.
 
 ## Library, and the transcription queue
 
