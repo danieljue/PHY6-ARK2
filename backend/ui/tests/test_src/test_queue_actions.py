@@ -411,13 +411,16 @@ def test_the_form_is_a_real_form_so_no_script_still_filters(client, staff, stubb
     assert '<button type="submit">Apply</button>' in form.split("</form>")[0]
 
 
-def test_the_script_is_the_shell_s_one_script(client, staff, stubbed):
+def test_the_queue_page_ships_exactly_its_two_scripts(client, staff, stubbed):
     client.force_login(staff)
 
     body = client.get("/v2/queue/").content.decode()
 
-    assert body.count("<script") == 1
+    # enhance.js (the shared layer) and progress.js (the live bar's poller) --
+    # the queue page is the one page allowed a second script (test_enhance.py).
+    assert body.count("<script") == 2
     assert "ui/enhance.js" in body
+    assert "ui/progress.js" in body
     assert (
         "onchange" not in body
     )  # the behaviour is an addEventListener, not an attribute

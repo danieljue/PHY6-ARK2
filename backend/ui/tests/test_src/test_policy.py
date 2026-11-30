@@ -29,6 +29,9 @@ EXPECTED_ROUTES = {
     "ui:queue_download": POST_ONLY,
     # The bulk actions: one POST address for the selection and the page.
     "ui:queue_bulk": POST_ONLY,
+    # The live progress read: one GET, JSON, no-store, staff only. It changes
+    # nothing, so SAFE is the whole claim.
+    "ui:queue_live": SAFE,
     "ui:video": SAFE,
     "ui:video_transcribe": POST_ONLY,
     "ui:channel": SAFE,

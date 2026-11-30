@@ -22,16 +22,25 @@ from pathlib import Path
 import ui
 
 SCRIPT = Path(ui.__file__).parent / "static" / "ui" / "enhance.js"
+PROGRESS = Path(ui.__file__).parent / "static" / "ui" / "progress.js"
 STATIC_UI = Path(ui.__file__).parent / "static" / "ui"
 TEMPLATES = Path(ui.__file__).parent / "templates" / "ui"
 
 #: Raw bytes, summed across every file in the script layer. Generous on purpose: the comments
 #: are most of the files and are the reason a stranger can maintain them. A ceiling, not a target.
-MAX_RAW_BYTES = 6_000
-#: What the layer costs on the wire next to 154 KB of SPA JavaScript. Raised from 2,000 to
-#: 2,100 when the fourth behaviour (form[data-autosubmit] select, the queue page's
-#: submit-on-change dropdowns) joined: the file measures 4,962 raw / 2,025 gzip with it.
-MAX_GZ_BYTES = 2_100
+#: Raised from 6,000 to 11,000 when the queue page's progress poller (ui/progress.js) joined as
+#: the shell's third behaviour: the layer measures 4,962 + 4,757 = 9,719 raw with it. A bar that
+#: moves needs a client, and the poller -- rail blocks, row bars, badges, captions, stop-on-hide --
+#: is its whole cost. A ceiling, not a target.
+MAX_RAW_BYTES = 11_000
+#: What the layer costs on the wire. Raised from 2,100 when ui/progress.js joined: the layer
+#: measures 2,025 + 1,714 = 3,739 gzipped with it (measured, compresslevel 9, mtime 0).
+MAX_GZ_BYTES = 4_000
+
+#: The one page allowed a second script, and what that second file must be named.
+#: A bar that moves needs a client, and the queue page is where the bars are.
+PROGRESS_PAGE = "queue/page.html"
+PROGRESS_SCRIPT = "ui/progress.js"
 
 #: Every behaviour is invited by one attribute the server renders. The script must contain
 #: these exact gates, in this section order, so a behaviour cannot escape its invitation.
@@ -54,10 +63,33 @@ def test_the_script_exists_where_the_page_points_at_it():
     assert SCRIPT.is_file(), f"the watch page links ui/enhance.js, missing at {SCRIPT}"
 
 
-def test_the_layer_is_exactly_one_file():
-    """Only one template loads a script; a second file would be shipped and never run."""
+def test_the_layer_is_exactly_two_files():
+    """enhance.js (the shared layer) and progress.js (the queue page's poller);
+    a third file would be shipped and never run."""
     names = [path.name for path in _js_files()]
-    assert names == ["enhance.js"], names
+    assert names == ["enhance.js", "progress.js"], names
+
+
+def test_enhance_js_is_unchanged():
+    """The queue page's second script is additive: the shared layer must not grow
+    to absorb it. 4,962 bytes is what it measured before the poller existed."""
+    assert SCRIPT.stat().st_size == 4_962, SCRIPT.stat().st_size
+
+
+def test_the_poller_carries_no_import_and_stays_under_its_own_ceiling():
+    """One file, one behaviour, ~3.5 KB of JavaScript: measured 4,757 raw and
+    1,714 gzipped. Its ceiling is the layer ceiling above; the no-import rule is
+    the same as the rest of the layer."""
+    source = PROGRESS.read_text(encoding="utf-8")
+    for forbidden in (
+        "import ",
+        "require(",
+        "export ",
+        "innerHTML",
+        "insertAdjacentHTML",
+    ):
+        assert forbidden not in source, forbidden
+    assert len(gzip.compress(PROGRESS.read_bytes(), compresslevel=9, mtime=0)) < 2_000
 
 
 def test_the_layer_stays_inside_a_size_a_person_can_read():
@@ -116,6 +148,24 @@ def test_only_the_pages_that_need_it_ship_a_script():
         if "<script" in path.read_text(encoding="utf-8")
     )
     assert with_script == ["queue/page.html", "video/page.html"], with_script
+
+
+def test_the_queue_page_is_the_one_page_allowed_a_second_script():
+    """The queue page ships ui/progress.js -- the live download bar's poller, the
+    shell's third behaviour. It must be that one file, and no other template may
+    load it. enhance.js is the layer; progress.js is additive and measured on its own.
+    """
+    carriers = [
+        path.relative_to(TEMPLATES).as_posix()
+        for path in TEMPLATES.rglob("*.html")
+        if any(
+            "progress.js" in line and "<script" in line
+            for line in path.read_text(encoding="utf-8").splitlines()
+        )
+    ]
+    assert carriers == [PROGRESS_PAGE], carriers
+    page = (TEMPLATES / PROGRESS_PAGE).read_text(encoding="utf-8")
+    assert page.count("src=\"{% static 'ui/progress.js' %}\"") == 1
 
 
 def test_the_base_template_never_gains_one():

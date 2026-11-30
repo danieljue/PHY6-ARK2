@@ -8,9 +8,12 @@ routes are `ui:<name>` like every other page. Both POST routes -- `queue_downloa
 """
 
 from django.urls import path
+from ui.views_live import QueueLiveView
 from ui.views_queue_actions import QueueBulkView, QueueDownloadView
 
 urlpatterns = [
     path("dl/<str:video_id>/", QueueDownloadView.as_view(), name="queue_download"),
     path("bulk/", QueueBulkView.as_view(), name="queue_bulk"),
+    # The live progress read: one GET under the queue, no-store, no index read.
+    path("live/", QueueLiveView.as_view(), name="queue_live"),
 ]

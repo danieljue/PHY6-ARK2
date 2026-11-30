@@ -84,7 +84,14 @@ CEILINGS = {
     # and the count is grouped by intcomma. 4,040 is that measurement plus the ~90 B
     # slack -- the same rule as every ceiling here; the 3,839 before it was measured
     # with the rail's older, now-false sentence.
-    "queue": {"gzip": 4_040, "reads": 3},
+    # Measured 4,242 once the queue page carried the live download progress: the
+    # "Now downloading" rail card (snapshot, blocks, as-of line, the paused run's
+    # message), the row-side bar/badge/caption cells with their data- hooks, two
+    # <template> skeletons for the poller, and the second script tag. In this
+    # harness the progress store does not answer, so the card reads "did not
+    # answer" -- the lightest state the page can render. 4,330 is that plus the
+    # ~90 B of slack every ceiling here carries.
+    "queue": {"gzip": 4_330, "reads": 3},
     # measured 3,057 bytes and 1 read, and 3,276 by the time the nav and row actions had
     # settled. The shell then gained two things that ride on every page -- a favicon link and
     # the house mark (the section sign) in the header -- measured at 3,342 together, so 66
@@ -192,7 +199,11 @@ CEILINGS = {
 # 2,730, posture 2,318, words 2,561, logs 1,605 -- with the same ~90 B of slack every
 # ceiling here carries. The queue grew after the merge because its rail stopped
 # claiming the page cannot act on a row; that sentence was worth 94 bytes.
-TOTAL_GZIP_BUDGET = 29_420
+# Raised from 29,420 when the queue page gained the live download progress (rail
+# card, row bars and captions, the two poller templates, the second script tag):
+# queue measured 4,241, whole shell 29,633, and 29,730 is that plus the usual
+# ~90 B of slack. The other pages moved by single bytes of zlib drift.
+TOTAL_GZIP_BUDGET = 29_730
 
 PAGES = tuple(CEILINGS)
 
@@ -723,11 +734,12 @@ def test_only_the_pages_that_need_one_carry_a_script(rendered, page):
         return
 
     if page == "queue":
-        # The queue's filters are submit-on-change selects now (the operator's ask:
-        # one dropdown per control, refreshed on change), so the page links the one
-        # shared script; nothing else on it is scripted.
-        assert text.count("<script") == 1
+        # The queue's filters are submit-on-change selects (the shared layer) and
+        # its live bars are the shell's third behaviour: ui/progress.js, the one
+        # extra script the queue page is allowed. Nothing else on it is scripted.
+        assert text.count("<script") == 2
         assert "ui/enhance.js" in text
+        assert "ui/progress.js" in text
         return
 
     assert "<script" not in text, (

@@ -1,4 +1,51 @@
 {% load ui %}
+{% load live %}
+<section class="rail-card live-card">
+  <h2>Now downloading</h2>
+  {% live_snapshot as live %}
+  {% comment %}
+    A snapshot, not a live feed: the server read the heartbeat store once, at this
+    page load, and the words "as of HH:MM:SS" say how old the picture is. The
+    queue page's one extra script (ui/progress.js) re-reads /v2/queue/live/ every
+    3 s and moves these blocks and the row bars; with the script blocked, this
+    snapshot is still the honest state as of the page load. A store that did not
+    answer reads as unknown -- never as zero.
+  {% endcomment %}
+  {% if live.ok %}
+    {% if live.rows %}
+      <div data-live-blocks>
+        {% for rec in live.rows %}
+          <div class="live-block" data-live-block="{{ rec.id }}">
+            <a href="{{ rec.href }}">{{ rec.title }}</a>
+            <div class="row-note">{{ rec.channel|default:"—" }}</div>
+            <div class="live-bar" data-live="{{ rec.id }}" role="progressbar" aria-valuenow="{{ rec.pct|default:'0' }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ rec.pct|default:'0' }}%"></span></div>
+            <p class="rail-note" data-live-caption="{{ rec.id }}">{{ rec.line }}</p>
+          </div>
+        {% endfor %}
+      </div>
+      {% comment %} The skeleton the poller clones when a new id appears. {% endcomment %}
+      <template id="live-tpl"
+        ><div class="live-block" data-live-block=""
+        ><a href="" data-live-title></a
+        ><div class="row-note" data-live-channel></div
+        ><div class="live-bar" data-live="" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div
+        ><p class="rail-note" data-live-caption=""></p></div
+      ></template>
+      <template id="live-row-tpl"
+        ><span class="badge live" data-live-badge=""></span
+        ><div class="live-bar" data-live="" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div
+        ><div class="row-note live-caption" data-live-caption=""></div
+      ></template>
+    {% else %}
+      <p class="rail-note">Nothing is transferring right now.</p>
+    {% endif %}
+    {% if live.paused %}<p class="rail-note bad">{{ live.paused }}</p>{% endif %}
+  {% else %}
+    <p class="rail-note bad">The progress store did not answer, so this is unknown — not zero.</p>
+  {% endif %}
+  <p class="rail-note live-asof">as of {{ live.now_time }}{% if not live.ok %} — not known{% endif %}</p>
+</section>
+
 <section class="rail-card switch-card {% if auto_enabled %}on{% else %}off{% endif %}">
   <h2>Automatic downloads</h2>
   <p class="switch-state"><strong>{% if auto_enabled %}ON{% else %}OFF{% endif %}</strong></p>

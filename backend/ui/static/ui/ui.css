@@ -1061,3 +1061,33 @@ mark {
 .pick-cell input[type="checkbox"] {
   accent-color: var(--accent-font-dark, #ff4fd8);
 }
+
+/* Live download progress. The bar is one thin track under the status badge; the
+   span's width is the only inline style, set by the server snapshot and the
+   queue page's poller. No record, no bar: the element simply is not rendered. */
+.live-bar {
+  width: 100%;
+  height: 3px;
+  margin: 0.25rem 0;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.live-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent-font-dark, #ff4fd8);
+}
+
+.badge.live {
+  border-color: var(--accent-font-dark, #ff4fd8);
+}
+
+.live-block {
+  margin: 0 0 0.75rem;
+}
+
+.live-block .live-bar {
+  max-width: 16rem;
+}

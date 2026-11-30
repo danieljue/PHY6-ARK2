@@ -85,13 +85,19 @@ before moving on, and ask me before doing anything destructive or irreversible.
 ## The server-rendered interface
 
 The React SPA is being replaced by a server-rendered shell: Django templates, no build step, no
-npm, no client framework. The whole shell runs on **one** script —
-`backend/ui/static/ui/enhance.js`, 4,962 bytes raw (~2 KB gzipped), no imports — which does
-exactly two things the browser cannot: playback-progress write-back on the video page, and
-dropdown controls that submit on change. Every other control is a plain form, and the queue
-page's Apply button still works with JavaScript disabled. A test (`test_enhance.py`) holds
-that promise in place: a second template gaining a `<script>`, or the file growing past its
-byte ceiling or importing anything, fails the build.
+npm, no client framework. The shell runs on **two** scripts. `backend/ui/static/ui/enhance.js`,
+4,962 bytes raw (~2 KB gzipped), no imports, is the shared layer and does two things the browser
+cannot: playback-progress write-back on the video page, and dropdown controls that submit on
+change. The queue page is the one page allowed a second script — `ui/progress.js`, ~4.7 KB raw
+(~1.7 KB gzipped) — the shell's third behaviour: the live download bar's poller. A bar that
+moves needs a client, and the queue page is where the bars are; the poller re-reads
+`/v2/queue/live/` every three seconds and keeps the bars, captions, badges and the
+"Now downloading" rail card in step with the worker's Redis heartbeat records, and stops while
+the tab is hidden. With the script blocked the page still shows the server's own snapshot,
+stamped "as of HH:MM:SS". Every other control is a plain form, and the queue page's Apply
+button still works with JavaScript disabled. A test (`test_enhance.py`) holds that promise in
+place: a third template gaining a `<script>`, a third script file, an import anywhere, or the
+files growing past their byte ceilings, fails the build.
 
 Pages are measured rather than asserted: per-page gzip budgets are enforced by
 `test_budgets.py` (~2.3–4.5 KB gzipped each, 29 KB total for the shell), against the SPA's

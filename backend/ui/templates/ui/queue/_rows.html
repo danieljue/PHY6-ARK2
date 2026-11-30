@@ -1,4 +1,6 @@
 {% load ui %}
+{% load live %}
+{% live_snapshot as live %}
 {% comment %}
   The sortable headings (docs/UI-FIXES.md #3) come from the one widget
   (`templatetags/ui.py: sort_th`), not hand-written here: the queue's sort values
@@ -49,9 +51,23 @@
           {% else %}
             <td class="pick-cell"></td>
           {% endif %}
-          <td class="col-status">
+          <td class="col-status" data-row="{{ row.youtube_id }}">
             <span class="badge {{ row.status|default:'pending' }}">{{ row.status|default:"pending" }}</span>
             {% if row.auto_start %}<span class="badge auto" title="added with auto-start">auto</span>{% endif %}
+            {% comment %}
+              The live bar: a snapshot of this row's heartbeat record, read once per
+              page render by ui.src.live. No live record, no bar -- an empty element
+              would read as a stalled transfer. The poller (ui/progress.js) updates
+              width, caption and badge from /v2/queue/live/ every 3 s; with the
+              script blocked this snapshot is still the truth as of its page load.
+            {% endcomment %}
+            {% with rec=live.by_id|live_of:row.youtube_id %}
+              {% if rec %}
+                <span class="badge live" data-live-badge="{{ row.youtube_id }}">{{ rec.status }}</span>
+                <div class="live-bar" data-live="{{ row.youtube_id }}" role="progressbar" aria-valuenow="{{ rec.pct|default:'0' }}" aria-valuemin="0" aria-valuemax="100"><span style="width:{{ rec.pct|default:'0' }}%"></span></div>
+                <div class="row-note live-caption" data-live-caption="{{ row.youtube_id }}">{{ rec.line }}</div>
+              {% endif %}
+            {% endwith %}
           </td>
           <td class="col-title">
             <a href="{% url 'ui:video' row.youtube_id %}">{{ row.title|default:"(no title)" }}</a>

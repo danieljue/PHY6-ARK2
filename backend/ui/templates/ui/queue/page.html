@@ -1,6 +1,8 @@
 {% extends "ui/base.html" %}
 
 {% load queue_chips static humanize %}
+{% load live %}
+{% live_endpoint as live_url %}
 
 {% block title %}Queue{% endblock %}
 
@@ -71,6 +73,12 @@
     data- attribute, so pages that do not want a behaviour cannot get it.
   {% endcomment %}
   <script type="module" src="{% static 'ui/enhance.js' %}"></script>
+  {% comment %}
+    The queue page's one extra script, and the shell's third behaviour: the live
+    download bar. A bar that moves needs a client; everything else on this page
+    still works without it. The endpoint is the server's own name for the route.
+  {% endcomment %}
+  <script type="module" src="{% static 'ui/progress.js' %}" data-endpoint="{{ live_url }}"></script>
 {% endblock %}
 
 {% block rail %}

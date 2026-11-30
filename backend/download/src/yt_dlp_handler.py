@@ -28,6 +28,7 @@ from common.src.sidecar import write_video_sidecar
 from common.src.ta_redis import RedisQueue
 from common.src.urlparser import ParsedURLType
 from common.src.youtube_gate import YouTubeGate
+from download.src import live
 from download.src.evasion import Evader, RunStopped
 from download.src.priority import PriorityQueue
 from download.src.queue import PendingList
@@ -109,6 +110,9 @@ class VideoDownloader(DownloaderBase):
         self.evader = Evader(
             "download", should_stop=self._stop_requested, on_pause=self._announce_pause
         )
+        # Per-video throttle state for the live progress records. One dict for the
+        # whole run: the download loop is serial, one video at a time.
+        self._live_state: dict = {}
 
     def _stop_requested(self) -> bool:
         """Is the operator asking this run to stop?
@@ -341,6 +345,14 @@ class VideoDownloader(DownloaderBase):
 
     def _progress_hook(self, response):
         """process the progress_hooks from yt_dlp"""
+        # The live bar: a throttled heartbeat into Redis. A failed write is logged
+        # once per video and never ends the download; the task message below is the
+        # queue's own progress and keeps its old shape.
+        try:
+            live.observe(response, state=self._live_state)
+        except Exception as exc:  # noqa: BLE001 - a hook must not kill a download
+            live.log_hook_failure((response.get("info_dict") or {}).get("id"), exc)
+
         progress = False
         try:
             size = response.get("_total_bytes_str")
@@ -424,6 +436,12 @@ class VideoDownloader(DownloaderBase):
 
         success, info = YtWrap(obs, self.config).download(youtube_id)
         if not success:
+            # The bar is over for this id: mark it so the queue page stops showing a
+            # heartbeat that will not come. A Redis hiccup here is not a download error.
+            try:
+                live.live_error(youtube_id, info if isinstance(info, str) else None)
+            except Exception as exc:  # noqa: BLE001 - progress is a nicety
+                logger.info(f"[live] could not mark {youtube_id} failed: {exc}")
             self._handle_error(youtube_id, info)
             return False, None
 
