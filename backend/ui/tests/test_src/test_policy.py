@@ -39,6 +39,8 @@ EXPECTED_ROUTES = {
     "ui:asr_settings": SAFE_PLUS_POST,
     "ui:continue": SAFE,
     "ui:status": SAFE,
+    # The durable log, in the tail: one file read, no index read, nothing written.
+    "ui:logs": SAFE,
     "ui:integrity": SAFE,
     # Two read-only screens: posture measures the container's own exposure, curate
     # enumerates what a selector would touch and changes nothing. SAFE is the whole claim.

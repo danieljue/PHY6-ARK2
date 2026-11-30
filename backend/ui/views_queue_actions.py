@@ -410,7 +410,7 @@ class QueueBulkView(ShellView):
             messages.error(
                 request,
                 f"A selection is at most {MAX_BULK} rows; this one carries {len(ids)}, "
-                "so nothing was moved.",
+                "so nothing was downloaded.",
             )
             return redirect(back)
 
@@ -423,7 +423,8 @@ class QueueBulkView(ShellView):
         if not allowed:
             messages.error(
                 request,
-                "None of the ticked rows is pending or ignored, so nothing was moved.",
+                "None of the ticked rows is pending or ignored, so nothing was "
+                "downloaded.",
             )
             return redirect(back)
 

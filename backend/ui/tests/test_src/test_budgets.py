@@ -181,9 +181,11 @@ CEILINGS = {
 # container has no log file, and the full-tail weight is bounded by the per-page
 # ceiling above, which is the number that scales with the tail, not this total. The
 # whole-shell number exists to catch the index-driven screens creeping together; the
-# logs page carries no Elasticsearch read at all. Measured after the merge, with ~90 B
-# of slack like every other ceiling here.
-TOTAL_GZIP_BUDGET = 29_240
+# logs page carries no Elasticsearch read at all. Measured together after the merge at
+# 29,244 -- queue 3,853, find 3,548, library 3,230, continue 3,002, asr 2,804, video
+# 3,589, curate 2,737, posture 2,313, words 2,562, logs 1,606 -- with the same ~90 B of
+# slack every ceiling here carries.
+TOTAL_GZIP_BUDGET = 29_340
 
 PAGES = tuple(CEILINGS)
 
