@@ -33,6 +33,7 @@ urlpatterns = [
     path("asr/", include("ui.urls_asr_settings")),
     path("continue/", include("ui.urls_continue")),
     path("status/", include("ui.urls_status")),
+    path("logs/", include("ui.urls_logs")),
     path("integrity/", include("ui.urls_integrity")),
     path("posture/", include("ui.urls_posture")),
     path("curate/", include("ui.urls_curate")),

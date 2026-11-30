@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="{% static 'ui/theme/dark.css' %}" />
     <link rel="stylesheet" href="{% static 'ui/ui.css' %}" />
     <link rel="icon" href="{% static 'img/ark2-icon.svg' %}" type="image/svg+xml" />
+    {% block extra_head %}{% endblock %}
   </head>
   <body class="shell">
     <header class="shell-header">
@@ -33,6 +34,7 @@
         {% if request.user.is_staff %}
           <a href="{% url 'ui:asr' %}" {% if request.resolver_match.url_name == 'asr' %}class="on"{% endif %}>Transcribing</a>
           <a href="{% url 'ui:status' %}" {% if request.resolver_match.url_name == 'status' %}class="on"{% endif %}>Status</a>
+          <a href="{% url 'ui:logs' %}" {% if request.resolver_match.url_name == 'logs' %}class="on"{% endif %}>Logs</a>
           <a href="{% url 'ui:integrity' %}" {% if request.resolver_match.url_name == 'integrity' %}class="on"{% endif %}>Integrity</a>
           <a href="{% url 'ui:posture' %}" {% if request.resolver_match.url_name == 'posture' %}class="on"{% endif %}>Posture</a>
           <a href="{% url 'ui:curate' %}" {% if request.resolver_match.url_name == 'curate' %}class="on"{% endif %}>Curate</a>

@@ -1,0 +1,107 @@
+{% extends "ui/base.html" %}
+{% load static %}
+
+{% block title %}Logs{% endblock %}
+
+{% block extra_head %}
+  {% comment %}
+    The tail stylesheet rides only on this page, and auto-refresh is the meta
+    tag, not a timer in script: the shell loads no JavaScript, so the browser
+    re-fetches this exact URL -- filters included, because they live in the
+    query string -- on the interval the reader chose.
+  {% endcomment %}
+  <link rel="stylesheet" href="{% static 'ui/logs.css' %}" />
+  {% if follow %}<meta http-equiv="refresh" content="{{ follow }}" />{% endif %}
+{% endblock %}
+
+{% block main %}
+  <div class="page-head">
+    <h1>Log tail</h1>
+    <p class="page-sub">
+      The durable rotating log, newest last. Everything here was read from the
+      file when this page was asked for; nothing is streamed and nothing is
+      written.
+    </p>
+  </div>
+
+  {% comment %}
+    The whole interface is this form and the query string it produces: a GET
+    form needs no script, and the refresh the meta tag performs re-fetches the
+    address, so the filters survive it.
+  {% endcomment %}
+  <form method="get" action="{% url 'ui:logs' %}" class="logs-controls">
+    <label>Lines
+      <select name="lines">
+        {% for choice in line_choices %}
+          <option value="{{ choice }}" {% if choice == requested_lines %}selected{% endif %}>{{ choice }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Level
+      <select name="level">
+        <option value="all" {% if level == 'all' %}selected{% endif %}>all</option>
+        <option value="warning" {% if level == 'warning' %}selected{% endif %}>warning</option>
+        <option value="error" {% if level == 'error' %}selected{% endif %}>error</option>
+      </select>
+    </label>
+    <label>Follow
+      <select name="follow">
+        <option value="0" {% if follow == 0 %}selected{% endif %}>off</option>
+        {% for choice in follow_choices %}{% if choice %}
+          <option value="{{ choice }}" {% if choice == follow %}selected{% endif %}>every {{ choice }} s</option>
+        {% endif %}{% endfor %}
+      </select>
+    </label>
+    <label>Filter
+      <input type="search" name="q" value="{{ q }}" placeholder="substring" />
+    </label>
+    <button type="submit">Apply</button>
+  </form>
+
+  {% comment %}
+    One line per read that failed, named, before anything else, and the page
+    answers 503 for it: an empty log pane would read as a quiet server, which
+    is the one thing a broken log must never look like.
+  {% endcomment %}
+  {% if failure %}
+    <p class="notice bad">{{ failure }}</p>
+  {% elif empty_state %}
+    <p class="notice">
+      No log file yet: it appears on the first log line written after startup.
+      There are no lines to show because none have been written -- not because
+      a read failed.
+    </p>
+  {% else %}
+    <p class="statline">
+      Showing the last {{ shown }} line{{ shown|pluralize }} of {{ requested_lines }} requested{% if shown < requested_lines %} — the log holds only {{ total }}, so that is all there is to show{% endif %}.
+      {% if filtered %}{{ matched }} of {{ total }} line{{ total|pluralize }} matched the filter.{% else %}All {{ total }} line{{ total|pluralize }} are shown.{% endif %}
+    </p>
+    {% comment %}
+      A copy button cannot exist without script, so none is faked: the text is
+      a pre, selectable as it stands, level colouring done server-side.
+    {% endcomment %}
+    <pre class="log-tail">{% for row in rows %}<span class="lvl-{{ row.level|lower }}">{{ row.text }}</span>
+{% endfor %}</pre>
+  {% endif %}
+{% endblock %}
+
+{% block rail %}
+  <section class="rail-card">
+    <h2>Where this comes from</h2>
+    <p class="rail-note">
+      One read, through <code>tail_log</code>: the last lines of the rotating
+      file the app and the worker both write. The tail size is whitelisted --
+      100, 500 or 2000 -- and this page says the size it actually used, never
+      the one a malformed URL asked for.
+    </p>
+  </section>
+
+  <section class="rail-card">
+    <h2>What this page will not do</h2>
+    <p class="rail-note">
+      It writes nothing, touches nothing but the log file, and runs no script:
+      the refresh is the meta tag, the text is selectable, and there is no copy
+      button because a copy button cannot be honest without one.
+    </p>
+  </section>
+{% endblock %}

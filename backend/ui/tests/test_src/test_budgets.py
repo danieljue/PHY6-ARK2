@@ -115,7 +115,11 @@ CEILINGS = {
     # and Archived toggle, both directions real on fields the index maps; Title and
     # Channel stay labels -- this pile is one must_not search and neither column has an
     # order the module offers.
-    "continue": {"gzip": 3_000, "reads": 1},
+    # Raised from 3,000 to 3,090 (the usual ~90 of slack) when the nav gained the Logs
+    # link: one anchor on every staff page, measured 3,004 together with this page's
+    # own growth. This was the ceiling sitting only a couple of bytes above its last
+    # measurement, and the nav line was the straw that found it.
+    "continue": {"gzip": 3_090, "reads": 1},
     # measured 2,409 bytes and 2 reads
     # measured 2,733 (same nav growth, on the smallest page -- +133 is proportionally big)
     "asr": {"gzip": 2_850, "reads": 2},
@@ -146,6 +150,15 @@ CEILINGS = {
     # coverage read (`ta_video` aggregation) every words page makes. The ceiling sits
     # just above the measurement, like the others.
     "words": {"gzip": 2_600, "reads": 2},
+    # measured 4,391 bytes with a full 500-line tail rendered through the same
+    # harness the other pages use (the test below swaps read_tail for 500 lines in
+    # the real LOG_FORMAT -- the unstubbed render measures the empty state, since
+    # the test container has no log file, and that is not the page people load).
+    # Zero reads by construction: the page's one read is a file, not Elasticsearch.
+    # The ceiling carries ~90 bytes of slack for the same reason every other entry
+    # does -- zlib's output length moves by tens of bytes between builds for
+    # byte-identical input.
+    "logs": {"gzip": 4_480, "reads": 0},
 }
 
 #: Every page together, gzipped, as one number. Individual ceilings stop a page from
@@ -162,10 +175,15 @@ CEILINGS = {
 # Raised from 26,563 to 26,800 by the measured growth of the sortable headings
 # (docs/UI-FIXES.md #3): find +~200 (heading links plus the view toggle's privacy
 # copy), library +67, continue +95, queue +93. Measured together at 26,725.
-# Raised from 26,900 to 27,640 by the queue's bulk actions, measured together at
-# 27,543: the queue page alone grew +~790 (the pick column's 50 checkboxes and the
-# bulk bar). Every other page is byte-for-byte where it was.
-TOTAL_GZIP_BUDGET = 27_640
+# Raised from 26,900 by two packages that landed together. The queue's bulk actions
+# grew that page by ~790 bytes (the pick column's 50 checkboxes and the bulk bar); the
+# logs page joined the shell at ~1,610 bytes in the harness's empty state -- the
+# container has no log file, and the full-tail weight is bounded by the per-page
+# ceiling above, which is the number that scales with the tail, not this total. The
+# whole-shell number exists to catch the index-driven screens creeping together; the
+# logs page carries no Elasticsearch read at all. Measured after the merge, with ~90 B
+# of slack like every other ceiling here.
+TOTAL_GZIP_BUDGET = 29_240
 
 PAGES = tuple(CEILINGS)
 
@@ -777,4 +795,76 @@ def test_the_shell_as_a_whole_fits_in_one_budget(rendered):
         f"{TOTAL_GZIP_BUDGET}-byte budget: {sizes}. One screen at a time is how an "
         f"interface becomes a megabyte; trim the heaviest page, or raise "
         f"TOTAL_GZIP_BUDGET in a reviewed diff that says which page grew and why."
+    )
+
+
+# --- the logs page, measured with the tail it promises -------------------------------
+
+
+def _synthetic_tail(n: int = 500) -> str:
+    """`n` lines in the real LOG_FORMAT, varied the way a real log is.
+
+    The gzip number CEILINGS carries must mean the page people load, and that
+    page is a full default tail -- not the empty state this file's unstubbed
+    harness renders because no log file exists in the test container.
+    """
+    lines = []
+    for i in range(n):
+        level, name, message = (
+            (
+                "INFO",
+                "download.src.queue",
+                f"added dQw4w9WgXc{i:03d} to the download queue",
+            )
+            if i % 4 == 0
+            else (
+                (
+                    "INFO",
+                    "django.server",
+                    f'"GET /api/video/dQw4w9WgXc{i:03d}/ HTTP/1.1" 200 9_815',
+                )
+                if i % 4 == 1
+                else (
+                    ("WARNING", "task.src.task_manager", "download_pending: retrying")
+                    if i % 4 == 2
+                    else (
+                        "ERROR",
+                        "download.src.throttled",
+                        "rate limited by the provider",
+                    )
+                )
+            )
+        )
+        lines.append(
+            f"2026-11-29 10:{i // 60:02d}:{i % 60:02d},123 {level} {name} {message}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def test_the_logs_page_is_measured_with_a_full_tail_and_costs_no_index(
+    client, staff, index, monkeypatch
+):
+    """The real number behind CEILINGS['logs'], and the zero-read promise."""
+    from ui import views_logs
+
+    monkeypatch.setattr(views_logs, "read_tail", lambda num_lines: _synthetic_tail())
+
+    client.force_login(staff)
+    index.calls.clear()
+    response = client.get(reverse("ui:logs"))
+
+    assert response.status_code == 200
+    measured = _gz(response.content)
+    ceiling = CEILINGS["logs"]["gzip"]
+
+    assert measured <= ceiling, (
+        f"the logs page now gzips to {measured} bytes with its full default tail, "
+        f"over its {ceiling}-byte ceiling. If the weight is intended, raise "
+        f"CEILINGS['logs']['gzip'] in a reviewed diff; if it is not, find what was "
+        f"added to the response."
+    )
+    assert len(index.calls) == 0, (
+        f"the logs page asked Elasticsearch {len(index.calls)} time(s): {index.calls}. "
+        f"Its one read is a file; an index read here would be a page growing a second "
+        f"backend silently."
     )

@@ -1,0 +1,47 @@
+/* The log tail: the only page whose content is a pre. Everything the shell
+   already styles (pages, notices, rail cards) is ui.css; this file adds only
+   what a readable log needs and nowhere else appears. */
+
+.logs-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.logs-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--fs-xs, 0.8rem);
+  color: var(--muted, #8b93a1);
+}
+
+.logs-controls input,
+.logs-controls select {
+  font: inherit;
+}
+
+.log-tail {
+  background: var(--surface-2, #14161a);
+  border: 1px solid var(--line, #2b303b);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  font: var(--fs-xs, 0.8rem) / 1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+/* Level colouring is done server-side into these classes; a line whose level
+   cannot be read stays plain, which is the honest default. */
+.lvl-warning {
+  color: var(--warn, #ebcb8b);
+}
+
+.lvl-error,
+.lvl-critical {
+  color: var(--bad, #bf616a);
+}
