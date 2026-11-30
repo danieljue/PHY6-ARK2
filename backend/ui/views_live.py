@@ -35,6 +35,12 @@ class QueueLiveView(ShellView):
                         "status": row["status"],
                         "phase": row["phase"],
                         "pct": row["pct"],
+                        # The two numbers the caption needs to say which percentage
+                        # it is printing. Dropping them here is invisible to every
+                        # page (the row still renders) and silently turns `overall`
+                        # into undefined in the script, which reads as false.
+                        "stream_pct": row["stream_pct"],
+                        "overall": row["overall"],
                         "speed_human": row["speed_human"],
                         "eta_human": row["eta_human"],
                         "frag": row["frag"],

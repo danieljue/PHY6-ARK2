@@ -362,3 +362,56 @@ def test_the_caption_prints_an_overall_number_then_a_stream_number():
 
     assert live_src._line(overall).startswith("downloading · 62% · audio")
     assert live_src._line(stream_only).startswith("downloading · audio 4%")
+
+
+def test_the_route_sends_every_field_the_poller_reads(client, staff, monkeypatch):
+    """The route builds its row by hand, so a field added to the record and to the
+    caption can be dropped here and nothing fails: the page still renders, and the
+    script reads `undefined`. Assert the two sets are the same, both ways.
+    """
+    import re
+    from pathlib import Path
+
+    import ui
+    from ui.src import live as live_src
+
+    record = {
+        "youtube_id": "aaaaaaaaaaa",
+        "title": "t",
+        "channel_name": "c",
+        "status": "downloading",
+        "phase": "video",
+        "pct": 12,
+        "stream_pct": 12,
+        "overall": False,
+        "speed": 1024.0,
+        "eta": 30,
+        "frag": None,
+        "ts": "2026-11-30T04:00:00+00:00",
+    }
+    from datetime import datetime, timezone
+
+    shaped = live_src._row(record, datetime.now(timezone.utc))
+    monkeypatch.setattr(
+        live_src, "active", lambda: {"ok": True, "now": "x", "rows": [shaped]}
+    )
+    client.force_login(staff)
+    sent = set(client.get("/v2/queue/live/").json()["rows"][0])
+
+    script = (Path(ui.__file__).parent / "static" / "ui" / "progress.js").read_text(
+        encoding="utf-8"
+    )
+    read = set(re.findall(r"row\.([a-z_]+)", script))
+    read |= {"id"}  # row.id comes from the dataset, not row.<name>
+
+    assert (
+        read <= sent
+    ), f"the script reads fields the route does not send: {read - sent}"
+    assert sent <= read | {
+        "title",
+        "channel",
+        "href",
+        "age",
+        "frag",
+        "eta_human",
+    }, f"the route sends fields nothing reads: {sent - read}"
