@@ -186,3 +186,74 @@ def test_live_error_marks_the_end():
     record = live.live_error("dQw4w9WgXcQ", "HTTP 429")
     assert record["status"] == "error"
     assert record["ts"]
+
+
+def test_one_bar_across_two_streams_never_goes_backwards():
+    """yt-dlp downloads a merged format as two streams, and each one restarts at 0.
+
+    The bar is the file, so it must not: the finished stream's total is banked and
+    the stream in flight is added to it. ``stream_pct`` still resets -- that is the
+    truth of the stream -- and ``overall`` is what tells the caption which of the
+    two numbers it is printing.
+    """
+    info = {
+        "id": "vid00000001",
+        "title": "two streams",
+        "requested_formats": [
+            {"format_id": "137", "filesize": 1000},
+            {"format_id": "140", "filesize": 500},
+        ],
+    }
+    written = []
+    clock = iter(range(0, 100, 2))
+
+    def hook_dict(name, done, total):
+        return {
+            "status": "downloading",
+            "filename": name,
+            "downloaded_bytes": done,
+            "total_bytes": total,
+            "info_dict": info,
+        }
+
+    state = {}
+    for d in (
+        hook_dict("x.vid00000001.f137.mp4", 500, 1000),
+        hook_dict("x.vid00000001.f137.mp4", 1000, 1000),
+        hook_dict("x.vid00000001.f140.m4a", 0, 500),
+        hook_dict("x.vid00000001.f140.m4a", 250, 500),
+        hook_dict("x.vid00000001.f140.m4a", 500, 500),
+    ):
+        live.observe(d, clock=lambda: next(clock), writer=written.append, state=state)
+
+    pcts = [w["pct"] for w in written]
+    assert pcts == sorted(pcts), pcts
+    assert pcts[0] == pytest.approx(33.3, abs=0.1)  # 500 of 1500
+    assert pcts[1] == pytest.approx(66.7, abs=0.1)  # 1000 of 1500
+    audio_start = [w for w in written if w["phase"] == "audio"][0]
+    assert audio_start["pct"] == pytest.approx(66.7, abs=0.1)  # banked video
+    assert audio_start["stream_pct"] == pytest.approx(0.0, abs=0.1)
+    assert written[-1]["pct"] == pytest.approx(100.0, abs=0.1)
+    assert all(w["overall"] for w in written)
+
+
+def test_without_sizes_the_number_is_the_streams_and_says_so():
+    """No requested_formats, or a missing size: no overall figure may be invented."""
+    info = {"id": "vid00000002", "title": "one stream"}
+    written = []
+    clock = iter(range(0, 100, 2))
+    live.observe(
+        {
+            "status": "downloading",
+            "filename": "y.vid00000002.mp4",
+            "downloaded_bytes": 40,
+            "total_bytes": 100,
+            "info_dict": info,
+        },
+        clock=lambda: next(clock),
+        writer=written.append,
+        state={},
+    )
+    assert written[0]["pct"] == pytest.approx(40.0, abs=0.1)
+    assert written[0]["overall"] is False
+    assert written[0]["stream_pct"] == pytest.approx(40.0, abs=0.1)

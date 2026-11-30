@@ -21,13 +21,17 @@
   /* The caption sentence the server builds for its snapshot, rebuilt here. */
   const sentence = (row) => {
     const parts = [row.status];
-    if (
-      row.status === "downloading" &&
-      row.phase !== "unknown" &&
-      row.pct != null
-    )
-      parts.push(row.phase + " " + row.pct + "%");
-    else if (row.pct != null) parts.push(row.pct + "%");
+    if (row.status === "downloading" && row.phase !== "unknown") {
+      /* two shapes, the same two as ui/src/live.py: an overall figure with the
+       * stream after it, or the stream's own figure with its name before it */
+      if (row.overall) {
+        if (row.pct != null) parts.push(row.pct + "%");
+        parts.push(row.phase);
+      } else {
+        const share = row.stream_pct != null ? row.stream_pct : row.pct;
+        if (share != null) parts.push(row.phase + " " + share + "%");
+      }
+    } else if (row.pct != null) parts.push(row.pct + "%");
     if (row.speed_human) parts.push(row.speed_human);
     if (row.eta_human) parts.push("eta " + row.eta_human);
     if (row.frag) parts.push("fragment " + row.frag);

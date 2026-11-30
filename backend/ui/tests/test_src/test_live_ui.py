@@ -340,3 +340,25 @@ def test_the_poller_can_see_its_own_endpoint():
         Path(ui.__file__).parent / "templates" / "ui" / "queue" / "page.html"
     ).read_text(encoding="utf-8")
     assert 'type="module"' in page and "data-endpoint=" in page
+
+
+def test_the_caption_prints_an_overall_number_then_a_stream_number():
+    """Two shapes for two honest numbers: an overall figure with the stream named
+    after it, or the stream's own figure with its name before it."""
+    from ui.src import live as live_src
+
+    overall = {
+        "id": "a",
+        "status": "downloading",
+        "phase": "audio",
+        "pct": 62,
+        "stream_pct": 4,
+        "overall": True,
+        "speed_human": "1.2 MB/s",
+        "eta_human": "3m",
+        "frag": None,
+    }
+    stream_only = dict(overall, overall=False, pct=4, stream_pct=4)
+
+    assert live_src._line(overall).startswith("downloading · 62% · audio")
+    assert live_src._line(stream_only).startswith("downloading · audio 4%")

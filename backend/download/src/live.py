@@ -9,12 +9,17 @@ heartbeat: one Redis message per video per second at most, plus a final write on
     ttl   120 s                   (the heartbeat IS the liveness: a dead run's bar
                                    disappears instead of freezing at 37%)
     fields youtube_id, title, channel_name, status ('downloading'|'finished'|'error'),
-           phase ('video'|'audio'|'unknown'), pct (0..100 or None), bytes, total,
-           speed (bytes/s or None), eta (s or None), frag ("12/140" or None), ts (iso utc)
+           phase ('video'|'audio'|'unknown'), pct (0..100 or None), stream_pct,
+           overall (bool), bytes, total, speed (bytes/s or None), eta (s or None),
+           frag ("12/140" or None), ts (iso utc)
 
 ``phase`` exists because yt-dlp downloads a merged format as two streams and the
-percentage RESETS between them: a single unlabelled bar would jump 100% -> 0% and
-read as a bug. The phase is read from the fragment's filename (``<id>.f137.mp4``)
+percentage RESETS between them. The bar must not: ``pct`` is one number across the
+whole file whenever the sizes of every requested stream are known -- the finished
+streams' totals plus the bytes of the one in flight, over the sum of them -- and
+``stream_pct`` is that stream's own share. ``overall`` says which of the two
+``pct`` is, so the caption can label a number that never goes backwards instead
+of explaining one that does. The phase is read from the fragment's filename (``<id>.f137.mp4``)
 against the order of ``requested_formats`` -- yt-dlp's own order, first entry is
 the picture stream. When it cannot be read, the record says ``unknown`` rather
 than guessing.
@@ -66,6 +71,8 @@ def record(
     channel_name: str | None = None,
     phase: str = "unknown",
     pct: float | None = None,
+    stream_pct: float | None = None,
+    overall: bool = False,
     bytes_done: float | None = None,
     total: float | None = None,
     speed: float | None = None,
@@ -80,6 +87,8 @@ def record(
         "status": status,
         "phase": phase,
         "pct": pct,
+        "stream_pct": stream_pct,
+        "overall": overall,
         "bytes": bytes_done,
         "total": total,
         "speed": speed,
@@ -135,6 +144,42 @@ def phase_of(d: dict, info: dict) -> str:
     return "audio"
 
 
+def _every_stream_size(info: dict) -> float | None:
+    """The size of the whole file, when yt-dlp knows every requested stream's.
+
+    `requested_formats` is what the selector asked for; a missing or approximate
+    size on any one of them means the sum would be a guess, and a bar built on a
+    guess is worse than one labelled by stream.
+    """
+    wanted = info.get("requested_formats") or []
+    sizes = [f.get("filesize") or f.get("filesize_approx") for f in wanted]
+    if wanted and all(sizes):
+        return float(sum(sizes))
+    return None
+
+
+def _whole_file(seen: dict, d: dict, info: dict, downloaded, total):
+    """The one bar's number: bank the finished streams, add the one in flight.
+
+    Returns ``(pct, bytes_done, total_now)`` for the whole file, or ``None`` for the
+    percentage when the size of any requested stream is unknown -- in which case the
+    caller keeps the stream's own number and the caption names the stream.
+    """
+    stream = d.get("filename") or phase_of(d, info)
+    if seen.get("stream") != stream:
+        if seen.get("stream") is not None and seen.get("stream_total"):
+            seen["done"] = seen.get("done", 0.0) + seen["stream_total"]
+        seen["stream"] = stream
+        seen["stream_total"] = total
+    elif total:
+        seen["stream_total"] = total
+    whole = _every_stream_size(info)
+    if not whole or downloaded is None:
+        return None, downloaded, total
+    done = seen.get("done", 0.0) + downloaded
+    return max(0.0, min(100.0, round(100.0 * done / whole, 1))), done, whole
+
+
 def observe(d: dict, *, clock=time.monotonic, writer=write_record, state=None):
     """One call from yt-dlp's progress hook.
 
@@ -165,6 +210,9 @@ def observe(d: dict, *, clock=time.monotonic, writer=write_record, state=None):
     pct = None
     if downloaded is not None and total:
         pct = round(100.0 * downloaded / total, 1)
+
+    overall_pct, bytes_done, total_now = _whole_file(seen, d, info, downloaded, total)
+
     frag = None
     if d.get("fragment_count"):
         frag = f"{d.get('fragment_index', 0)}/{d['fragment_count']}"
@@ -179,9 +227,11 @@ def observe(d: dict, *, clock=time.monotonic, writer=write_record, state=None):
         title=info.get("title"),
         channel_name=_channel_name(info),
         phase=phase_of(d, info),
-        pct=pct,
-        bytes_done=downloaded,
-        total=total,
+        pct=overall_pct if overall_pct is not None else pct,
+        stream_pct=pct,
+        overall=overall_pct is not None,
+        bytes_done=bytes_done,
+        total=total_now,
         speed=d.get("speed"),
         eta=d.get("eta"),
         frag=frag,

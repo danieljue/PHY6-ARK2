@@ -63,10 +63,24 @@ def _age(record: dict, now: datetime) -> int | None:
 
 
 def _line(row: dict) -> str:
-    """The one-line caption: ``downloading · video 43% · 1.2 MB/s · eta 3m``."""
+    """The one-line caption: ``downloading · 62% · audio · 1.2 MB/s · eta 3m``.
+
+    Two shapes, because there are two honest numbers. When ``overall`` is set the
+    bar and the number are one figure for the whole file, and the stream's name is
+    context after it; when the stream sizes are unknown the percentage can only be
+    the stream's own, so the stream's name goes before it -- which is what tells a
+    reader why that number restarted.
+    """
     parts = [row["status"]]
     if row["status"] == "downloading" and row["phase"] != "unknown":
-        parts.append(f"{row['phase']} {row['pct']}%")
+        if row["overall"]:
+            parts.append(f"{row['pct']}%")
+            parts.append(row["phase"])
+        else:
+            # A record written before stream_pct existed, or by a writer that could
+            # not compute it: the percentage it does carry is the stream's own.
+            share = row["stream_pct"] if row["stream_pct"] is not None else row["pct"]
+            parts.append(f"{row['phase']} {share}%")
     elif row["pct"] is not None:
         parts.append(f"{row['pct']}%")
     if row["speed_human"]:
@@ -80,6 +94,7 @@ def _line(row: dict) -> str:
 
 def _row(record: dict, now: datetime) -> dict:
     pct = record.get("pct")
+    stream_pct = record.get("stream_pct")
     try:
         href = reverse("ui:video", args=[record.get("youtube_id") or ""])
     except NoReverseMatch:
@@ -91,6 +106,10 @@ def _row(record: dict, now: datetime) -> dict:
         "status": record.get("status") or "downloading",
         "phase": record.get("phase") or "unknown",
         "pct": round(pct) if isinstance(pct, (int, float)) else None,
+        "stream_pct": (
+            round(stream_pct) if isinstance(stream_pct, (int, float)) else None
+        ),
+        "overall": bool(record.get("overall")),
         "speed_human": speed_human(record.get("speed")),
         "eta_human": eta_human(record.get("eta")),
         "frag": record.get("frag"),
