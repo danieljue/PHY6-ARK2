@@ -45,6 +45,12 @@ ALLOWED_NON_SAFE = {
     # API's Start uses. It asks for work; it cannot lose a row, a file or a byte -- and it
     # calls the read-only seatbelt first, because it does touch the network and the disk.
     "ui:queue_download": frozenset({"POST"}),
+    # Act on a selection of queue rows (or on one whole page of them): a priority
+    # stamp back, and for the "download" gesture the ticked rows set pending plus one
+    # forced dispatch of the task the API already starts. Additive writes to the
+    # download queue -- it cannot lose a row, a file or a byte -- and it calls the
+    # read-only seatbelt first, because it does touch the network and the disk.
+    "ui:queue_bulk": frozenset({"POST"}),
     # The transcript pipeline's settings. Writes three caption keys in the existing config
     # document that the downloader reads per video; no new keys, nothing removed.
     "ui:asr_settings": frozenset({"POST"}),

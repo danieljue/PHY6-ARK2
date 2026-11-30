@@ -1011,3 +1011,47 @@ mark {
   background: none; border: 0; padding: 0; font: inherit; color: inherit;
   cursor: pointer; text-decoration: underline;
 }
+
+/* ------------------------------------------------------------------ */
+/* Queue bulk actions (a selection above the table, and a pick column) */
+/* ------------------------------------------------------------------ */
+
+/* A screen-reader-only label for the pick column's header cell. The sheet had none. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The bulk bar: one form, three gestures, the operator's filters riding hidden. */
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.bulk-note {
+  font-size: var(--fs-sm);
+  opacity: 0.75;
+}
+
+/* The pick column is narrow on purpose: a tick, not a fact. */
+.col-pick {
+  width: 2rem;
+}
+
+.pick-cell {
+  text-align: center;
+}
+
+.pick-cell input[type="checkbox"] {
+  accent-color: var(--accent-font-dark, #ff4fd8);
+}

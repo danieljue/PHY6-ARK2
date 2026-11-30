@@ -8,9 +8,29 @@
 {% endcomment %}
 {% load queue_chips %}
 {% if page.rows %}
+  {% comment %}
+    The bulk bar is one form above the table, not per row: three gestures (act on the
+    ticking, act on the whole page, download the ticking) share the hidden filters,
+    page and size, so the redirect lands where the operator was. The per-row
+    checkboxes carry `form="queue-bulk"` rather than living inside this form -- the
+    table already holds one small form per row for Download now, and nesting forms is
+    invalid HTML; the attribute keeps both valid and submits the ticking with this
+    form. Ticking is per click only: no script remembers it across pages.
+  {% endcomment %}
+  <form id="queue-bulk" method="post" action="{% url 'ui:queue_bulk' %}" class="bulk-bar">
+    {% csrf_token %}
+    <input type="hidden" name="qs" value="{{ self_qs }}" />
+    <input type="hidden" name="page" value="{{ params.page }}" />
+    <input type="hidden" name="size" value="{{ params.size }}" />
+    <span class="bulk-note">Ticking is per click — nothing is remembered between pages.</span>
+    <button type="submit" class="btn" name="do" value="front" title="Bumps the ticked pending rows above the rest of the queue, in the order they were ticked. This click downloads nothing.">Move ticked to the top</button>
+    <button type="submit" class="btn" name="do" value="front-page" title="Re-reads the page you are looking at and bumps its pending rows above the rest of the queue, in displayed order. Any ticking is ignored.">Move this page to the top</button>
+    <button type="submit" class="btn" name="do" value="download" title="Sets the ticked rows pending at the front of the queue and asks for one download run; the run downloads the pending queue, these rows at the front.">Download ticked now</button>
+  </form>
   <table class="rows">
     <thead>
       <tr>
+        <th class="col-pick"><span class="visually-hidden">Select rows</span></th>
         {% sort_th sort_columns sort_now sort_base_qs 'status' %}
         {% sort_th sort_columns sort_now sort_base_qs 'title' %}
         {% sort_th sort_columns sort_now sort_base_qs 'channel' %}
@@ -22,6 +42,13 @@
     <tbody>
       {% for row in page.rows %}
         <tr>
+          {% if not row.status or row.status == 'pending' or row.status == 'ignore' %}
+            <td class="pick-cell">
+              <input type="checkbox" name="ids" value="{{ row.youtube_id }}" form="queue-bulk" aria-label="Select {{ row.title|default:row.youtube_id }}" />
+            </td>
+          {% else %}
+            <td class="pick-cell"></td>
+          {% endif %}
           <td class="col-status">
             <span class="badge {{ row.status|default:'pending' }}">{{ row.status|default:"pending" }}</span>
             {% if row.auto_start %}<span class="badge auto" title="added with auto-start">auto</span>{% endif %}

@@ -17,7 +17,7 @@ from django.test import override_settings
 from django.urls import path
 from download.src import queue_page
 from download.src.queue_interact import PendingInteract
-from ui import views
+from ui import views, views_queue_actions
 from ui.src import seatbelt
 from ui.views_queue_actions import QueueDownloadView
 
@@ -441,3 +441,323 @@ def test_the_row_s_button_is_still_a_button(client, staff, stubbed):
 
     for label in (">all<", ">pending<", ">title<", ">with errors<"):
         assert label in body
+
+
+# --- bulk actions: a selection, and a page moved to the front -----------------------
+
+
+class _BulkBump:
+    """`PriorityBump` stands in as a recorder: what was bumped, and how."""
+
+    def __init__(self):
+        pass
+
+    def by_ids(self, youtube_ids, value=None, download_now=True):
+        calls.bumped.append((list(youtube_ids), download_now))
+        return len(youtube_ids)
+
+
+def _bulk_post(client, data):
+    return client.post("/queue/bulk/", data)
+
+
+@pytest.fixture
+def bulk_recorder(monkeypatch, stubbed):
+    """Every bulk effect recorded instead of acting: the bump and the mget read."""
+    calls.bumped = []
+    calls.mgets = []
+    monkeypatch.setattr(views_queue_actions, "PriorityBump", _BulkBump)
+    return calls
+
+
+def test_front_bumps_exactly_the_pending_rows_in_the_posted_order(
+    client, staff, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    """A stale or downloaded tick is dropped and the count is said out loud."""
+
+    def fake_mget(ids):
+        calls.mgets.append(list(ids))
+        return {"dQw4w9WgXcQ": "pending", "done00001": "downloaded"}
+
+    monkeypatch.setattr(views_queue_actions, "_mget", fake_mget)
+    client.force_login(staff)
+
+    response = _bulk_post(
+        client,
+        {
+            "do": "front",
+            "qs": "filter=pending&page=2&size=25",
+            "ids": ["dQw4w9WgXcQ", "nope99999", "done00001", "dQw4w9WgXcQ"],
+        },
+    )
+
+    assert response.status_code == 302
+    assert response.url == "/queue/?filter=pending&page=2&size=25"
+    # one _mget, and the duplicate tick collapses: one id kept, order preserved
+    assert calls.mgets == [["dQw4w9WgXcQ", "nope99999", "done00001"]]
+    assert calls.bumped == [(["dQw4w9WgXcQ"], False)]
+    body = client.get(response.url).content.decode()
+    assert "in the order they were ticked" in body
+    assert "1 of 3" in body
+    assert "the rest are not pending" in body
+
+
+def test_front_with_no_ids_redirects_with_an_error_and_no_write(
+    client, staff, stubbed, bulk_recorder, queue_urls
+):
+    client.force_login(staff)
+
+    response = _bulk_post(client, {"do": "front"})
+
+    assert response.status_code == 302
+    assert calls.bumped == []
+    body = client.get(response.url).content.decode()
+    assert "Nothing was ticked" in body
+
+
+def test_front_over_the_bulk_cap_is_refused_by_sentence(
+    client, staff, stubbed, bulk_recorder, queue_urls
+):
+    """The cap is a refusal, not a clamp: 201 ticks move nothing."""
+    client.force_login(staff)
+
+    response = _bulk_post(
+        client, {"do": "front", "ids": [f"bulk{n:06d}xx" for n in range(201)]}
+    )
+
+    assert response.status_code == 302
+    assert calls.bumped == []
+    assert calls.mgets == []
+    body = client.get(response.url).content.decode()
+    assert "201" in body
+
+
+def test_front_page_re_reads_the_page_and_bumps_its_pending_rows(
+    client, staff, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    """The ticking is ignored; the page is re-read with the posted filters."""
+
+    def fake_page(**kwargs):
+        calls.page = kwargs
+        return {
+            "rows": [dict(ROWS[1]), dict(ROWS[0]), dict(ROWS[2])],
+            "total": 3,
+            "page": 3,
+            "size": 25,
+            "pages": 1,
+        }
+
+    monkeypatch.setattr(queue_page, "page_of_queue", fake_page)
+    client.force_login(staff)
+
+    response = _bulk_post(
+        client,
+        {"do": "front-page", "qs": "filter=pending&sort=title&page=3&size=25"},
+    )
+
+    assert response.status_code == 302
+    assert calls.page == {
+        "query_filter": "pending",
+        "channel": None,
+        "vid_type": None,
+        "search": None,
+        "error": None,
+        "sort": "title",
+        "page": 3,
+        "size": 25,
+    }
+    # the pending row only, in displayed order: the ignored and downloaded rows stay put
+    assert calls.bumped == [(["dQw4w9WgXcQ"], False)]
+    body = client.get(response.url).content.decode()
+    assert "page 3" in body
+
+
+def test_front_page_with_a_tampered_qs_is_a_message_never_a_500(
+    client, staff, stubbed, bulk_recorder, queue_urls
+):
+    client.force_login(staff)
+
+    response = _bulk_post(client, {"do": "front-page", "qs": "sort=nonsense"})
+
+    assert response.status_code == 302
+    assert calls.bumped == []
+    body = client.get(response.url).content.decode()
+    assert "unknown sort" in body
+
+
+def test_front_page_with_no_pending_rows_writes_nothing(
+    client, staff, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    monkeypatch.setattr(
+        queue_page,
+        "page_of_queue",
+        lambda **kwargs: {"rows": [], "total": 0, "page": 1, "size": 50, "pages": 1},
+    )
+    client.force_login(staff)
+
+    response = _bulk_post(client, {"do": "front-page"})
+
+    assert response.status_code == 302
+    assert calls.bumped == []
+    body = client.get(response.url).content.decode()
+    assert "no pending rows" in body
+
+
+def test_download_sets_the_ticked_rows_pending_and_dispatches_one_run(
+    client, staff, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    def fake_mget(ids):
+        return {"ignored01": "ignore", "done00001": "downloaded"}
+
+    monkeypatch.setattr(views_queue_actions, "_mget", fake_mget)
+    client.force_login(staff)
+
+    response = _bulk_post(
+        client,
+        {"do": "download", "ids": ["ignored01", "done00001"]},
+    )
+
+    assert response.status_code == 302
+    assert calls.bumped == [(["ignored01"], True)]
+    assert calls.dispatched == [{"force": True}]
+    body = client.get(response.url).content.decode()
+    assert "a run has been asked for" in body
+    assert "these rows at the front" in body
+
+
+def test_download_while_a_run_is_already_working_dispatches_nothing(
+    client, staff, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    import task.src.task_manager as task_manager_module
+
+    monkeypatch.setattr(
+        views_queue_actions, "_mget", lambda ids: {"ignored01": "ignore"}
+    )
+    _FakeManager.pending = True
+    monkeypatch.setattr(task_manager_module, "TaskManager", _FakeManager)
+    client.force_login(staff)
+
+    try:
+        response = _bulk_post(client, {"do": "download", "ids": ["ignored01"]})
+    finally:
+        _FakeManager.pending = False
+
+    assert response.status_code == 302
+    assert calls.bumped == [(["ignored01"], True)]
+    assert calls.dispatched == []
+    body = client.get(response.url).content.decode()
+    assert "already working" in body
+    assert "no second run" in body
+
+
+def test_an_unknown_action_is_a_message_and_no_write(
+    client, staff, stubbed, bulk_recorder, queue_urls
+):
+    client.force_login(staff)
+
+    response = _bulk_post(client, {"do": "purge", "ids": ["dQw4w9WgXcQ"]})
+
+    assert response.status_code == 302
+    assert calls.bumped == []
+    assert calls.mgets == []
+
+
+def test_a_tampered_qs_field_cannot_smuggle_unknown_keys_bulk(
+    client, staff, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    monkeypatch.setattr(
+        views_queue_actions, "_mget", lambda ids: {"dQw4w9WgXcQ": "pending"}
+    )
+    client.force_login(staff)
+
+    response = _bulk_post(
+        client,
+        {"do": "download", "qs": "filter=pending&bogus=1", "ids": ["dQw4w9WgXcQ"]},
+    )
+
+    assert response.status_code == 302
+    assert response.url == "/queue/?filter=pending"
+    assert "bogus" not in response.url
+
+
+def test_a_non_administrator_cannot_use_the_bulk_actions(
+    client, plain, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    monkeypatch.setattr(
+        views_queue_actions, "_mget", lambda ids: {"dQw4w9WgXcQ": "pending"}
+    )
+    client.force_login(plain)
+
+    response = _bulk_post(client, {"do": "front", "ids": ["dQw4w9WgXcQ"]})
+
+    assert response.status_code == 403
+    assert calls.bumped == []
+    assert calls.dispatched == []
+
+
+def test_anonymous_visitors_are_sent_to_the_login_for_bulk(
+    client, stubbed, bulk_recorder, queue_urls
+):
+    response = _bulk_post(client, {"do": "front", "ids": ["dQw4w9WgXcQ"]})
+
+    assert response.status_code == 302
+    assert response.url.startswith("/v2/auth/")
+    assert calls.bumped == []
+
+
+def test_the_bulk_route_is_post_only(client, staff, stubbed, bulk_recorder, queue_urls):
+    client.force_login(staff)
+
+    response = client.get("/queue/bulk/")
+
+    assert response.status_code == 405
+
+
+def test_read_only_refuses_the_bulk_actions_first(
+    client, staff, stubbed, bulk_recorder, queue_urls, monkeypatch
+):
+    monkeypatch.setenv("TA_UI_READ_ONLY", "1")
+    client.force_login(staff)
+
+    response = _bulk_post(client, {"do": "front", "ids": ["dQw4w9WgXcQ"]})
+
+    assert response.status_code == 503
+    assert seatbelt.SENTENCE in response.content.decode()
+    assert calls.audited == ["ui:queue_bulk"]
+    assert calls.bumped == []
+    assert calls.mgets == []
+
+
+def test_the_bulk_form_is_rendered_once_with_its_three_buttons(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert body.count('id="queue-bulk"') == 1
+    for value in ("front", "front-page", "download"):
+        assert f'name="do" value="{value}"' in body
+
+
+def test_checkboxes_submit_with_the_bulk_form_not_their_own(client, staff, stubbed):
+    """form="queue-bulk": the per-row forms stay valid, the ticking still rides along."""
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert body.count('form="queue-bulk"') == 2  # the pending row and the ignored row
+
+
+def test_a_downloaded_row_has_no_checkbox(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert 'value="done00001"' not in body
+
+
+def test_the_per_row_download_forms_survive_the_bulk_column(client, staff, stubbed):
+    client.force_login(staff)
+
+    body = client.get("/v2/queue/").content.decode()
+
+    assert body.count("Download now") == 2

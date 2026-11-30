@@ -27,6 +27,8 @@ EXPECTED_ROUTES = {
     "ui:queue": SAFE,
     "ui:queue_auto": POST_ONLY,
     "ui:queue_download": POST_ONLY,
+    # The bulk actions: one POST address for the selection and the page.
+    "ui:queue_bulk": POST_ONLY,
     "ui:video": SAFE,
     "ui:video_transcribe": POST_ONLY,
     "ui:channel": SAFE,
@@ -103,6 +105,9 @@ def test_the_allow_list_names_exactly_the_additive_routes():
         "ui:queue_auto": frozenset({"POST"}),
         "ui:video_transcribe": frozenset({"POST"}),
         "ui:queue_download": frozenset({"POST"}),
+        # The bulk actions: additive writes to the download queue (a status back to
+        # pending, a priority stamp), one forced dispatch at most, seatbelt checked first.
+        "ui:queue_bulk": frozenset({"POST"}),
         "ui:asr_settings": frozenset({"POST"}),
         # Session writes.
         "ui:login": frozenset({"POST"}),

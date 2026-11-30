@@ -74,7 +74,11 @@ CEILINGS = {
     # Measured 3,050 after the table headings became sortable (docs/UI-FIXES.md #3): four
     # headings, three of them links that carry the queue's own sort values in the
     # address. No second query -- the sort the page already honours.
-    "queue": {"gzip": 3_100, "reads": 3},
+    # Measured 3,839 after the queue gained its bulk actions (a pick column of one
+    # checkbox per pending/ignored row -- the measured page has 50 of them -- plus the
+    # bulk bar above the table: three POST buttons with their stated effects, the
+    # operator's filters riding hidden, and a per-click note). No second read.
+    "queue": {"gzip": 3_930, "reads": 3},
     # measured 3,057 bytes and 1 read, and 3,276 by the time the nav and row actions had
     # settled. The shell then gained two things that ride on every page -- a favicon link and
     # the house mark (the section sign) in the header -- measured at 3,342 together, so 66
@@ -158,7 +162,10 @@ CEILINGS = {
 # Raised from 26,563 to 26,800 by the measured growth of the sortable headings
 # (docs/UI-FIXES.md #3): find +~200 (heading links plus the view toggle's privacy
 # copy), library +67, continue +95, queue +93. Measured together at 26,725.
-TOTAL_GZIP_BUDGET = 26_900
+# Raised from 26,900 to 27,640 by the queue's bulk actions, measured together at
+# 27,543: the queue page alone grew +~790 (the pick column's 50 checkboxes and the
+# bulk bar). Every other page is byte-for-byte where it was.
+TOTAL_GZIP_BUDGET = 27_640
 
 PAGES = tuple(CEILINGS)
 
