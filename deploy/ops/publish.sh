@@ -76,13 +76,29 @@ if [ "$CHECK_ONLY" = 0 ]; then
     estate=deploy/ops/.estate-patterns
     if [ -f "$estate" ]; then
         estate_hits=0
+        # Diffs are judged by what the unpublished range ADDS, not by every line its diffs
+        # touch. A removal is negative exposure, and judging removals too would mean the
+        # scrub commit that deletes a host name fails the very check it satisfies -- with
+        # the string immutable on the mirrors either way (Git keeps force-pushed-away
+        # objects by SHA), that is a check no fix can ever pass. Older hits are counted and
+        # said out loud below, never hidden.
+        hist_range="$BRANCH"
+        if git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+            hist_range='@{u}..HEAD'
+        fi
         while IFS= read -r pat || [ -n "$pat" ]; do
             case $pat in ''|'#'*) continue ;; esac
             in_tree=$(git grep -I -l -E "$pat" -- . 2>/dev/null | wc -l)
-            in_hist=$(git log "$BRANCH" --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
+            in_hist=$(
+                git log -p "$hist_range" 2>/dev/null \
+                    | grep -E '^\+' | grep -vE '^\+\+\+' | grep -icE "$pat" || true
+            )
+            ever=$(git log "$BRANCH" --oneline -G"$pat" 2>/dev/null | grep -vc '^$' || true)
             if [ "${in_tree:-0}" != 0 ] || [ "${in_hist:-0}" != 0 ]; then
-                say "   ESTATE ${in_tree:-0} file(s) now, ${in_hist:-0} commit(s) ever"
+                say "   ESTATE ${in_tree:-0} file(s) now, ${in_hist:-0} added line(s) not yet published"
                 estate_hits=$((estate_hits + 1))
+            elif [ "${ever:-0}" != 0 ]; then
+                say "   ESTATE ${ever} older commit(s) carried it -- already published, recorded not fatal"
             fi
         done < "$estate"
         # The loops above check the TREE and the DIFFS. Neither sees a commit MESSAGE, so
@@ -106,7 +122,7 @@ if [ "$CHECK_ONLY" = 0 ]; then
         fi
         [ "$estate_hits" = 0 ] || \
             die "$estate_hits estate pattern(s) matched -- scrub before publishing (list: $estate)"
-        ok "no estate identifiers in tree or history"
+        ok "no estate identifiers in the tree or in commits not yet published"
     else
         say "no $estate -- estate-identifier check skipped"
     fi
